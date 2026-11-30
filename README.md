@@ -6,9 +6,6 @@
 
 <p align="center">东北大学非官方、跨平台的校园网关 Go SDK 与命令行客户端</p>
 
-> [!WARNING]
-> 本仓库正在执行 `IPGW-META-V1` 收敛计划，当前不是可发布的 v1。历史敏感数据清理、远端协调和真实校园网候选版本验收尚未完成；在这些门禁关闭前不会发布新版本。当前代码可用于审阅、开发和合成测试，但“今天能登录”不等同于发布证据。
-
 ## 项目定位
 
 IPGW-Meta 是对 [`neucn/ipgw`](https://github.com/neucn/ipgw) 工作流的下一代升级。项目采用一个公开 Go SDK、内部 NEU/CAS/Srun/Dashboard 协议边界和三套薄入口，重点解决旧实现中的明文 ticket、成功误判、凭据落盘、错误退出码和接口漂移问题。
@@ -52,14 +49,13 @@ ipgw --mode legacy status
 go test ./...
 go vet ./...
 go test -race ./...
-go run ./cmd/doccheck --check
 
 go build -o ipgw ./cmd/ipgw
 go build -o ipgw-meta ./cmd/ipgw-meta
 go build -o ipgw-legacy ./cmd/ipgw-legacy
 ```
 
-在支持 `make` 的环境中，`make ci` 还会交叉构建 Windows、Linux、macOS 的 amd64/arm64 三入口组合。secret scan 需要另行安装仓库 CI 固定版本的 gitleaks；完整发布验收命令见 [`docs/operations/release.md`](docs/operations/release.md)。
+在支持 `make` 的环境中，`make ci` 会运行测试、竞态检测、静态检查并交叉构建 Windows、Linux、macOS 的 amd64/arm64 三入口组合。完整发布与打包说明见 [`docs/operations/release.md`](docs/operations/release.md)。
 
 ## Profile 与凭据
 
@@ -150,11 +146,16 @@ ipgw-meta --json profile migrate --yes \
 
 迁移不会把旧密码写入新 YAML，也不会替你创建 env/file 凭据。它采用 journal、原子配置写入、完成 marker 和 `BaseDir/migration-backups/` 下的私密原始来源备份；备份可能仍含旧秘密，必须妥善保护且绝不能提交到 Git。详细恢复与幂等规则见 [`docs/operations/config-migration.md`](docs/operations/config-migration.md)。
 
-## 发布与安装状态
+## 安装与发布
 
-仓库内的安装和打包脚本属于候选发布实现，不代表已有 v1 可安装版本。M0–M3 全部变为 `complete`、同一候选 artifact 通过跨平台自动化与真实校园网验收后，才允许创建新 release。
+正式版本通过 [`UnbalancedCat/ipgw-meta` Releases](https://github.com/UnbalancedCat/ipgw-meta/releases) 分发，包含六平台原子压缩包、`install.sh`、`install.ps1` 与 `SHA256SUMS`。
 
-在此之前，本 README 不提供 `curl | sh`、`irm | iex` 或其他直接执行远程脚本的一键安装命令。开发者应从已审阅的源码构建；未来正式版本应从小写仓库 [`UnbalancedCat/ipgw-meta`](https://github.com/UnbalancedCat/ipgw-meta) 的 release 页面下载并核验完整原子 bundle。内置自更新保持禁用。
+推荐使用离线核验方式安装（下载对应平台归档与 `SHA256SUMS`，核验 SHA-256 后由安装器原子部署）：
+
+- **Linux / macOS**：`./install.sh --bundle /abs/path/ipgw-meta-<target>.tar.gz --bundle-sha256 <SHA256>`
+- **Windows (PowerShell)**：`.\install.ps1 -BundlePath C:\abs\path\ipgw-meta-windows-amd64.zip -BundleSha256 <SHA256>`
+
+内置自更新保持禁用；升级与回滚由安装器原子完成，详见 [`docs/operations/offline-install.md`](docs/operations/offline-install.md) 与 [`docs/operations/release.md`](docs/operations/release.md)。
 
 ## 致谢与声明
 

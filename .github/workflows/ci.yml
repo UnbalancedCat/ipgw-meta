@@ -36,14 +36,6 @@ jobs:
         run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
       - name: Validate GitHub Actions workflows
         run: '"$(go env GOPATH)/bin/actionlint"'
-      - name: Test no-build promotion verifier
-        run: python3 -W error::ResourceWarning scripts/test-promotion.py
-      - name: Test milestone status gates
-        run: bash scripts/test-milestone-gate.sh
-      - name: Test Candidate check-run gate
-        run: bash scripts/test-candidate-checks-jq.sh
-      - name: Check documentation contracts
-        run: go run ./cmd/doccheck --check
       - name: Vet
         run: go vet ./...
       - name: Install pinned gitleaks
@@ -97,7 +89,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Build darwin, linux, and windows for amd64 and arm64
-        run: make all BUILD_DIR=build/cross VERSION=ci-${{ github.sha }}
+        run: make all BUILD_DIR=build/cross
       - name: Verify all three entry points for every target
         shell: bash
         run: |

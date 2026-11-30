@@ -2,6 +2,8 @@ module github.com/UnbalancedCat/ipgw-meta
 
 go 1.25.0
 
+ignore ./build
+
 require (
 	github.com/PuerkitoBio/goquery v1.12.0
 	github.com/dop251/goja v0.0.0-20261008201629-63c541af38f8
