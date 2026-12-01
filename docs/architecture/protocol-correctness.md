@@ -64,6 +64,15 @@ Logout 在原本离线时返回成功结果 `AlreadyOffline`；在线时必须�
 
 按 [ADR-0024](decisions/ADR-0024-logout-explicit-callback.md)，在线注销GET在既有action与username之外显式发送固定 `callback=ipgw_logout`，请求可被现有解析器接受的表示格式。只增加该参数，不增加ip/ac_id、浏览器Cookie/header、CAS退出或重试。严格JSON/JSONP对象、整数ecode及可选success一致性检查和最终offline复核保持；callback不执行JavaScript，也不改变已有裸JSON兼容或回调语法。该候选修复是否解决真实封装差异仍以独立开发窗口为准。
 
+## PROTO-DASHBOARD-001：自助服务会话与操作不变量
+
+v1.1 起自助服务通道以 `https://ipgw.neu.edu.cn:8800` 为主通道，必须同时满足：
+
+1. 全程 HTTPS-only，所有 SSO 与页面跳转由显式 `CheckRedirect` 白名单限定在官方 HTTPS CAS 与 HTTPS 自助服务同源内；若 CAS 注册的 `service` 字符串使用 `http://ipgw.neu.edu.cn:8800/sso/neusoft/index`，客户端必须在发送下一跳前按 `PROTO-REDIRECT-001` 原则截获 `ticket` 并仅通过 HTTPS 换取自助服务会话，绝不通过明文 HTTP 发送任何凭据、Cookie 或 ticket。
+2. 每个 `DashboardSession` 独占内存 Cookie Jar；Cookie、CSRF token、CAS ticket 与原始 HTML 绝不落盘、不进入日志/Observer/JSON/错误消息。
+3. 进入 `:8800/home` 后必须以结构化 HTML DOM 解析验证页面结构，并强制校验解析出的学号与 `ExpectedUsername` 精确一致；结构漂移返回 `protocol_changed`（`protocol_part` 为 `dashboard_sso`/`dashboard_home`/`dashboard_kick`），身份不匹配或登录态失效 fail closed 返回 `authentication`。
+4. 踢下线请求对纯数字 SID 与 URL 编码后的 `_csrf-8800` 表单执行严格校验，批量踢下线逐项刷新 CSRF 并按项报告成败，存在任一失败即返回非零错误。
+
 ## PROTO-IO-001：网络边界
 
 所有网络方法接受 `context.Context`，设置连接/头/总时限，限制响应体大小，并保留 `context.Canceled` 与 `context.DeadlineExceeded`。Observer 只接收固定脱敏事件，不能接收原始 URL、header、body 或任意 map。

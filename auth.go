@@ -71,7 +71,7 @@ func (c *Client) Login(ctx context.Context, request LoginRequest) (result LoginR
 	if request.Switch == "" {
 		request.Switch = SwitchRefuse
 	}
-	if request.Method != AuthMethodPassword && request.Method != AuthMethodTerminalQR {
+	if request.Method != AuthMethodPassword && request.Method != AuthMethodTerminalQR && request.Method != AuthMethodKey {
 		return LoginResult{}, newError(CodeUnsupported, "authentication method is not supported", false, nil)
 	}
 	if request.Switch != SwitchRefuse && request.Switch != SwitchLogoutExisting {
@@ -96,6 +96,10 @@ func (c *Client) Login(ctx context.Context, request LoginRequest) (result LoginR
 		if _, err := c.logoutOnline(ctx, client, status.Username); err != nil {
 			return LoginResult{}, err
 		}
+	}
+
+	if request.Method == AuthMethodKey {
+		return c.gatewayKeyLogin(ctx, request)
 	}
 
 	acID, err := c.discoverACID(ctx)
@@ -138,21 +142,56 @@ func (c *Client) Login(ctx context.Context, request LoginRequest) (result LoginR
 	}
 }
 
-func (c *Client) passwordLogin(ctx context.Context, client *http.Client, request LoginRequest, loginURL, serviceURL *url.URL, acID string, page cas.Page, pageData []byte) (LoginResult, error) {
-	if isNilInterface(request.Credentials) {
-		return LoginResult{}, newError(CodeConfig, "password login requires a credential provider", false, nil)
+func (c *Client) prepareCASPasswordSubmission(
+	ctx context.Context,
+	client *http.Client,
+	expectedUsername string,
+	purpose CredentialPurpose,
+	credentials CredentialProvider,
+	page cas.Page,
+	pageData []byte,
+) (*url.URL, url.Values, error) {
+	if isNilInterface(credentials) {
+		return nil, nil, newError(CodeConfig, "password login requires a credential provider", false, nil)
 	}
 	lt, ltOK := singleFormValue(page.Hidden, "lt")
 	execution, executionOK := singleFormValue(page.Hidden, "execution")
 	if page.Action == nil || !ltOK || !executionOK {
-		return LoginResult{}, newError(CodeProtocolChanged, "CAS login form is missing required fields", false, nil)
+		return nil, nil, newError(CodeProtocolChanged, "CAS login form is missing required fields", false, nil)
 	}
 	if err := validateSameHTTPSOrigin(page.Action, c.endpoints.casLogin); err != nil {
-		return LoginResult{}, err
+		return nil, nil, err
 	}
+	publicKey, err := c.discoverCASPublicKey(ctx, client, page, pageData)
+	if err != nil {
+		return nil, nil, err
+	}
+	credential, err := credentials.Credential(ctx, CredentialRequest{Username: expectedUsername, Purpose: purpose})
+	if err != nil {
+		return nil, nil, wrapError(CodeConfig, "credential provider failed", false, err)
+	}
+	if credential.Password == "" {
+		return nil, nil, newError(CodeConfig, "credential provider returned an empty password", false, nil)
+	}
+	encrypted, err := encryptCredential(expectedUsername, credential.Password, publicKey)
+	if err != nil {
+		return nil, nil, wrapError(CodeProtocolChanged, "CAS public key or encryption contract changed", false, err)
+	}
+
+	form := make(url.Values, 6)
+	form.Set("rsa", encrypted)
+	form.Set("ul", strconv.Itoa(javascriptUTF16Length(expectedUsername)))
+	form.Set("pl", strconv.Itoa(javascriptUTF16Length(credential.Password)))
+	form.Set("lt", lt)
+	form.Set("execution", execution)
+	form.Set("_eventId", "submit")
+	return page.Action, form, nil
+}
+
+func (c *Client) discoverCASPublicKey(ctx context.Context, client *http.Client, page cas.Page, pageData []byte) (string, error) {
 	inline, scripts, sourceErr := cas.KeySources(page.SourceURL, pageData)
 	if sourceErr != nil {
-		return LoginResult{}, newError(CodeProtocolChanged, "CAS script coverage is unsupported", false, nil)
+		return "", newError(CodeProtocolChanged, "CAS script coverage is unsupported", false, nil)
 	}
 	var candidates []*url.URL
 	for _, script := range scripts {
@@ -165,7 +204,7 @@ func (c *Client) passwordLogin(ctx context.Context, client *http.Client, request
 		}
 	}
 	if len(candidates) > maxDynamicScriptCandidates {
-		return LoginResult{}, newError(CodeProtocolChanged, "CAS advertised too many dynamic login scripts", false, nil)
+		return "", newError(CodeProtocolChanged, "CAS advertised too many dynamic login scripts", false, nil)
 	}
 	collector := &caskey.Collector{}
 	analyze := func(data []byte) error {
@@ -179,59 +218,48 @@ func (c *Client) passwordLogin(ctx context.Context, client *http.Client, request
 	}
 	for _, data := range inline {
 		if err := analyze(data); err != nil {
-			return LoginResult{}, err
+			return "", err
 		}
 	}
 	for _, script := range candidates {
 		data, _, err := c.request(ctx, client, http.MethodGet, script, nil, scriptResponseLimit)
 		if err != nil {
-			return LoginResult{}, err
+			return "", err
 		}
 		if err := analyze(data); err != nil {
-			return LoginResult{}, err
+			return "", err
 		}
 	}
 	publicKey := ""
 	for _, candidate := range collector.Keys {
 		parsed, err := parseCASPublicKey(candidate)
 		if err != nil {
-			return LoginResult{}, wrapError(CodeProtocolChanged, "CAS public key is invalid", false, err)
+			return "", wrapError(CodeProtocolChanged, "CAS public key is invalid", false, err)
 		}
 		if publicKey != "" {
 			previous, _ := parseCASPublicKey(publicKey)
 			if previous.N.Cmp(parsed.N) != 0 || previous.E != parsed.E {
-				return LoginResult{}, newError(CodeProtocolChanged, "CAS key use relation is ambiguous", false, nil)
+				return "", newError(CodeProtocolChanged, "CAS key use relation is ambiguous", false, nil)
 			}
 		} else {
 			publicKey = candidate
 		}
 	}
 	if publicKey == "" {
-		return LoginResult{}, newError(CodeProtocolChanged, "CAS public key use relation was not discovered", false, nil)
+		return "", newError(CodeProtocolChanged, "CAS public key use relation was not discovered", false, nil)
 	}
-	credential, err := request.Credentials.Credential(ctx, CredentialRequest{Username: request.ExpectedUsername, Purpose: CredentialPurposeLogin})
-	if err != nil {
-		return LoginResult{}, wrapError(CodeConfig, "credential provider failed", false, err)
-	}
-	if credential.Password == "" {
-		return LoginResult{}, newError(CodeConfig, "credential provider returned an empty password", false, nil)
-	}
-	encrypted, err := encryptCredential(request.ExpectedUsername, credential.Password, publicKey)
-	if err != nil {
-		return LoginResult{}, wrapError(CodeProtocolChanged, "CAS public key or encryption contract changed", false, err)
-	}
+	return publicKey, nil
+}
 
-	form := make(url.Values, 6)
-	form.Set("rsa", encrypted)
-	form.Set("ul", strconv.Itoa(javascriptUTF16Length(request.ExpectedUsername)))
-	form.Set("pl", strconv.Itoa(javascriptUTF16Length(credential.Password)))
-	form.Set("lt", lt)
-	form.Set("execution", execution)
-	form.Set("_eventId", "submit")
+func (c *Client) passwordLogin(ctx context.Context, client *http.Client, request LoginRequest, loginURL, serviceURL *url.URL, acID string, page cas.Page, pageData []byte) (LoginResult, error) {
+	action, form, err := c.prepareCASPasswordSubmission(ctx, client, request.ExpectedUsername, CredentialPurposeLogin, request.Credentials, page, pageData)
+	if err != nil {
+		return LoginResult{}, err
+	}
 	capture := &ticketCapture{}
 	postClient := c.newHTTPClient(c.casRedirectPolicy(serviceURL, capture))
 	postClient.Jar = client.Jar
-	postRequest, err := http.NewRequestWithContext(ctx, http.MethodPost, page.Action.String(), strings.NewReader(form.Encode()))
+	postRequest, err := http.NewRequestWithContext(ctx, http.MethodPost, action.String(), strings.NewReader(form.Encode()))
 	if err != nil {
 		return LoginResult{}, wrapError(CodeInvalidArgument, "could not construct CAS request", false, err)
 	}
@@ -260,9 +288,9 @@ func (c *Client) passwordLogin(ctx context.Context, client *http.Client, request
 	return c.finishActivation(ctx, postClient, request.Method, request.ExpectedUsername, acID, capture.ticket)
 }
 
-func (c *Client) qrLogin(ctx context.Context, client *http.Client, request LoginRequest, serviceURL *url.URL, acID string, page cas.Page) (LoginResult, error) {
-	if isNilInterface(request.Interactions) {
-		return LoginResult{}, interactionError(request.Method, InteractionDetails{
+func (c *Client) pollCASQR(ctx context.Context, client *http.Client, operation string, method AuthMethod, serviceURL *url.URL, page cas.Page, interactions InteractionHandler) (string, error) {
+	if isNilInterface(interactions) {
+		return "", interactionError(method, InteractionDetails{
 			Challenge:      ChallengeQRApproval,
 			Capability:     []CapabilityStatus{CapabilityObservedAnonymous, CapabilitySyntheticCovered, CapabilityLiveUnverified},
 			SessionBinding: interactionSessionCASSession, ResumeMode: interactionResumeRetryInTTY, TTYRequired: true,
@@ -271,11 +299,11 @@ func (c *Client) qrLogin(ctx context.Context, client *http.Client, request Login
 	}
 	if page.QRUUID == "" {
 		if !page.QRSupported {
-			return LoginResult{}, newError(CodeProtocolChanged, "CAS did not advertise the supported QR protocol", false, nil)
+			return "", newError(CodeProtocolChanged, "CAS did not advertise the supported QR protocol", false, nil)
 		}
 		generated, err := randomUUID()
 		if err != nil {
-			return LoginResult{}, wrapError(CodeInternal, "could not create an ephemeral QR identifier", false, err)
+			return "", wrapError(CodeInternal, "could not create an ephemeral QR identifier", false, err)
 		}
 		page.QRUUID = generated
 	}
@@ -285,14 +313,14 @@ func (c *Client) qrLogin(ctx context.Context, client *http.Client, request Login
 	qrQuery.Set("service", serviceURL.String())
 	qrURL.RawQuery = qrQuery.Encode()
 	if err := validateSameHTTPSOrigin(qrURL, c.endpoints.casLogin); err != nil {
-		return LoginResult{}, err
+		return "", err
 	}
 	prompt := QRCodePrompt{Payload: qrURL.String(), ExpiresAt: c.now().Add(c.qrLifetime).UTC(), PollInterval: c.pollInterval}
-	if err := request.Interactions.PromptQRCode(ctx, prompt); err != nil {
+	if err := interactions.PromptQRCode(ctx, prompt); err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return LoginResult{}, err
+			return "", err
 		}
-		return LoginResult{}, interactionError(request.Method, InteractionDetails{
+		return "", interactionError(method, InteractionDetails{
 			Challenge: ChallengeQRApproval, Capability: []CapabilityStatus{CapabilityLiveUnverified},
 			SessionBinding: interactionSessionCASSession, ResumeMode: interactionResumeRetryInTTY, TTYRequired: true,
 			HelpID: interactionHelpQR,
@@ -302,42 +330,50 @@ func (c *Client) qrLogin(ctx context.Context, client *http.Client, request Login
 	deadline := prompt.ExpiresAt
 	for {
 		if !c.now().Before(deadline) {
-			return LoginResult{}, terminalQRExpiredError(request.Method)
+			return "", terminalQRExpiredError(method)
 		}
 		pollURL := cloneURL(pollBase)
 		pollQuery := pollURL.Query()
 		pollQuery.Set("uuid", page.QRUUID)
 		nonce, nonceErr := randomUUID()
 		if nonceErr != nil {
-			return LoginResult{}, wrapError(CodeInternal, "could not create a QR polling cache buster", false, nonceErr)
+			return "", wrapError(CodeInternal, "could not create a QR polling cache buster", false, nonceErr)
 		}
 		pollQuery.Set("random", nonce)
 		pollURL.RawQuery = pollQuery.Encode()
 		data, _, err := c.request(ctx, client, http.MethodGet, pollURL, nil, apiResponseLimit)
 		if err != nil {
-			return LoginResult{}, err
+			return "", err
 		}
 		poll, err := cas.ParsePoll(data)
 		if err != nil {
-			return LoginResult{}, newError(CodeProtocolChanged, "QR polling response is not recognized", false, err)
+			return "", newError(CodeProtocolChanged, "QR polling response is not recognized", false, err)
 		}
 		switch poll.State {
 		case cas.PollConfirmed:
-			return c.finishQRConfirmation(ctx, client, request, serviceURL, acID, poll.RedirectURL)
+			return poll.RedirectURL, nil
 		case cas.PollChallenge:
-			return LoginResult{}, c.challengeError(ctx, request.Method, poll.Challenge)
+			return "", c.challengeErrorFor(ctx, operation, method, poll.Challenge)
 		case cas.PollExpired:
-			return LoginResult{}, terminalQRExpiredError(request.Method)
+			return "", terminalQRExpiredError(method)
 		case cas.PollPending:
 			timer := time.NewTimer(c.pollInterval)
 			select {
 			case <-ctx.Done():
 				timer.Stop()
-				return LoginResult{}, ctx.Err()
+				return "", ctx.Err()
 			case <-timer.C:
 			}
 		}
 	}
+}
+
+func (c *Client) qrLogin(ctx context.Context, client *http.Client, request LoginRequest, serviceURL *url.URL, acID string, page cas.Page) (LoginResult, error) {
+	redirectURL, err := c.pollCASQR(ctx, client, "login", request.Method, serviceURL, page, request.Interactions)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	return c.finishQRConfirmation(ctx, client, request, serviceURL, acID, redirectURL)
 }
 
 func terminalQRExpiredError(method AuthMethod) *Error {
@@ -437,12 +473,12 @@ func (c *Client) finishActivation(ctx context.Context, client *http.Client, meth
 	if challenge != cas.ChallengeNone {
 		return LoginResult{}, c.challengeError(ctx, method, challenge)
 	}
-	success, parseErr := srun.ParseActivationSuccess(data)
+	success, reason, parseErr := srun.ParseActivationResult(data)
 	if parseErr != nil {
 		return LoginResult{}, newError(CodeProtocolChanged, "gateway activation response is not recognized", false, parseErr)
 	}
 	if !success {
-		return LoginResult{}, newError(CodeAuthentication, "gateway rejected activation", false, nil)
+		return LoginResult{}, srunAuthenticationError(reason, "gateway rejected activation")
 	}
 	status, err := c.verifyStatus(ctx, activationClient, SessionOnline, expectedUsername)
 	if err != nil {
@@ -762,6 +798,10 @@ func (c *Client) ticketFromRedirect(raw string, serviceURL *url.URL) (ticketCapt
 }
 
 func (c *Client) challengeError(ctx context.Context, method AuthMethod, challenge cas.Challenge) error {
+	return c.challengeErrorFor(ctx, "login", method, challenge)
+}
+
+func (c *Client) challengeErrorFor(ctx context.Context, operation string, method AuthMethod, challenge cas.Challenge) error {
 	details := InteractionDetails{
 		OriginMethod: method, SessionBinding: interactionSessionCASSession, ResumeMode: interactionResumeOfficialSite,
 		HelpID: interactionHelpChallenge,
@@ -781,7 +821,7 @@ func (c *Client) challengeError(ctx context.Context, method AuthMethod, challeng
 		details.Challenge = ChallengeUnknown
 		details.Capability = []CapabilityStatus{CapabilityUnknown}
 	}
-	c.emit(ctx, EventInteractionNeeded, "login", "challenge", string(details.Challenge))
+	c.emit(ctx, EventInteractionNeeded, operation, "challenge", string(details.Challenge))
 	return interactionError(method, details, "login requires an additional interactive verification step")
 }
 

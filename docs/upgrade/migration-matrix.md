@@ -51,19 +51,19 @@ revision: 2026-08-28-r2
 
 - 旧能力：设备列表、精确下线和批量下线。
 - 迁移目标：先建立 SDK domain model，再进入 meta CLI，最后补充 legacy 映射。
-- 入口与阶段：session，1.x-1。
+- 入口与阶段：session，v1.1 已实现（`DashboardSession`、`ipgw-meta session {list, kick}`、`ipgw-legacy kick` / `info -d`）。
 
 ## MIG-USAGE-001：套餐与当前用量
 
 - 旧能力：查询套餐和当前用量。
 - 迁移目标：先进入 SDK domain model，再进入 meta CLI，最后补充 legacy 映射。
-- 入口与阶段：account，1.x-2。
+- 入口与阶段：account，v1.1 已实现（`AccountSummary`、`ipgw-meta account [summary]`、`ipgw-legacy info -i/-a`）。
 
-## MIG-BILL-001：历史用量、账单与充值
+## MIG-BILL-001：历史用量、账单与缴费记录
 
-- 旧能力：历史用量、账单和充值。
+- 旧能力：历史用量、账单和只读缴费/充值记录查询（不含在线支付交易）。
 - 迁移目标：按 SDK、meta、legacy 顺序迁移，且不得将 Dashboard HTML 或 API 细节暴露为公共 SDK 类型。
-- 入口与阶段：account，1.x-3。
+- 入口与阶段：account，v1.2 已实现（`ListUsageHistory`/`ListBills`/`ListRecharges`、`ipgw-meta account {usage, bills, recharges}`、`ipgw-legacy info -l/-b/-r/-a`）。
 
 ## MIG-UPDATE-001：不安全自更新
 

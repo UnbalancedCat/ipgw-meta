@@ -102,6 +102,8 @@ func (r commandRuntime) runLogin(ctx context.Context, args []string, legacy bool
 				method = ipgw.AuthMethodPassword
 			case "qr", "terminal-qr":
 				method = ipgw.AuthMethodTerminalQR
+			case "key":
+				method = ipgw.AuthMethodKey
 			default:
 				return r.render.failure("login", invalidArgument(fmt.Errorf("unsupported auth method %q", args[i])))
 			}
@@ -141,17 +143,7 @@ func (r commandRuntime) runLogin(ctx context.Context, args []string, legacy bool
 		})
 	}
 	if method == ipgw.AuthMethodTerminalQR && r.isTTY && r.render.mode == outputHuman {
-		options.Interactions = ipgw.InteractionHandlerFunc(func(ctx context.Context, prompt ipgw.QRCodePrompt) error {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			_, _ = fmt.Fprintln(r.render.err, "请使用企业微信扫描下方一次性二维码；等待期间可按 Ctrl-C 取消。")
-			if !prompt.ExpiresAt.IsZero() {
-				_, _ = fmt.Fprintf(r.render.err, "二维码过期时间：%s\n", prompt.ExpiresAt.Local().Format("2006-01-02 15:04:05 MST"))
-			}
-			qrterminal.GenerateHalfBlock(prompt.Payload, qrterminal.L, r.render.err)
-			return nil
-		})
+		options.Interactions = r.qrInteractionHandler()
 	}
 	result, err := r.gateway.Login(ctx, options)
 	if err != nil {
@@ -688,6 +680,20 @@ func (r commandRuntime) printMetaHelp() {
 	_, _ = fmt.Fprintln(r.render.out, "  profile <list|show|add|update|remove|migrate>")
 }
 
+func (r commandRuntime) qrInteractionHandler() ipgw.InteractionHandler {
+	return ipgw.InteractionHandlerFunc(func(ctx context.Context, prompt ipgw.QRCodePrompt) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintln(r.render.err, "请使用企业微信扫描下方一次性二维码；等待期间可按 Ctrl-C 取消。")
+		if !prompt.ExpiresAt.IsZero() {
+			_, _ = fmt.Fprintf(r.render.err, "二维码过期时间：%s\n", prompt.ExpiresAt.Local().Format("2006-01-02 15:04:05 MST"))
+		}
+		qrterminal.GenerateHalfBlock(prompt.Payload, qrterminal.L, r.render.err)
+		return nil
+	})
+}
+
 func (r commandRuntime) printLegacyHelp() {
-	_, _ = fmt.Fprintln(r.render.out, "Usage: ipgw-legacy [--version] <login|logout|test|info|config>; no arguments performs legacy login")
+	_, _ = fmt.Fprintln(r.render.out, "Usage: ipgw-legacy [--version] <login|logout|test|info|kick|config>; no arguments performs legacy login")
 }

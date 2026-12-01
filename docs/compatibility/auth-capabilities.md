@@ -37,6 +37,11 @@ revision: 2026-08-28-r2
 - v1 行为：仅通过显式方法启用；由 TTY 呈现、SDK 轮询，不自动回退到其他登录方式。
 - 发布门禁：同一不可变 Candidate 在 BHK Windows amd64 有线完成 terminal_qr；Wi-Fi QR 与 NAS QR 只能补充，不能替代。
 
+### AUTH-KEY-001：官方 Gateway Key（`ipgw-key`）
+
+- 状态：`synthetic_covered + live_verified`（有线校园网与无线 `NEU` 均已实测通过；见 [`ADR-0029`](../architecture/decisions/ADR-0029-gateway-key-auth.md)）。
+- 1.3 行为：仅通过显式 `--method key` 启用，不与 `password`/`qr` 隐式回退；通过 `CredentialProvider` 读取 Key（禁止 YAML 明文与 `--key` 参数），仅经系统 PKI HTTPS 调用 `https://ipgw.neu.edu.cn/ipgw-key/ippass?key=<KEY>`（拒绝重定向、URL 不进入错误与日志，现网 JSON 响应形态 `{"res":bool,"msg":string}`），并按 `PROTO-LOGIN-001` 复核最终在线状态与 `ExpectedUsername`。仅用于网关登录，不提供 `:8800` 自助服务会话。
+
 ### AUTH-SMS-001：手机验证码
 
 - 状态：`observed_anonymous + detected_only`。

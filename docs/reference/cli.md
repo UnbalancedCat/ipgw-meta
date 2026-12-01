@@ -20,8 +20,16 @@ revision: 2026-08-28-r2
 ```text
 ipgw-meta
   status
-  login [--method password|qr] [--switch]
+  login [--method password|qr|key] [--switch]
   logout
+  session
+    list [--method password|qr]
+    kick [<id>...] [--all] [--yes] [--method password|qr]
+  account
+    [summary] [--method password|qr]
+    usage [--page N] [--method password|qr]
+    bills [--page N] [--method password|qr]
+    recharges [--page N] [--method password|qr]
   network
     list
     scan
@@ -33,7 +41,11 @@ ipgw-meta
     migrate [--yes] [--credential PROFILE=PROVIDER]
 ```
 
-后续 1.x 才加入 `session` 与 `account`。`network list` 只枚举本地 UP、非 loopback IPv4；`network scan` 才对候选地址组合调用 status。
+`session` 与 `account`（`account` 无子命令等同 `account summary`）于 v1.1 引入；`account usage`、`account bills` 与 `account recharges`（只读缴费记录，不含在线支付）于 v1.2 引入，支持 `--page N`（默认 `1`）。`session kick` 要求显式提供纯数字 `<id>...` 或 `--all`（不可混用）；`--all` 在非 TTY 或 `--json` 模式下强制要求 `--yes`，在 TTY 未提供 `--yes` 时于 stderr 提示确认（拒绝返回退出码 `130`）；批量踢下线逐项执行并完整输出每项成败，存在任一失败时返回首个失败对应的非零退出码。
+
+`ipgw-legacy` 在 1.x 同步支持 `kick [-u USER] [-p PASS] [<id>...] [-a|--all] [--yes]` 与 `info [-u USER] [-p PASS] [-a|--all] [-i|--package] [-d|--device] [-l|--log N] [-b|--bill N] [-r|--recharge N]`：无参数 `info` 保持本地只读 `status`，`info -a` 回归原版 `neucn/ipgw` 语义（在单次自助服务会话中查询账户套餐、在线设备与第 1 页明细/账单/缴费记录；多网卡扫描请使用 `ipgw-meta network scan`）。
+
+`network list` 只枚举本地 UP、非 loopback IPv4；`network scan` 才对候选地址组合调用 status。
 
 `network scan --scope all|bound` 默认 all，保持枚举全部地址后逐项 status 的行为。bound 要求命令中显式有效的 `--bind-ip IPv4`，不能从 profile 补齐；枚举必须恰有一个匹配项，随后仅探测该项。缺失、无匹配、重复匹配、非法 scope 在请求前返回现有 invalid_argument，取消沿用取消分类；不回退到 all。全局 --bind-ip 本身不缩小扫描范围。产品 JSON 仍使用现有 results 数组。
 
@@ -50,7 +62,7 @@ ipgw-meta
 
 ## CLI-AUTH-001：登录与账号切换
 
-- 默认 method 是 `password`；QR 必须显式使用 `login --method qr`。
+- 默认 method 是 `password`；QR 与官方 Gateway Key 必须分别显式使用 `login --method qr` 或 `login --method key`（不提供 `--key` 明文命令行参数，Key 同样通过 profile 的 `keyring`/`env`/`file`/`prompt` 托管）。
 - `ExpectedUsername` 必须来自显式参数或选定 profile，不得从在线状态反推目标账号。
 - 同账号已在线返回成功 `already_online`，且不读取凭据。
 - 异账号在线默认退出 5；只有显式 `--switch` 才先注销，注销及离线复核失败时不得继续。

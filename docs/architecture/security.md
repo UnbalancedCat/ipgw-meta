@@ -11,7 +11,7 @@ P3 静态取键使用 [ADR-0021](decisions/ADR-0021-cas-key-use-relation.md) 的
 
 ## SEC-SECRET-001：秘密定义与禁止落盘
 
-密码、手机号、验证码、Cookie、CAS ticket、TGT、LT、QR payload、原始认证响应和带查询参数的认证 URL 均视为秘密或敏感认证材料。它们不得进入源码、测试 fixture、配置 YAML、launcher 状态、协议缓存、JSON 输出、Observer、普通日志、诊断包或公开 evidence。
+密码、Gateway Key（`ipgw-key`）、手机号、验证码、Cookie、CAS ticket、TGT、LT、QR payload、原始认证响应和带查询参数的认证 URL 均视为秘密或敏感认证材料。它们不得进入源码、测试 fixture、配置 YAML、launcher 状态、协议缓存、JSON 输出、Observer、普通日志、诊断包或公开 evidence。
 
 Base64 不是加密。配置只保存 credential provider 引用：桌面默认 OS keyring，另支持环境变量、权限受限文件和 TTY prompt。Unix 文件 provider 强制 `0600`，Windows 限制为当前用户 ACL。
 

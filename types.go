@@ -63,6 +63,7 @@ type AuthMethod string
 const (
 	AuthMethodPassword   AuthMethod = "password"
 	AuthMethodTerminalQR AuthMethod = "terminal_qr"
+	AuthMethodKey        AuthMethod = "key"
 )
 
 // SwitchPolicy controls what Login does when another account is online.
@@ -77,7 +78,11 @@ const (
 // making them responsible for profiles or configuration.
 type CredentialPurpose string
 
-const CredentialPurposeLogin CredentialPurpose = "login"
+const (
+	CredentialPurposeLogin      CredentialPurpose = "login"
+	CredentialPurposeDashboard  CredentialPurpose = "dashboard"
+	CredentialPurposeGatewayKey CredentialPurpose = "gateway_key"
+)
 
 type CredentialRequest struct {
 	Username string
@@ -230,4 +235,108 @@ type ProtocolState struct {
 type ProtocolStateStore interface {
 	Load(context.Context, string) (ProtocolState, bool, error)
 	Save(context.Context, ProtocolState) error
+}
+
+// DashboardAuthRequest configures authentication for an in-memory self-service
+// dashboard session. Cookies and CSRF tokens remain strictly in memory for the
+// lifetime of the session and are never persisted.
+type DashboardAuthRequest struct {
+	Method           AuthMethod
+	ExpectedUsername string
+	Credentials      CredentialProvider
+	Interactions     InteractionHandler
+}
+
+// OnlineSession represents an active device session reported by the campus
+// self-service dashboard.
+type OnlineSession struct {
+	ID        string     `json:"id"`
+	IP        netip.Addr `json:"ip"`
+	StartedAt time.Time  `json:"started_at"`
+	Location  string     `json:"location"`
+}
+
+// AccountIdentity identifies the authenticated campus account.
+type AccountIdentity struct {
+	Username string `json:"username"`
+	Name     string `json:"name"`
+}
+
+// PackageSummary contains the current package usage and balance summary.
+type PackageSummary struct {
+	UsedTrafficBytes    int64  `json:"used_traffic_bytes"`
+	UsedDurationSeconds int64  `json:"used_duration_seconds"`
+	PackageCost         *Money `json:"package_cost"`
+	Balance             *Money `json:"balance"`
+	Overdue             bool   `json:"overdue"`
+}
+
+// AccountSummary combines account identity, package usage, and active session
+// count from a single dashboard observation.
+type AccountSummary struct {
+	Identity           AccountIdentity `json:"identity"`
+	Package            PackageSummary  `json:"package"`
+	OnlineSessionCount int             `json:"online_session_count"`
+	ObservedAt         time.Time       `json:"observed_at"`
+}
+
+// KickOutcome describes the result of terminating a single online session.
+type KickOutcome string
+
+const (
+	KickOutcomeKicked KickOutcome = "kicked"
+	KickOutcomeFailed KickOutcome = "failed"
+)
+
+// SessionKickItem records the outcome of kicking a single session ID.
+type SessionKickItem struct {
+	SessionID string      `json:"session_id"`
+	Outcome   KickOutcome `json:"outcome"`
+	Error     *Error      `json:"error,omitempty"`
+}
+
+// SessionKickResult summarizes a single or batch session termination operation.
+type SessionKickResult struct {
+	Items     []SessionKickItem `json:"items"`
+	Succeeded int               `json:"succeeded"`
+	Failed    int               `json:"failed"`
+}
+
+// KickSessionsRequest configures a one-shot session kick operation on Client.
+// Exactly one of All or SessionIDs must be set.
+type KickSessionsRequest struct {
+	Auth       DashboardAuthRequest
+	SessionIDs []string
+	All        bool
+}
+
+// PageRequest selects a 1-based page for paginated dashboard history queries.
+// A zero Page defaults to page 1; negative values are rejected.
+type PageRequest struct {
+	Page int
+}
+
+// UsageRecord represents a single historical campus network session.
+type UsageRecord struct {
+	StartedAt       time.Time  `json:"started_at"`
+	EndedAt         time.Time  `json:"ended_at"`
+	IP              netip.Addr `json:"ip"`
+	TrafficBytes    int64      `json:"traffic_bytes"`
+	DurationSeconds int64      `json:"duration_seconds"`
+}
+
+// BillRecord represents a single settlement bill entry.
+type BillRecord struct {
+	ID              string `json:"id"`
+	Cost            *Money `json:"cost"`
+	TrafficBytes    int64  `json:"traffic_bytes"`
+	DurationSeconds int64  `json:"duration_seconds"`
+	Date            string `json:"date"`
+}
+
+// RechargeRecord represents a single read-only payment/recharge history entry.
+type RechargeRecord struct {
+	ID     string    `json:"id"`
+	Amount *Money    `json:"amount"`
+	PaidAt time.Time `json:"paid_at"`
 }
