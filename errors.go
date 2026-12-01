@@ -33,6 +33,9 @@ const (
 	interactionHelpQR             = "AUTH-QR-001"
 	interactionHelpChallenge      = "AUTH-CHALLENGE-001"
 	interactionHelpSMS            = "AUTH-SMS-001"
+	helpIDArrearage               = "SRUN-ARREARAGE-001"
+	helpIDReconnect               = "SRUN-RECONNECT-001"
+	helpIDDeviceLimit             = "SRUN-DEVICE-LIMIT-001"
 )
 
 // InteractionDetails contains only redacted, stable metadata. In particular it
@@ -120,6 +123,7 @@ type ErrorDetails struct {
 	ExpectedUser string              `json:"expected_username,omitempty"`
 	ActualUser   string              `json:"actual_username,omitempty"`
 	ProtocolPart string              `json:"protocol_part,omitempty"`
+	HelpID       string              `json:"help_id,omitempty"`
 }
 
 // Error is the stable SDK error contract. Cause is intentionally excluded

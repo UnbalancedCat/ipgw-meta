@@ -99,6 +99,10 @@ func (r commandRuntime) runMeta(ctx context.Context, args []string) int {
 			return r.render.failure("logout", invalidArgument(fmt.Errorf("logout takes no positional arguments")))
 		}
 		return r.runLogout(ctx)
+	case "session":
+		return r.runSession(ctx, args[1:])
+	case "account":
+		return r.runAccount(ctx, args[1:])
 	case "network":
 		if len(args) == 2 && args[1] == "list" {
 			return r.runNetworkList(ctx)
@@ -141,12 +145,12 @@ func normalizeMetaLoginArgs(args []string) ([]string, error) {
 				return nil, fmt.Errorf("--method was specified more than once")
 			}
 			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
-				return nil, fmt.Errorf("--method requires password or qr")
+				return nil, fmt.Errorf("--method requires password, qr, or key")
 			}
 			i++
 			method := args[i]
-			if method != "password" && method != "qr" {
-				return nil, fmt.Errorf("--method must be password or qr")
+			if method != "password" && method != "qr" && method != "key" {
+				return nil, fmt.Errorf("--method must be password, qr, or key")
 			}
 			methodSeen = true
 			normalized = append(normalized, "--method", method)
@@ -155,8 +159,8 @@ func normalizeMetaLoginArgs(args []string) ([]string, error) {
 				return nil, fmt.Errorf("--method was specified more than once")
 			}
 			method := strings.TrimPrefix(argument, "--method=")
-			if method != "password" && method != "qr" {
-				return nil, fmt.Errorf("--method must be password or qr")
+			if method != "password" && method != "qr" && method != "key" {
+				return nil, fmt.Errorf("--method must be password, qr, or key")
 			}
 			methodSeen = true
 			normalized = append(normalized, "--method", method)
@@ -168,8 +172,10 @@ func normalizeMetaLoginArgs(args []string) ([]string, error) {
 }
 
 func (r commandRuntime) printMetaCommandHelp() {
-	_, _ = fmt.Fprintln(r.render.out, "Usage: ipgw-meta [--json|--output human|json] [--profile NAME] [--bind-ip IP] [--version] <status|login|logout|network|profile>")
-	_, _ = fmt.Fprintln(r.render.out, "  login [--method password|qr] [--switch]")
+	_, _ = fmt.Fprintln(r.render.out, "Usage: ipgw-meta [--json|--output human|json] [--profile NAME] [--bind-ip IP] [--version] <status|login|logout|session|account|network|profile>")
+	_, _ = fmt.Fprintln(r.render.out, "  login [--method password|qr|key] [--switch]")
+	_, _ = fmt.Fprintln(r.render.out, "  session list [--method password|qr] | session kick [<id>...] [--all] [--yes] [--method password|qr]")
+	_, _ = fmt.Fprintln(r.render.out, "  account [summary|usage|bills|recharges] [--page N] [--method password|qr]")
 	_, _ = fmt.Fprintln(r.render.out, "  network list | network scan [--scope all|bound]")
 	_, _ = fmt.Fprintln(r.render.out, "  profile <list|show|add|remove|migrate>")
 }
@@ -195,13 +201,9 @@ func (r commandRuntime) runLegacy(ctx context.Context, args []string) int {
 		}
 		return r.runStatus(ctx, false)
 	case "info":
-		if len(args) == 2 && (args[1] == "-a" || args[1] == "--all") {
-			return r.runNetworkList(ctx)
-		}
-		if len(args) == 1 {
-			return r.runStatus(ctx, false)
-		}
-		return r.render.failure("info", invalidArgument(fmt.Errorf("this legacy info flag has not migrated yet")))
+		return r.runLegacyInfo(ctx, args[1:])
+	case "kick":
+		return r.runLegacyKick(ctx, args[1:])
 	case "config":
 		if len(args) == 3 && args[1] == "account" && (args[2] == "list" || args[2] == "ls" || args[2] == "show") {
 			return r.runProfile(ctx, []string{"list"})

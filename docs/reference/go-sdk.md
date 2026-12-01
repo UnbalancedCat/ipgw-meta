@@ -22,9 +22,31 @@ func (c *Client) Status(context.Context) (Status, error)
 func (c *Client) Login(context.Context, LoginRequest) (LoginResult, error)
 func (c *Client) Logout(context.Context) (LogoutResult, error)
 func (c *Client) ListInterfaces(context.Context) ([]Interface, error)
+
+func (c *Client) OpenDashboard(context.Context, DashboardAuthRequest) (*DashboardSession, error)
+func (c *Client) ListSessions(context.Context, DashboardAuthRequest) ([]OnlineSession, error)
+func (c *Client) AccountSummary(context.Context, DashboardAuthRequest) (AccountSummary, error)
+func (c *Client) KickSessions(context.Context, KickSessionsRequest) (SessionKickResult, error)
+func (c *Client) ListUsageHistory(context.Context, DashboardAuthRequest, PageRequest) ([]UsageRecord, error)
+func (c *Client) ListBills(context.Context, DashboardAuthRequest, PageRequest) ([]BillRecord, error)
+func (c *Client) ListRecharges(context.Context, DashboardAuthRequest, PageRequest) ([]RechargeRecord, error)
+
+func (s *DashboardSession) ListSessions(context.Context) ([]OnlineSession, error)
+func (s *DashboardSession) AccountSummary(context.Context) (AccountSummary, error)
+func (s *DashboardSession) KickSessions(context.Context, []string) (SessionKickResult, error)
+func (s *DashboardSession) KickAllSessions(context.Context) (SessionKickResult, error)
+func (s *DashboardSession) ListUsageHistory(context.Context, PageRequest) ([]UsageRecord, error)
+func (s *DashboardSession) ListBills(context.Context, PageRequest) ([]BillRecord, error)
+func (s *DashboardSession) ListRecharges(context.Context, PageRequest) ([]RechargeRecord, error)
+func (s *DashboardSession) Refresh(context.Context) error
+func (s *DashboardSession) Close() error
 ```
 
 `NewClient` 不访问网络。SDK 不读取 profile 或配置文件、不选择 keyring、不渲染 CLI，也不持有全局状态。调用者提供的 RoundTripper 不得被修改；认证 Cookie Jar 和 redirect policy 按操作隔离。
+
+`OpenDashboard` 建立进程内短生命周期的自助服务内存会话（`DashboardSession`），支持 `AuthMethodPassword`（`CredentialPurposeDashboard`）与 `AuthMethodTerminalQR`，进入自助服务主页后强制校验页面学号与 `ExpectedUsername` 精确匹配；Cookie 与 CSRF token 仅存于内存并随 `Close()` 丢弃，绝不落盘，且不暴露任何 HTML 或原始接口类型。
+
+批量踢下线（`KickSessions` / `KickAllSessions`）按顺序逐项刷新 CSRF token 并执行，不因单项失败中断剩余项；结果始终包含完整的 `Items`（每项含 `SessionID`、`Outcome` 与脱敏 `Error`）、`Succeeded` 与 `Failed`，若存在任一失败同时返回首个失败对应的稳定 `*Error`。
 
 ## SDK-LOGIN-001：认证输入
 
@@ -38,10 +60,10 @@ type LoginRequest struct {
 }
 ```
 
-- `AuthMethodPassword` 与 `AuthMethodTerminalQR` 是 v1 允许值。
+- `AuthMethodPassword`、`AuthMethodTerminalQR` 与 `AuthMethodKey`（v1.3，见 [`ADR-0029`](../architecture/decisions/ADR-0029-gateway-key-auth.md)）是 1.x 允许值。
 - `ExpectedUsername` 必填；同账号在线和账号冲突判断发生在读取 CredentialProvider 之前。
 - `SwitchRefuse` 为默认；`SwitchLogoutExisting` 必须完成注销和离线验证才继续。
-- password 方法要求 CredentialProvider；terminal QR 要求 InteractionHandler。
+- password 与 key 方法要求 CredentialProvider（分别使用 `CredentialPurposeLogin` 与 `CredentialPurposeGatewayKey`）；terminal QR 要求 InteractionHandler。
 - Credential 及 QRCodePrompt 没有 JSON 契约，禁止序列化、记录或持久化。
 
 `LoginResult.Outcome` 为 `logged_in` 或 `already_online`；`LogoutResult.Outcome` 为 `logged_out` 或 `already_offline`。两者都携带最终 `Status`。
@@ -72,7 +94,7 @@ unsupported       internal
 
 身份不匹配时 details 可包含 expected/actual username 供直接业务调用者处理，但 CLI、日志和 evidence 必须按安全策略决定是否呈现，默认不得记录账号。
 
-产品实现只允许向 `ErrorDetails.ProtocolPart` 写入固定脱敏枚举 `cas_login`、`cas_qr`、`gateway_status`、`gateway_activation`、`gateway_logout` 与 `redirect`；CLI 公共 JSON 边界必须清空未知值。网关状态响应因格式无法识别而返回 `protocol_changed` 时使用 `gateway_status`，不得在 details 中加入 URL、header、body、账号、IP 或其他上游内容。
+产品实现只允许向 `ErrorDetails.ProtocolPart` 写入固定脱敏枚举 `cas_login`、`cas_qr`、`gateway_status`、`gateway_activation`、`gateway_logout`、`gateway_key`、`redirect`、`dashboard_sso`、`dashboard_home`、`dashboard_kick` 与 `dashboard_log`；向 `ErrorDetails.HelpID` 仅写入固定脱敏枚举 `SRUN-ARREARAGE-001`、`SRUN-RECONNECT-001` 与 `SRUN-DEVICE-LIMIT-001`；CLI 公共 JSON 边界必须清空未知值。网关状态响应因格式无法识别而返回 `protocol_changed` 时使用 `gateway_status`，不得在 details 中加入 URL、header、body、账号、IP 或其他上游内容。
 
 ## SDK-INTERACTION-001：人工挑战
 

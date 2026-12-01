@@ -35,5 +35,6 @@ revision: 2026-08-28-r2
 | [ADR-0026](ADR-0026-bound-scan-dual-wifi.md) | accepted | 显式定向扫描、真实 SSID 核对及双 Wi-Fi 验收 |
 | [ADR-0027](ADR-0027-browser-qr-contract.md) | accepted | 网页 QR 契约优先、无痕桌面对照与独立状态证明 |
 | [ADR-0028](ADR-0028-qr-service-continuation.md) | accepted | QR 无 ticket service 的有界接续与独立开发验证 |
+| [ADR-0029](ADR-0029-gateway-key-auth.md) | accepted | 官方 `ipgw-key` 网关密钥认证（`AuthMethodKey`） |
 
 新增或改变公共行为时新建 ADR，不改写已接受 ADR 的历史结论；被替代的记录标为 `superseded` 并链接后继记录。

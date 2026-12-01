@@ -31,6 +31,25 @@ type LoginOptions struct {
 	Credentials      ipgw.CredentialProvider
 }
 
+type DashboardOptions struct {
+	RequestOptions
+	Method           ipgw.AuthMethod
+	Interactions     ipgw.InteractionHandler
+	ExpectedUsername string
+	Credentials      ipgw.CredentialProvider
+}
+
+type DashboardSession interface {
+	ListSessions(context.Context) ([]ipgw.OnlineSession, error)
+	AccountSummary(context.Context) (ipgw.AccountSummary, error)
+	KickSessions(context.Context, []string) (ipgw.SessionKickResult, error)
+	KickAllSessions(context.Context) (ipgw.SessionKickResult, error)
+	ListUsageHistory(context.Context, ipgw.PageRequest) ([]ipgw.UsageRecord, error)
+	ListBills(context.Context, ipgw.PageRequest) ([]ipgw.BillRecord, error)
+	ListRecharges(context.Context, ipgw.PageRequest) ([]ipgw.RechargeRecord, error)
+	Close() error
+}
+
 type Service struct {
 	Paths    config.Paths
 	Store    *config.Store
@@ -101,7 +120,7 @@ func (s *Service) Login(ctx context.Context, options LoginOptions) (ipgw.LoginRe
 		method = ipgw.AuthMethodPassword
 	}
 	credentials := target.Credentials
-	if method == ipgw.AuthMethodPassword {
+	if method == ipgw.AuthMethodPassword || method == ipgw.AuthMethodKey {
 		if !credentialProviderPresent(credentials) {
 			credentials = lazyPasswordCredentialProvider(profile.Credential, config.ProviderOptions{
 				BaseDir: filepath.Dir(s.Paths.ConfigFile), Input: s.Input, Output: s.Output,
@@ -238,6 +257,49 @@ func (s *Service) ListInterfaces(ctx context.Context) ([]ipgw.Interface, error) 
 		return nil, configError(err)
 	}
 	return client.ListInterfaces(ctx)
+}
+
+func (s *Service) OpenDashboard(ctx context.Context, options DashboardOptions) (DashboardSession, error) {
+	loginOpts := LoginOptions{
+		RequestOptions:   options.RequestOptions,
+		Method:           options.Method,
+		Interactions:     options.Interactions,
+		ExpectedUsername: options.ExpectedUsername,
+		Credentials:      options.Credentials,
+	}
+	var cfg *config.Config
+	if loginRequiresConfig(loginOpts) {
+		loaded, _, err := s.Store.Load()
+		if err != nil {
+			return nil, configError(err)
+		}
+		cfg = &loaded
+	}
+	target, err := resolveLoginTarget(cfg, loginOpts)
+	if err != nil {
+		return nil, configError(err)
+	}
+	profile := target.Profile
+	client, err := s.client(options.BindIP, profile.Network.BindIP)
+	if err != nil {
+		return nil, configError(err)
+	}
+	method := options.Method
+	if method == "" {
+		method = ipgw.AuthMethodPassword
+	}
+	credentials := target.Credentials
+	if method == ipgw.AuthMethodPassword && !credentialProviderPresent(credentials) {
+		credentials = lazyPasswordCredentialProvider(profile.Credential, config.ProviderOptions{
+			BaseDir: filepath.Dir(s.Paths.ConfigFile), Input: s.Input, Output: s.Output,
+		})
+	}
+	return client.OpenDashboard(ctx, ipgw.DashboardAuthRequest{
+		Method:           method,
+		ExpectedUsername: profile.Username,
+		Credentials:      credentials,
+		Interactions:     options.Interactions,
+	})
 }
 
 func (s *Service) optionalProfile(name string) (config.Profile, string, error) {

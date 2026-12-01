@@ -41,6 +41,8 @@ type endpointSet struct {
 	casLogin   *url.URL
 	service    *url.URL
 	activation *url.URL
+	dashboard  *url.URL
+	gatewayKey *url.URL
 }
 
 type Client struct {
@@ -184,7 +186,18 @@ func defaultEndpoints() (endpointSet, error) {
 	if err != nil {
 		return endpointSet{}, err
 	}
-	return endpointSet{status: status, logout: logout, captive: captive, casLogin: casLogin, service: service, activation: activation}, nil
+	dashboard, err := parse("https://ipgw.neu.edu.cn:8800")
+	if err != nil {
+		return endpointSet{}, err
+	}
+	gatewayKey, err := parse("https://ipgw.neu.edu.cn/ipgw-key/ippass")
+	if err != nil {
+		return endpointSet{}, err
+	}
+	return endpointSet{
+		status: status, logout: logout, captive: captive, casLogin: casLogin,
+		service: service, activation: activation, dashboard: dashboard, gatewayKey: gatewayKey,
+	}, nil
 }
 
 func (c *Client) newHTTPClient(redirect func(*http.Request, []*http.Request) error) *http.Client {

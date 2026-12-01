@@ -268,6 +268,11 @@ func TestProtocolPartIsAllowlisted(t *testing.T) {
 		exists bool
 	}{
 		{name: "gateway status", value: "gateway_status", want: "gateway_status", exists: true},
+		{name: "gateway key", value: "gateway_key", want: "gateway_key", exists: true},
+		{name: "dashboard sso", value: "dashboard_sso", want: "dashboard_sso", exists: true},
+		{name: "dashboard home", value: "dashboard_home", want: "dashboard_home", exists: true},
+		{name: "dashboard kick", value: "dashboard_kick", want: "dashboard_kick", exists: true},
+		{name: "dashboard log", value: "dashboard_log", want: "dashboard_log", exists: true},
 		{name: "unknown", value: wireCanary, exists: false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -474,8 +479,10 @@ func TestModernHelpShowsOnlyFixedTree(t *testing.T) {
 	}
 	for _, expected := range []string{
 		"[--version]",
-		"<status|login|logout|network|profile>",
-		"login [--method password|qr] [--switch]",
+		"<status|login|logout|session|account|network|profile>",
+		"login [--method password|qr|key] [--switch]",
+		"session list [--method password|qr] | session kick [<id>...] [--all] [--yes] [--method password|qr]",
+		"account [summary|usage|bills|recharges] [--page N] [--method password|qr]",
 		"network list | network scan [--scope all|bound]",
 		"profile <list|show|add|remove|migrate>",
 	} {
@@ -505,6 +512,8 @@ func TestModernLoginMethodContract(t *testing.T) {
 		{name: "inline password", args: []string{"login", "--method=password"}, method: ipgw.AuthMethodPassword},
 		{name: "spaced qr", args: []string{"login", "--method", "qr"}, method: ipgw.AuthMethodTerminalQR},
 		{name: "inline qr and switch", args: []string{"login", "--method=qr", "--switch"}, method: ipgw.AuthMethodTerminalQR, switchExisting: true},
+		{name: "spaced key", args: []string{"login", "--method", "key"}, method: ipgw.AuthMethodKey},
+		{name: "inline key and switch", args: []string{"login", "--method=key", "--switch"}, method: ipgw.AuthMethodKey, switchExisting: true},
 	}
 	for _, test := range valid {
 		t.Run(test.name, func(t *testing.T) {
@@ -853,10 +862,14 @@ type recordingGateway struct {
 	loginCalls         int
 	logoutCalls        int
 	listInterfaceCalls int
+	dashboardCalls     int
 	lastLogin          app.LoginOptions
+	lastDashboard      app.DashboardOptions
 	interfaces         []ipgw.Interface
 	statusFunc         func(context.Context, app.RequestOptions) (ipgw.Status, error)
 	listInterfacesErr  error
+	dashboardSession   app.DashboardSession
+	dashboardErr       error
 }
 
 func (g *recordingGateway) Status(ctx context.Context, options app.RequestOptions) (ipgw.Status, error) {
@@ -883,8 +896,20 @@ func (g *recordingGateway) ListInterfaces(context.Context) ([]ipgw.Interface, er
 	return append([]ipgw.Interface(nil), g.interfaces...), g.listInterfacesErr
 }
 
+func (g *recordingGateway) OpenDashboard(_ context.Context, options app.DashboardOptions) (app.DashboardSession, error) {
+	g.dashboardCalls++
+	g.lastDashboard = options
+	if g.dashboardErr != nil {
+		return nil, g.dashboardErr
+	}
+	if g.dashboardSession != nil {
+		return g.dashboardSession, nil
+	}
+	return &recordingDashboardSession{}, nil
+}
+
 func (g *recordingGateway) totalCalls() int {
-	return g.statusCalls + g.loginCalls + g.logoutCalls + g.listInterfaceCalls
+	return g.statusCalls + g.loginCalls + g.logoutCalls + g.listInterfaceCalls + g.dashboardCalls
 }
 
 func testOfflineStatus() ipgw.Status {

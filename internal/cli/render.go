@@ -59,7 +59,57 @@ type wireError struct {
 type wireErrorDetails struct {
 	Interaction  *wireInteractionDetails `json:"interaction,omitempty"`
 	ProtocolPart string                  `json:"protocol_part,omitempty"`
+	HelpID       string                  `json:"help_id,omitempty"`
 	Migration    *wireMigrationReport    `json:"migration,omitempty"`
+	Kick         *wireKickResult         `json:"kick,omitempty"`
+}
+
+type wireKickItem struct {
+	SessionID string     `json:"session_id"`
+	Outcome   string     `json:"outcome"`
+	Error     *wireError `json:"error,omitempty"`
+}
+
+type wireKickResult struct {
+	Items     []wireKickItem `json:"items"`
+	Succeeded int            `json:"succeeded"`
+	Failed    int            `json:"failed"`
+}
+
+type wireOnlineSession struct {
+	ID        string    `json:"id"`
+	IP        *string   `json:"ip"`
+	StartedAt time.Time `json:"started_at"`
+	Location  string    `json:"location"`
+}
+
+type wireAccountSummary struct {
+	Identity           ipgw.AccountIdentity `json:"identity"`
+	Package            ipgw.PackageSummary  `json:"package"`
+	OnlineSessionCount int                  `json:"online_session_count"`
+	ObservedAt         time.Time            `json:"observed_at"`
+}
+
+type wireUsageRecord struct {
+	StartedAt       time.Time `json:"started_at"`
+	EndedAt         time.Time `json:"ended_at"`
+	IP              *string   `json:"ip"`
+	TrafficBytes    int64     `json:"traffic_bytes"`
+	DurationSeconds int64     `json:"duration_seconds"`
+}
+
+type wireBillRecord struct {
+	ID              string      `json:"id"`
+	Cost            *ipgw.Money `json:"cost"`
+	TrafficBytes    int64       `json:"traffic_bytes"`
+	DurationSeconds int64       `json:"duration_seconds"`
+	Date            string      `json:"date"`
+}
+
+type wireRechargeRecord struct {
+	ID     string      `json:"id"`
+	Amount *ipgw.Money `json:"amount"`
+	PaidAt time.Time   `json:"paid_at"`
 }
 
 type wireMigrationReport struct {
@@ -159,6 +209,9 @@ func (r renderer) failureWithDetails(command string, err error, supplied wireErr
 	if code == string(ipgw.CodeConfig) && supplied.Migration != nil {
 		details.Migration = supplied.Migration
 	}
+	if supplied.Kick != nil {
+		details.Kick = supplied.Kick
+	}
 	message := wireErrorMessage(err, code)
 	if r.mode == outputJSON {
 		if !r.encode(envelope{
@@ -171,6 +224,8 @@ func (r renderer) failureWithDetails(command string, err error, supplied wireErr
 		_, _ = fmt.Fprintf(r.err, "Error: %s\n", message)
 		if code == string(ipgw.CodeInteractionRequired) {
 			r.interactionHelp(details.Interaction)
+		} else if code == string(ipgw.CodeAuthentication) && details.HelpID != "" {
+			r.businessErrorHelp(details.HelpID)
 		}
 	}
 	return exitCode(err)
@@ -208,6 +263,20 @@ func (r renderer) interactionHelp(interaction *wireInteractionDetails) {
 	}
 }
 
+func (r renderer) businessErrorHelp(helpID string) {
+	switch helpID {
+	case "SRUN-ARREARAGE-001":
+		_, _ = fmt.Fprintln(r.err, "Hint: The campus network account appears to be in arrears. Recharge via the official NEU portal, then retry login.")
+	case "SRUN-RECONNECT-001":
+		_, _ = fmt.Fprintln(r.err, "Hint: Reconnect the network interface (or renew DHCP) after recharging, then retry login.")
+	case "SRUN-DEVICE-LIMIT-001":
+		_, _ = fmt.Fprintln(r.err, "Hint: Online device limit reached. Run 'ipgw-meta session list' and 'ipgw-meta session kick <id>' to free a slot.")
+	default:
+		return
+	}
+	_, _ = fmt.Fprintf(r.err, "Help ID: %s\n", helpID)
+}
+
 func wireErrorOf(err error) (string, bool, wireErrorDetails) {
 	if errors.Is(err, context.Canceled) {
 		return string(ipgw.CodeNetwork), false, wireErrorDetails{}
@@ -242,6 +311,8 @@ func wireErrorDetailsOf(code ipgw.ErrorCode, details ipgw.ErrorDetails) wireErro
 		return sanitizeWireDetails(string(code), candidate)
 	case ipgw.CodeProtocolChanged:
 		return sanitizeWireDetails(string(code), wireErrorDetails{ProtocolPart: details.ProtocolPart})
+	case ipgw.CodeAuthentication:
+		return sanitizeWireDetails(string(code), wireErrorDetails{HelpID: details.HelpID})
 	}
 	return wireErrorDetails{}
 }
@@ -283,19 +354,50 @@ func safeWireMessage(code string) string {
 }
 
 func sanitizeWireDetails(code string, details wireErrorDetails) wireErrorDetails {
+	var clean wireErrorDetails
 	switch ipgw.ErrorCode(code) {
 	case ipgw.CodeInteractionRequired:
-		return wireErrorDetails{Interaction: sanitizeInteraction(details.Interaction)}
+		clean.Interaction = sanitizeInteraction(details.Interaction)
 	case ipgw.CodeProtocolChanged:
-		return wireErrorDetails{ProtocolPart: sanitizeProtocolPart(details.ProtocolPart)}
+		clean.ProtocolPart = sanitizeProtocolPart(details.ProtocolPart)
+	case ipgw.CodeAuthentication:
+		clean.HelpID = sanitizeBusinessHelpID(details.HelpID)
 	case ipgw.CodeConfig:
 		if details.Migration != nil {
-			return wireErrorDetails{Migration: details.Migration}
+			clean.Migration = details.Migration
 		}
-	default:
-		return wireErrorDetails{}
 	}
-	return wireErrorDetails{}
+	if details.Kick != nil {
+		clean.Kick = sanitizeWireKick(details.Kick)
+	}
+	return clean
+}
+
+func sanitizeWireKick(value *wireKickResult) *wireKickResult {
+	if value == nil {
+		return nil
+	}
+	items := make([]wireKickItem, 0, len(value.Items))
+	for _, item := range value.Items {
+		outcome := item.Outcome
+		if outcome != string(ipgw.KickOutcomeKicked) && outcome != string(ipgw.KickOutcomeFailed) {
+			outcome = string(ipgw.KickOutcomeFailed)
+		}
+		cleanItem := wireKickItem{
+			SessionID: item.SessionID,
+			Outcome:   outcome,
+		}
+		if item.Error != nil {
+			errCopy := *item.Error
+			cleanItem.Error = &errCopy
+		}
+		items = append(items, cleanItem)
+	}
+	return &wireKickResult{
+		Items:     items,
+		Succeeded: value.Succeeded,
+		Failed:    value.Failed,
+	}
 }
 
 func sanitizeInteraction(value *wireInteractionDetails) *wireInteractionDetails {
@@ -379,9 +481,19 @@ func sanitizeHelpID(value string) string {
 	}
 }
 
+func sanitizeBusinessHelpID(value string) string {
+	switch value {
+	case "SRUN-ARREARAGE-001", "SRUN-RECONNECT-001", "SRUN-DEVICE-LIMIT-001":
+		return value
+	default:
+		return ""
+	}
+}
+
 func sanitizeProtocolPart(value string) string {
 	switch value {
-	case "cas_login", "cas_qr", "gateway_status", "gateway_activation", "gateway_logout", "redirect":
+	case "cas_login", "cas_qr", "gateway_status", "gateway_activation", "gateway_logout", "gateway_key", "redirect",
+		"dashboard_sso", "dashboard_home", "dashboard_kick", "dashboard_log":
 		return value
 	default:
 		return ""
@@ -453,4 +565,99 @@ func toWireInterfaces(interfaces []ipgw.Interface) []wireInterface {
 		result = append(result, wireInterface{Name: iface.Name, Index: iface.Index, IP: iface.IP.String()})
 	}
 	return result
+}
+
+func toWireOnlineSessions(sessions []ipgw.OnlineSession) []wireOnlineSession {
+	result := make([]wireOnlineSession, 0, len(sessions))
+	for _, session := range sessions {
+		item := wireOnlineSession{
+			ID:        session.ID,
+			StartedAt: session.StartedAt.UTC(),
+			Location:  session.Location,
+		}
+		if session.IP.IsValid() {
+			ip := session.IP.String()
+			item.IP = &ip
+		}
+		result = append(result, item)
+	}
+	return result
+}
+
+func toWireAccountSummary(summary ipgw.AccountSummary) wireAccountSummary {
+	return wireAccountSummary{
+		Identity:           summary.Identity,
+		Package:            summary.Package,
+		OnlineSessionCount: summary.OnlineSessionCount,
+		ObservedAt:         summary.ObservedAt.UTC(),
+	}
+}
+
+func toWireKickResult(result ipgw.SessionKickResult) wireKickResult {
+	items := make([]wireKickItem, 0, len(result.Items))
+	for _, item := range result.Items {
+		wired := wireKickItem{
+			SessionID: item.SessionID,
+			Outcome:   string(item.Outcome),
+		}
+		if item.Error != nil {
+			code, retryable, details := wireErrorOf(item.Error)
+			wired.Error = &wireError{
+				Code:      code,
+				Message:   wireErrorMessage(item.Error, code),
+				Retryable: retryable,
+				Details:   details,
+			}
+		}
+		items = append(items, wired)
+	}
+	return wireKickResult{
+		Items:     items,
+		Succeeded: result.Succeeded,
+		Failed:    result.Failed,
+	}
+}
+
+func toWireUsageRecords(records []ipgw.UsageRecord) []wireUsageRecord {
+	out := make([]wireUsageRecord, 0, len(records))
+	for _, item := range records {
+		wired := wireUsageRecord{
+			StartedAt:       item.StartedAt.UTC(),
+			EndedAt:         item.EndedAt.UTC(),
+			TrafficBytes:    item.TrafficBytes,
+			DurationSeconds: item.DurationSeconds,
+		}
+		if item.IP.IsValid() {
+			ip := item.IP.String()
+			wired.IP = &ip
+		}
+		out = append(out, wired)
+	}
+	return out
+}
+
+func toWireBillRecords(records []ipgw.BillRecord) []wireBillRecord {
+	out := make([]wireBillRecord, 0, len(records))
+	for _, item := range records {
+		out = append(out, wireBillRecord{
+			ID:              item.ID,
+			Cost:            item.Cost,
+			TrafficBytes:    item.TrafficBytes,
+			DurationSeconds: item.DurationSeconds,
+			Date:            item.Date,
+		})
+	}
+	return out
+}
+
+func toWireRechargeRecords(records []ipgw.RechargeRecord) []wireRechargeRecord {
+	out := make([]wireRechargeRecord, 0, len(records))
+	for _, item := range records {
+		out = append(out, wireRechargeRecord{
+			ID:     item.ID,
+			Amount: item.Amount,
+			PaidAt: item.PaidAt.UTC(),
+		})
+	}
+	return out
 }

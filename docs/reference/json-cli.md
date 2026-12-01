@@ -48,6 +48,18 @@ JSON 模式 stdout 恰好输出一个对象并以一个换行结束：
 
 v1 的 interaction wire 字段固定为 `challenge_kind`、`origin_method`、`capability_status`、可选 `session_binding`、`resume_mode`、`tty_required` 与可选 `help_id`。`resume_mode` 只允许 `retry_in_tty`、`restart`、`official_portal`；`session_binding` 在会话绑定挑战中使用 `cas_session`。未知恢复方式不得作为自由文本透传。
 
+v1.1 起：
+- `session.list` 成功时返回 `data: {"sessions": [{"id","ip","started_at","location"}]}`；
+- `account.summary` 成功时返回 `data: {"identity": {"username","name"}, "package": {"used_traffic_bytes","used_duration_seconds","package_cost","balance","overdue"}, "online_session_count", "observed_at"}`；
+- `session.kick` 全部成功时返回 `data: {"items": [...], "succeeded": N, "failed": 0}`；存在部分或全部失败时返回 `ok: false`（`error.code` 为首个失败的稳定错误码），并在 `error.details.kick` 中附带脱敏后的逐项结果 `{"items": [{"session_id","outcome","error"?}], "succeeded", "failed"}`，嵌套项错误同样经过固定模板脱敏。
+- `error.details.protocol_part` 扩展白名单包含 `gateway_key`、`dashboard_sso`、`dashboard_home`、`dashboard_kick` 与 `dashboard_log`。
+- `authentication` 错误在识别到常见深澜业务失败时可在 `error.details.help_id` 返回固定白名单值（`SRUN-ARREARAGE-001`、`SRUN-RECONNECT-001`、`SRUN-DEVICE-LIMIT-001`），绝不透传上游原始文本。
+
+v1.2 起：
+- `account.usage` 成功时返回 `data: {"page": N, "records": [{"started_at","ended_at","ip","traffic_bytes","duration_seconds"}]}`；
+- `account.bills` 成功时返回 `data: {"page": N, "records": [{"id","cost","traffic_bytes","duration_seconds","date"}]}`；
+- `account.recharges` 成功时返回 `data: {"page": N, "records": [{"id","amount","paid_at"}]}`。
+
 ## JSON-VALUE-001：值编码
 
 - 时间：UTC RFC3339 字符串。
