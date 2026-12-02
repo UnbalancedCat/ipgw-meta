@@ -164,6 +164,21 @@ func (r commandRuntime) printMetaCommandHelp(topic string) {
 			{Left: "ipgw-meta profile migrate", Right: "交互式预览并迁移旧版配置"},
 		})
 		return
+
+	case "update":
+		_, _ = fmt.Fprintf(w, "%s\n  ipgw-meta [global flags] update [flags]\n", p.bold("Usage:"))
+		_, _ = fmt.Fprintln(w, "\n通过 HTTPS 从 GitHub Releases 检查并安全原子更新三入口（SHA-256 与 manifest 校验，失败自动回滚）。")
+		renderHelpSection(w, p, "Flags:", []helpEntry{
+			{Left: "--check", Right: "仅检查是否有新版本，不下载、不修改本地文件"},
+			{Left: "-y, --yes", Right: "跳过交互确认直接执行更新（非 TTY 或 --json 必填）"},
+			{Left: "-h, --help", Right: "显示本帮助信息"},
+		})
+		renderHelpSection(w, p, "Examples:", []helpEntry{
+			{Left: "ipgw-meta update --check", Right: "检查最新版本"},
+			{Left: "ipgw-meta update", Right: "交互确认并原子更新"},
+			{Left: "ipgw-meta update -y --json", Right: "无人值守更新并以 JSON 输出结果"},
+		})
+		return
 	}
 
 	// Top-level ipgw-meta help
@@ -182,6 +197,7 @@ func (r commandRuntime) printMetaCommandHelp(topic string) {
 	renderHelpSection(w, p, "Network & Profile Commands (网络与多账号):", []helpEntry{
 		{Left: "network <list|scan>", Right: "枚举本地网卡或逐接口探测网关状态"},
 		{Left: "profile <list|show|add|default|remove|migrate>", Right: "管理已记住的多账号与旧配置迁移"},
+		{Left: "update [--check] [-y]", Right: "检查或原子更新至最新正式版（SHA-256 校验与失败回滚）"},
 		{Left: "help [command]", Right: "查看全局或指定子命令帮助"},
 	})
 	renderHelpSection(w, p, "Global Flags:", []helpEntry{
@@ -238,6 +254,10 @@ func (r commandRuntime) printLegacyCommandHelp(topic string) {
 			{Left: "-h, --help", Right: "显示本帮助信息"},
 		})
 		return
+	case "update":
+		_, _ = fmt.Fprintf(w, "%s\n  ipgw-legacy update [--check] [-y|--yes]\n", p.bold("Usage:"))
+		_, _ = fmt.Fprintln(w, "\n复用 ipgw-meta 安全自更新通道检查或原子更新三入口（SHA-256 校验与失败回滚）。")
+		return
 	}
 
 	_, _ = fmt.Fprintf(w, "%s\n  ipgw-legacy [global flags] [command] [flags]\n", p.bold("Usage:"))
@@ -248,6 +268,7 @@ func (r commandRuntime) printLegacyCommandHelp(topic string) {
 		{Left: "status / test", Right: "查询当前在线状态"},
 		{Left: "info [-a|-i|-d|-l|-b|-r]", Right: "查询本地状态或 :8800 套餐/设备/历史记录"},
 		{Left: "kick [<id>...] [-a] [-y]", Right: "下线指定 SID 或全部在线设备"},
+		{Left: "update [--check] [-y]", Right: "安全检查或原子更新版本"},
 		{Left: "config", Right: "兼容配置子命令（建议使用 ipgw-meta profile）"},
 		{Left: "help [command]", Right: "查看全局或子命令帮助"},
 	})

@@ -48,10 +48,11 @@ ipgw-meta
     default NAME
     remove NAME
     migrate [-y|--yes] [--credential PROFILE=PROVIDER]
+  update [--check] [-y|--yes]
   help [command]
 ```
 
-所有顶层与子命令均支持 `-h` / `--help`（不触碰网络与凭据）；`profile default NAME` 于 v1.4 引入，用于原子切换已保存的默认账号（不触碰凭据存储）。`ipgw-meta` 继续严格禁止 `-p` / `--password` 命令行密码参数。
+所有顶层与子命令均支持 `-h` / `--help`（不触碰网络与凭据）；`profile default NAME` 于 v1.4 引入，用于原子切换已保存的默认账号（不触碰凭据存储）；`update` 于 v1.5 引入（`ipgw-meta update` 与 `ipgw-legacy update` 共用同一安全实现，详见 [`ADR-0030`](../architecture/decisions/ADR-0030-self-update-trust-and-atomic-apply.md)）。`ipgw-meta` 继续严格禁止 `-p` / `--password` 命令行密码参数。
 
 `session` 与 `account`（`account` 无子命令等同 `account summary`）于 v1.1 引入；`account usage`、`account bills` 与 `account recharges`（只读缴费记录，不含在线支付）于 v1.2 引入，支持 `--page N`（默认 `1`）。`session kick` 要求显式提供纯数字 `<id>...` 或 `--all`（不可混用）；`--all` 在非 TTY 或 `--json` 模式下强制要求 `--yes`，在 TTY 未提供 `--yes` 时于 stderr 提示确认（拒绝返回退出码 `130`）；批量踢下线逐项执行并完整输出每项成败，存在任一失败时返回首个失败对应的非零退出码。
 

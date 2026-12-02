@@ -63,6 +63,7 @@ func Execute(ctx context.Context, options Options) int {
 	}
 	runtime := commandRuntime{
 		gateway: options.NewGateway(paths),
+		updater: options.Updater,
 		store:   &config.Store{Path: paths.ConfigFile, MigrationJournal: paths.MigrationJournal},
 		paths:   paths, render: render, input: options.Input, isTTY: options.IsTTY,
 		profile: globals.profile, bindIP: globals.bindIP, version: version,
@@ -138,6 +139,11 @@ func (r commandRuntime) runMeta(ctx context.Context, args []string) int {
 			return r.renderMetaHelp("profile")
 		}
 		return r.runProfile(ctx, args[1:])
+	case "update":
+		if containsHelpFlag(args[1:]) {
+			return r.renderMetaHelp("update")
+		}
+		return r.runUpdate(ctx, args[1:])
 	case "help", "--help", "-h":
 		topic := ""
 		if args[0] == "help" && len(args) >= 2 {
@@ -264,6 +270,11 @@ func (r commandRuntime) runLegacy(ctx context.Context, args []string) int {
 		return r.render.failure("config", invalidArgument(fmt.Errorf("use ipgw-meta profile commands for the new secret-free configuration")))
 	case "version":
 		return r.runVersion()
+	case "update":
+		if containsHelpFlag(args[1:]) {
+			return r.renderLegacyHelp("update")
+		}
+		return r.runUpdate(ctx, args[1:])
 	case "help", "--help", "-h":
 		topic := ""
 		if args[0] == "help" && len(args) >= 2 {

@@ -17,6 +17,7 @@ import (
 
 type commandRuntime struct {
 	gateway         Gateway
+	updater         Updater
 	store           *config.Store
 	paths           config.Paths
 	render          renderer

@@ -1,0 +1,206 @@
+package updater
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+type installerLayout struct {
+	installRoot string
+	binDir      string
+}
+
+// detectInstallerLayout detects the official versioned-bundle-v1 layout created
+// by install.sh / install.ps1:
+//   <install-root>/versions/<ver>/<binary>
+//   <install-root>/active
+//   <install-root>/bin (optional sibling)
+func detectInstallerLayout(exePath string) (installerLayout, bool) {
+	absExe, err := filepath.Abs(exePath)
+	if err != nil {
+		return installerLayout{}, false
+	}
+	versionDir := filepath.Dir(absExe)
+	versionsParent := filepath.Dir(versionDir)
+	if !strings.EqualFold(filepath.Base(versionsParent), "versions") {
+		return installerLayout{}, false
+	}
+	installRoot := filepath.Dir(versionsParent)
+	if _, err := os.Lstat(filepath.Join(installRoot, "active")); err != nil {
+		return installerLayout{}, false
+	}
+	binDir := filepath.Join(installRoot, "bin")
+	if info, err := os.Stat(binDir); err != nil || !info.IsDir() {
+		binDir = ""
+	}
+	return installerLayout{installRoot: installRoot, binDir: binDir}, true
+}
+
+func runOfflineInstaller(ctx context.Context, goos, scriptPath, archivePath, bundleSHA256, targetVersion string, layout installerLayout) error {
+	var cmd *exec.Cmd
+	if goos == "windows" {
+		args := []string{
+			"-NoProfile", "-ExecutionPolicy", "Bypass",
+			"-File", scriptPath,
+			"-BundlePath", archivePath,
+			"-BundleSha256", bundleSHA256,
+			"-Version", targetVersion,
+			"-InstallRoot", layout.installRoot,
+		}
+		if layout.binDir != "" {
+			args = append(args, "-BinDir", layout.binDir)
+		}
+		cmd = exec.CommandContext(ctx, "powershell.exe", args...)
+	} else {
+		args := []string{
+			scriptPath,
+			"--bundle", archivePath,
+			"--bundle-sha256", bundleSHA256,
+			"--version", targetVersion,
+			"--install-root", layout.installRoot,
+		}
+		if layout.binDir != "" {
+			args = append(args, "--bin-dir", layout.binDir)
+		}
+		cmd = exec.CommandContext(ctx, "sh", args...)
+	}
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("offline installer failed: %w (%s)", err, strings.TrimSpace(string(output)))
+	}
+	return nil
+}
+
+// applyStandaloneDirectory atomically replaces all three sibling binaries in
+// targetDir (ipgw, ipgw-meta, ipgw-legacy) with backup + reverse rollback on
+// any error. On Windows, renaming a running .exe to .old.<nonce> succeeds so
+// the new binary can take its place immediately.
+func applyStandaloneDirectory(targetDir, stageDir, goos string, failAfterEntry int) (int, error) {
+	info, err := os.Lstat(targetDir)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return 0, errors.New("refusing to update symlink or non-directory target")
+	}
+
+	cleanupStaleBackups(targetDir)
+
+	nonceBytes := make([]byte, 6)
+	if _, err := rand.Read(nonceBytes); err != nil {
+		return 0, err
+	}
+	nonce := hex.EncodeToString(nonceBytes)
+
+	names := expectedBinaryNames(goos)
+	type planned struct {
+		name     string
+		target   string
+		staged   string
+		backup   string
+		hadOld   bool
+		swapped  bool
+		backedUp bool
+	}
+
+	plans := make([]planned, 0, len(names))
+	for _, name := range names {
+		target := filepath.Join(targetDir, name)
+		hadOld := false
+		if st, err := os.Lstat(target); err == nil {
+			if st.Mode()&os.ModeSymlink != 0 || st.IsDir() {
+				return 0, fmt.Errorf("refusing to replace symlink or directory %s", name)
+			}
+			hadOld = true
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return 0, err
+		}
+		staged := filepath.Join(targetDir, "."+name+".new."+nonce)
+		backup := filepath.Join(targetDir, "."+name+".old."+nonce)
+		plans = append(plans, planned{
+			name:   name,
+			target: target,
+			staged: staged,
+			backup: backup,
+			hadOld: hadOld,
+		})
+	}
+
+	// Phase 1: copy verified binaries into same-directory staging files (same volume).
+	cleanupStaged := func() {
+		for _, p := range plans {
+			_ = os.Remove(p.staged)
+		}
+	}
+	mode := os.FileMode(0o755)
+	for _, p := range plans {
+		if err := copyFileMode(filepath.Join(stageDir, p.name), p.staged, mode); err != nil {
+			cleanupStaged()
+			return 0, fmtSafeErr("stage binary", err)
+		}
+	}
+
+	rollback := func() {
+		for i := len(plans) - 1; i >= 0; i-- {
+			p := &plans[i]
+			if p.swapped {
+				_ = os.Remove(p.target)
+			}
+			if p.backedUp {
+				_ = os.Rename(p.backup, p.target)
+			}
+		}
+		cleanupStaged()
+	}
+
+	// Phase 2: move existing binaries to backups, then move staged binaries into place.
+	for i := range plans {
+		p := &plans[i]
+		if failAfterEntry > 0 && i == failAfterEntry {
+			rollback()
+			return 0, errors.New("injected update failure")
+		}
+		if p.hadOld {
+			if err := os.Rename(p.target, p.backup); err != nil {
+				rollback()
+				return 0, fmtSafeErr("backup existing binary", err)
+			}
+			p.backedUp = true
+		}
+		if err := os.Rename(p.staged, p.target); err != nil {
+			rollback()
+			return 0, fmtSafeErr("activate new binary", err)
+		}
+		p.swapped = true
+	}
+
+	// Phase 3: best-effort cleanup of .old backups (on Windows the currently
+	// running .exe backup may remain locked until process exit and will be
+	// removed on the next update run).
+	for _, p := range plans {
+		if p.backedUp {
+			_ = os.Remove(p.backup)
+		}
+	}
+	return len(plans), nil
+}
+
+func cleanupStaleBackups(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if strings.HasPrefix(name, ".ipgw") && strings.Contains(name, ".old.") {
+			_ = os.Remove(filepath.Join(dir, name))
+		}
+	}
+}

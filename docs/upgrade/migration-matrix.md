@@ -66,11 +66,11 @@ revision: 2026-08-28-r2
 - 迁移目标：按 SDK、meta、legacy 顺序迁移，且不得将 Dashboard HTML 或 API 细节暴露为公共 SDK 类型。
 - 入口与阶段：account，v1.2 已实现（`ListUsageHistory`/`ListBills`/`ListRecharges`、`ipgw-meta account {usage, bills, recharges}`、`ipgw-legacy info -l/-b/-r/-a`）。
 
-## MIG-UPDATE-001：不安全自更新
+## MIG-UPDATE-001：安全自更新
 
-- 旧风险：自更新缺少完整签名、大小限制和原子回滚。
-- v1 目标：保持禁用；满足 `REL-UPDATE-001` 后另行恢复。
-- 入口与阶段：release，v1 后。
+- 旧风险：旧版自更新缺少完整性校验、大小限制和原子回滚。
+- 1.x 目标：v1.5 起依据 [`ADR-0030`](../architecture/decisions/ADR-0030-self-update-trust-and-atomic-apply.md) 恢复 `ipgw-meta update` / `ipgw-legacy update`（HTTPS-only、内外层 SHA-256 + `bundle-manifest.json` 校验、官方安装器与裸目录双布局原子替换及失败回滚）。
+- 入口与阶段：meta / legacy，v1.5 已实现。
 
 ## 明确不迁移
 

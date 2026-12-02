@@ -45,9 +45,9 @@ CAS 页面要求的 RSA PKCS#1 v1.5 字段是 HTTPS 内的协议兼容封装，�
 
 结构化事件仅包含阶段、耗时、脱敏结果、错误码和无秘密的网络类别。用户名默认不记录；IP 仅在用户明确请求的业务输出中出现。错误消息不能包含完整 URL、表单、header 或响应体。自动化测试必须对 stdout、stderr、JSON 和 Observer 做 canary 泄漏断言。
 
-## SEC-UPDATE-001：客户端内置自更新冻结
+## SEC-UPDATE-001：客户端内置自更新边界
 
-v1 / 1.x 暂时禁用客户端内置自更新命令（不影响受保护 tag 触发的标准发布流水线）。恢复内置自更新前必须满足 `REL-UPDATE-001`：签名 manifest、校验和、严格大小限制、临时文件验证、原子替换、失败回滚和跨平台验收。
+v1.5 起依据 [`ADR-0030`](decisions/ADR-0030-self-update-trust-and-atomic-apply.md) 恢复内置自更新（`ipgw-meta update` / `ipgw-legacy update`）：必须仅经系统 PKI HTTPS 访问固定官方 GitHub 域名，校验外层与内部 `SHA256SUMS` 与 `bundle-manifest.json`，在私有临时目录执行有界解包并原子替换三入口，任意步骤失败自动回滚，且全程不触碰任何用户凭据或校园网配置。
 
 ## SEC-REPORT-001：安全失败语义
 

@@ -8,6 +8,7 @@ import (
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
 	"github.com/UnbalancedCat/ipgw-meta/internal/app"
 	"github.com/UnbalancedCat/ipgw-meta/internal/config"
+	"github.com/UnbalancedCat/ipgw-meta/internal/updater"
 )
 
 type Mode string
@@ -25,6 +26,11 @@ type Gateway interface {
 	OpenDashboard(context.Context, app.DashboardOptions) (app.DashboardSession, error)
 }
 
+type Updater interface {
+	Check(context.Context) (updater.CheckResult, error)
+	Apply(context.Context, updater.CheckResult) (updater.ApplyResult, error)
+}
+
 type GatewayFactory func(config.Paths) Gateway
 
 type Options struct {
@@ -33,6 +39,7 @@ type Options struct {
 	Paths           config.Paths
 	ResolvePaths    func() (config.Paths, error)
 	NewGateway      GatewayFactory
+	Updater         Updater
 	Input           *os.File
 	Out             io.Writer
 	Err             io.Writer
