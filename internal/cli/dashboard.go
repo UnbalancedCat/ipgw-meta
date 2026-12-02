@@ -88,7 +88,9 @@ func (r commandRuntime) runAccount(ctx context.Context, args []string) int {
 		}
 		defer func() { _ = session.Close() }()
 
+		r.ttyProgress("Fetching :8800 account summary...")
 		summary, err := session.AccountSummary(ctx)
+		r.clearTTYProgress()
 		if err != nil {
 			return r.render.failure(command, err)
 		}
@@ -114,6 +116,8 @@ func (r commandRuntime) runAccount(ctx context.Context, args []string) int {
 	defer func() { _ = session.Close() }()
 
 	pageReq := ipgw.PageRequest{Page: page}
+	r.ttyProgress("Fetching :8800 %s (page %d)...", subcommand, page)
+	defer r.clearTTYProgress()
 	switch subcommand {
 	case "usage":
 		records, err := session.ListUsageHistory(ctx, pageReq)

@@ -37,8 +37,18 @@ func (r commandRuntime) runStatus(ctx context.Context, noArgs bool) int {
 	wired := toWireStatus(status)
 	if r.render.mode == outputHuman {
 		r.printStatus(wired)
-		if noArgs {
-			_, _ = fmt.Fprintln(r.render.out, "Next: configure a profile with 'ipgw-meta profile add ...', then run 'ipgw-meta login'.")
+		if noArgs && wired.Session != string(ipgw.SessionOnline) {
+			hasProfiles := false
+			if r.store != nil {
+				if cfg, _, loadErr := r.store.Load(); loadErr == nil && len(cfg.Profiles) > 0 {
+					hasProfiles = true
+				}
+			}
+			if hasProfiles {
+				_, _ = fmt.Fprintln(r.render.out, "Next: run 'ipgw-meta login' to connect.")
+			} else {
+				_, _ = fmt.Fprintln(r.render.out, "Next: configure a profile with 'ipgw-meta profile add ...', then run 'ipgw-meta login'.")
+			}
 		}
 	}
 	return r.render.success("status", wired)
@@ -200,16 +210,20 @@ func (r commandRuntime) runNetworkScanScope(ctx context.Context, scope string) i
 		return r.render.failure("network.scan", err)
 	}
 	results := make([]scanResult, 0, len(interfaces))
-	for _, iface := range interfaces {
+	for idx, iface := range interfaces {
 		if err := ctx.Err(); err != nil {
+			r.clearTTYProgress()
 			return r.render.failure("network.scan", err)
 		}
+		r.ttyProgress("Scanning interface %d/%d (%s)...", idx+1, len(interfaces), iface.Name)
 		item := scanResult{Interface: wireInterface{Name: iface.Name, Index: iface.Index, IP: iface.IP.String()}}
 		status, statusErr := r.gateway.Status(ctx, app.RequestOptions{Profile: r.profile, BindIP: iface.IP.String()})
 		if errors.Is(statusErr, context.Canceled) || errors.Is(statusErr, context.DeadlineExceeded) {
+			r.clearTTYProgress()
 			return r.render.failure("network.scan", statusErr)
 		}
 		if err := ctx.Err(); err != nil {
+			r.clearTTYProgress()
 			return r.render.failure("network.scan", err)
 		}
 		if statusErr != nil {
@@ -221,6 +235,7 @@ func (r commandRuntime) runNetworkScanScope(ctx context.Context, scope string) i
 		}
 		results = append(results, item)
 	}
+	r.clearTTYProgress()
 	if err := ctx.Err(); err != nil {
 		return r.render.failure("network.scan", err)
 	}
