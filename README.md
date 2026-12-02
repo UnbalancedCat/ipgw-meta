@@ -89,6 +89,25 @@ ipgw mode set legacy            # 将 ipgw 默认切换为兼容旧习惯的 leg
 
 ---
 
+## 三入口与方案对比
+
+| 入口 | 定位 | 无参数行为 |
+|---|---|---|
+| `ipgw-meta` | **现代主入口**（推荐） | 只读查询 `status`，不隐式登录/注销 |
+| `ipgw-legacy` | **1.x 兼容入口**（保留旧版 `info`/`kick`/`-p` 习惯） | 直接执行登录（底层仍走 HTTPS 与强校验） |
+| `ipgw` | **分发器**（通过 `ipgw mode set meta\|legacy` 切换默认目标） | 转发到当前默认模式（新装默认 `meta`） |
+
+与社区常见客户端的核心差异：
+
+| 特性 | 原版 `neucn/ipgw` | `ipgw-py-manager` (Py) | **IPGW-Meta (`meta` / `legacy`)** |
+|---|---|---|---|
+| 登录方式 | 旧版密码 | 新版 RSA 密码 | **动态 RSA 密码 + 终端扫码 QR + 官方 `ipgw-key`** |
+| 传输与凭据安全 | HTTP + Base64 落盘 | HTTP + 明文 JSON 落盘 | **全程 HTTPS-only + ticket 截获 + 系统 keyring/env/ACL** |
+| `:8800` 设备与账单 | 支持 | 仅网关状态 / `logout --all` | **全支持**（套餐、设备列表、精确/批量下线、分页历史） |
+| 多网卡 / 自动化 / 更新 | 基础 | 人类表格为主 | **`--bind-ip` 扫描 + `--json` 稳定退出码 + 安全自更新** |
+
+---
+
 ## 文档导航
 
 | 主题 | 文档 |
