@@ -42,5 +42,6 @@ revision: 2026-12-01
 | [ADR-0027](ADR-0027-browser-qr-contract.md) | accepted | 网页 QR 契约优先、无痕桌面对照与独立状态证明 |
 | [ADR-0028](ADR-0028-qr-service-continuation.md) | accepted | QR 无 ticket service 的有界接续与独立开发验证 |
 | [ADR-0029](ADR-0029-gateway-key-auth.md) | accepted | 官方 `ipgw-key` 网关密钥认证（`AuthMethodKey`） |
+| [ADR-0030](ADR-0030-self-update-trust-and-atomic-apply.md) | accepted | 1.x 安全内置自更新信任模型与双布局原子替换 |
 
 新增或改变公共行为时新建 ADR，不改写已接受 ADR 的历史结论；被替代的记录标为 `superseded` 并链接后继记录。
