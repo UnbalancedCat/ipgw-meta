@@ -13,33 +13,45 @@ revision: 2026-08-28-r2
 | `ipgw-meta` | 只读 status/help，不隐式登录或注销 | 新命令主入口 |
 | `ipgw` | 按模式分发，不执行网络或凭据逻辑 | 安装级稳定入口 |
 
-分发模式优先级为 `--mode` > `IPGW_MODE` > 独立 launcher 配置 > 安装批次默认值。现有安装永不被升级静默切换；新安装从 v1 起默认 meta。
+分发模式优先级为 `--mode` > `IPGW_MODE` > 独立 launcher 配置（`launcher.yaml`） > 安装批次默认值。现有安装永不被升级静默切换；新安装从 v1 起默认 meta。
+
+v1.4 起 `ipgw` 分发器新增模式管理子命令（仅读写 `launcher.yaml`，不含任何网络、凭据或协议逻辑）：
+
+```text
+ipgw mode [show] [--json]            # 查看当前生效模式、来源优先级与 launcher.yaml 路径
+ipgw mode set <meta|legacy> [--json] # 原子写入 launcher.yaml 持久化切换默认模式
+ipgw mode -h | --help
+```
 
 ## CLI-TREE-001：现代命令树
 
 ```text
 ipgw-meta
   status
-  login [--method password|qr|key] [--switch]
+  login [-m|--method password|qr|key] [-s|--switch]
   logout
   session
-    list [--method password|qr]
-    kick [<id>...] [--all] [--yes] [--method password|qr]
+    list [-m|--method password|qr]
+    kick [<id>...] [-a|--all] [-y|--yes] [-m|--method password|qr]
   account
-    [summary] [--method password|qr]
-    usage [--page N] [--method password|qr]
-    bills [--page N] [--method password|qr]
-    recharges [--page N] [--method password|qr]
+    [summary] [-m|--method password|qr]
+    usage [--page N] [-m|--method password|qr]
+    bills [--page N] [-m|--method password|qr]
+    recharges [--page N] [-m|--method password|qr]
   network
     list
-    scan
+    scan [--scope all|bound]
   profile
     list
-    show
-    add
-    remove
-    migrate [--yes] [--credential PROFILE=PROVIDER]
+    show [NAME]
+    add NAME ...
+    default NAME
+    remove NAME
+    migrate [-y|--yes] [--credential PROFILE=PROVIDER]
+  help [command]
 ```
+
+所有顶层与子命令均支持 `-h` / `--help`（不触碰网络与凭据）；`profile default NAME` 于 v1.4 引入，用于原子切换已保存的默认账号（不触碰凭据存储）。`ipgw-meta` 继续严格禁止 `-p` / `--password` 命令行密码参数。
 
 `session` 与 `account`（`account` 无子命令等同 `account summary`）于 v1.1 引入；`account usage`、`account bills` 与 `account recharges`（只读缴费记录，不含在线支付）于 v1.2 引入，支持 `--page N`（默认 `1`）。`session kick` 要求显式提供纯数字 `<id>...` 或 `--all`（不可混用）；`--all` 在非 TTY 或 `--json` 模式下强制要求 `--yes`，在 TTY 未提供 `--yes` 时于 stderr 提示确认（拒绝返回退出码 `130`）；批量踢下线逐项执行并完整输出每项成败，存在任一失败时返回首个失败对应的非零退出码。
 
@@ -58,7 +70,8 @@ ipgw-meta
 | `--profile NAME` | 选择 named profile；省略时使用默认 profile |
 | `--bind-ip IPv4` | 为本次请求覆盖出站 IPv4 |
 | `--config PATH` | 覆盖 profile 配置路径；相关 marker、journal、protocol cache 与 migration backup 以该文件父目录为 BaseDir |
-| `--version` | 三个入口输出同一构建版本并退出；人类输出固定为 `IPGW-Meta VERSION`，JSON 沿用单 envelope 契约；不得读取 profile、凭据或网络 |
+| `-V` / `--version` | 三个入口输出同一构建版本并退出；人类输出固定为 `IPGW-Meta VERSION`，JSON 沿用单 envelope 契约；不得读取 profile、凭据或网络 |
+| `-h` / `--help` | 显示分组帮助信息（支持顶层及各子命令后接 `-h`/`--help`） |
 
 ## CLI-AUTH-001：登录与账号切换
 
@@ -71,7 +84,7 @@ ipgw-meta
 
 ## CLI-STREAM-001：输出通道
 
-人类模式为默认。业务结果写 stdout；提示、二维码、警告和脱敏诊断写 stderr。`--json` 时 stdout 恰好包含一个以换行结尾的 JSON envelope；stderr 不得混入 JSON 或秘密。取消、参数解析错误和启动期失败也遵循同一规则。
+人类模式为默认。业务结果写 stdout；提示、二维码、警告和脱敏诊断写 stderr。v1.4 起人类模式采用无右框开放表格与对齐键值块（基于 Unicode East Asian Width 计算宽度并将中文/变宽列固定置尾，避免非 2:1 字体错位），且仅在安全 TTY、非 `TERM=dumb` 且未设置 `NO_COLOR` 时启用克制语义配色；非 TTY / 管道 / `--json` 自动纯文本。`--json` 时 stdout 恰好包含一个以换行结尾的 JSON envelope；stderr 不得混入 JSON 或秘密。取消、参数解析错误和启动期失败也遵循同一规则。
 
 ## CLI-EXIT-001：稳定退出码
 

@@ -226,6 +226,8 @@ func (r renderer) failureWithDetails(command string, err error, supplied wireErr
 			r.interactionHelp(details.Interaction)
 		} else if code == string(ipgw.CodeAuthentication) && details.HelpID != "" {
 			r.businessErrorHelp(details.HelpID)
+		} else if code == string(ipgw.CodeNetwork) && isTimeoutFailure(err, message) {
+			r.networkTimeoutHelp()
 		}
 	}
 	return exitCode(err)
@@ -275,6 +277,24 @@ func (r renderer) businessErrorHelp(helpID string) {
 		return
 	}
 	_, _ = fmt.Fprintf(r.err, "Help ID: %s\n", helpID)
+}
+
+func isTimeoutFailure(err error, message string) bool {
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) || message == "operation timed out" {
+		return true
+	}
+	type timeoutError interface {
+		Timeout() bool
+	}
+	var te timeoutError
+	return errors.As(err, &te) && te.Timeout()
+}
+
+func (r renderer) networkTimeoutHelp() {
+	_, _ = fmt.Fprintln(r.err, "Hint: If a TUN/VPN proxy (e.g. Clash/Mihomo) is enabled, add '*.neu.edu.cn' to DIRECT rules and fake-ip-filter, or disable TUN before retrying.")
 }
 
 func wireErrorOf(err error) (string, bool, wireErrorDetails) {

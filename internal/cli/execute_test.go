@@ -478,13 +478,12 @@ func TestModernHelpShowsOnlyFixedTree(t *testing.T) {
 		t.Fatalf("exit = %d; stderr=%q", exit, stderr.String())
 	}
 	for _, expected := range []string{
-		"[--version]",
-		"<status|login|logout|session|account|network|profile>",
-		"login [--method password|qr|key] [--switch]",
-		"session list [--method password|qr] | session kick [<id>...] [--all] [--yes] [--method password|qr]",
-		"account [summary|usage|bills|recharges] [--page N] [--method password|qr]",
-		"network list | network scan [--scope all|bound]",
-		"profile <list|show|add|remove|migrate>",
+		"-V, --version",
+		"login [-m password|qr|key] [-s]",
+		"session <list|kick>",
+		"account [summary|usage|bills|recharges]",
+		"network <list|scan>",
+		"profile <list|show|add|default|remove|migrate>",
 	} {
 		if !strings.Contains(stdout.String(), expected) {
 			t.Errorf("help missing %q:\n%s", expected, stdout.String())
@@ -497,6 +496,183 @@ func TestModernHelpShowsOnlyFixedTree(t *testing.T) {
 	}
 	if gateway.totalCalls() != 0 {
 		t.Fatalf("help called gateway %d time(s)", gateway.totalCalls())
+	}
+}
+
+func TestSubcommandHelpAndShortFlags(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mode Mode
+		args []string
+		want string
+	}{
+		{"meta login -h", ModeMeta, []string{"login", "-h"}, "-m, --method"},
+		{"meta session --help", ModeMeta, []string{"session", "--help"}, "-a, --all"},
+		{"meta account -h", ModeMeta, []string{"account", "-h"}, "--page <N>"},
+		{"meta network -h", ModeMeta, []string{"network", "-h"}, "scan [--scope all|bound]"},
+		{"meta profile -h", ModeMeta, []string{"profile", "-h"}, "default NAME"},
+		{"meta help login", ModeMeta, []string{"help", "login"}, "-s, --switch"},
+		{"legacy info -h", ModeLegacy, []string{"info", "-h"}, "-a, --all"},
+		{"legacy kick --help", ModeLegacy, []string{"kick", "--help"}, "-y, --yes"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gateway := &recordingGateway{}
+			var stdout, stderr bytes.Buffer
+			exit := Execute(context.Background(), Options{
+				Mode:       tc.mode,
+				Args:       tc.args,
+				NewGateway: func(config.Paths) Gateway { return gateway },
+				Out:        &stdout,
+				Err:        &stderr,
+			})
+			if exit != 0 {
+				t.Fatalf("exit = %d; stderr=%q", exit, stderr.String())
+			}
+			if !strings.Contains(stdout.String(), tc.want) {
+				t.Fatalf("help output missing %q:\n%s", tc.want, stdout.String())
+			}
+			if gateway.totalCalls() != 0 {
+				t.Fatalf("subcommand help called gateway %d time(s)", gateway.totalCalls())
+			}
+		})
+	}
+
+	t.Run("meta -V prints version without touching gateway", func(t *testing.T) {
+		gateway := &recordingGateway{}
+		var stdout, stderr bytes.Buffer
+		exit := Execute(context.Background(), Options{
+			Mode:       ModeMeta,
+			Version:    "1.4.0-test",
+			Args:       []string{"-V"},
+			NewGateway: func(config.Paths) Gateway { return gateway },
+			Out:        &stdout,
+			Err:        &stderr,
+		})
+		if exit != 0 || strings.TrimSpace(stdout.String()) != "IPGW-Meta 1.4.0-test" {
+			t.Fatalf("exit=%d stdout=%q stderr=%q", exit, stdout.String(), stderr.String())
+		}
+		if gateway.totalCalls() != 0 {
+			t.Fatalf("-V called gateway")
+		}
+	})
+
+	t.Run("meta login short flags -m and -s", func(t *testing.T) {
+		gateway := &recordingGateway{}
+		var stdout, stderr bytes.Buffer
+		exit := Execute(context.Background(), Options{
+			Mode:       ModeMeta,
+			Args:       []string{"login", "-m", "key", "-s"},
+			NewGateway: func(config.Paths) Gateway { return gateway },
+			Out:        &stdout,
+			Err:        &stderr,
+		})
+		if exit != 0 {
+			t.Fatalf("exit=%d stderr=%q", exit, stderr.String())
+		}
+		if gateway.loginCalls != 1 || gateway.lastLogin.Method != ipgw.AuthMethodKey || !gateway.lastLogin.Switch {
+			t.Fatalf("unexpected login call: calls=%d last=%#v", gateway.loginCalls, gateway.lastLogin)
+		}
+	})
+
+	t.Run("meta still rejects -p password flag", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		exit := Execute(context.Background(), Options{
+			Mode:       ModeMeta,
+			Args:       []string{"login", "-p", "secret"},
+			NewGateway: func(config.Paths) Gateway { return &recordingGateway{} },
+			Out:        &stdout,
+			Err:        &stderr,
+		})
+		if exit != 2 {
+			t.Fatalf("exit=%d, want 2", exit)
+		}
+	})
+}
+
+func TestProfileDefaultSwitchesAtomically(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "private")
+	cfgPath := filepath.Join(dir, "config.yaml")
+	store := &config.Store{Path: cfgPath}
+	if err := store.Save(config.Config{
+		SchemaVersion:  1,
+		DefaultProfile: "campus",
+		Profiles: map[string]config.Profile{
+			"campus": {Username: "u1", Credential: config.CredentialRef{Provider: config.ProviderEnv, Reference: "ENV1"}},
+			"backup": {Username: "u2", Credential: config.CredentialRef{Provider: config.ProviderEnv, Reference: "ENV2"}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	exit := Execute(context.Background(), Options{
+		Mode:       ModeMeta,
+		Args:       []string{"--config", cfgPath, "profile", "default", "backup"},
+		NewGateway: func(config.Paths) Gateway { return &recordingGateway{} },
+		Out:        &stdout,
+		Err:        &stderr,
+	})
+	if exit != 0 {
+		t.Fatalf("profile default exit=%d stderr=%q", exit, stderr.String())
+	}
+	cfg, _, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DefaultProfile != "backup" {
+		t.Fatalf("DefaultProfile = %q, want backup", cfg.DefaultProfile)
+	}
+
+	// Non-existent profile fails with config error (exit 2).
+	stdout.Reset()
+	stderr.Reset()
+	exit = Execute(context.Background(), Options{
+		Mode:       ModeMeta,
+		Args:       []string{"--config", cfgPath, "profile", "default", "missing"},
+		NewGateway: func(config.Paths) Gateway { return &recordingGateway{} },
+		Out:        &stdout,
+		Err:        &stderr,
+	})
+	if exit != 2 {
+		t.Fatalf("missing profile default exit=%d, want 2", exit)
+	}
+}
+
+func TestNetworkTimeoutShowsRedactedTUNHintInHumanModeOnly(t *testing.T) {
+	gateway := &recordingGateway{
+		statusFunc: func(context.Context, app.RequestOptions) (ipgw.Status, error) {
+			return ipgw.Status{}, context.DeadlineExceeded
+		},
+	}
+
+	// Human mode prints redacted TUN hint on stderr.
+	exit, stdout, stderr := executeWithRecordingGateway(context.Background(), ModeMeta, []string{"status"}, false, gateway)
+	if exit != 3 || stdout != "" {
+		t.Fatalf("human timeout exit=%d stdout=%q stderr=%q", exit, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "TUN/VPN") || !strings.Contains(stderr, "*.neu.edu.cn") {
+		t.Fatalf("human timeout stderr missing TUN hint: %q", stderr)
+	}
+
+	// JSON mode keeps stderr empty and single JSON envelope on stdout.
+	exit, stdout, stderr = executeWithRecordingGateway(context.Background(), ModeMeta, []string{"--json", "status"}, false, gateway)
+	if exit != 3 || stderr != "" {
+		t.Fatalf("json timeout exit=%d stderr=%q", exit, stderr)
+	}
+	object := decodeSingleEnvelope(t, []byte(stdout))
+	if object["ok"] != false {
+		t.Fatalf("expected ok=false in json timeout: %#v", object)
+	}
+
+	// User cancellation must NOT print TUN hint.
+	cancelGateway := &recordingGateway{
+		statusFunc: func(context.Context, app.RequestOptions) (ipgw.Status, error) {
+			return ipgw.Status{}, context.Canceled
+		},
+	}
+	exit, _, stderr = executeWithRecordingGateway(context.Background(), ModeMeta, []string{"status"}, false, cancelGateway)
+	if exit != 130 || strings.Contains(stderr, "TUN/VPN") {
+		t.Fatalf("canceled status exit=%d stderr=%q", exit, stderr)
 	}
 }
 

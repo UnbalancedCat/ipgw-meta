@@ -79,6 +79,10 @@ func Execute(options Options) int {
 	}
 	jsonOutput := preparseJSON(options.Args)
 
+	if handled, exitCode := maybeExecuteModeCommand(options, jsonOutput); handled {
+		return exitCode
+	}
+
 	resolution, failure := resolveMode(options)
 	if failure != nil {
 		return renderFailure(jsonOutput, options.Stdout, options.Stderr, failure.kind)
@@ -114,7 +118,7 @@ func parseVersionRequest(args []string) (versionRequest, *launcherFailure) {
 			break
 		}
 		name, _, _ := splitLauncherLongFlag(argument)
-		if name == "--version" {
+		if name == "--version" || name == "-V" {
 			request.requested = true
 			break
 		}
@@ -136,7 +140,7 @@ func parseVersionRequest(args []string) (versionRequest, *launcherFailure) {
 		}
 		name, value, inline := splitLauncherLongFlag(argument)
 		switch name {
-		case "--version":
+		case "--version", "-V":
 			if inline || versionSeen {
 				return request, &launcherFailure{kind: failureInvalidArguments}
 			}
@@ -437,4 +441,264 @@ func failureContract(kind failureKind) (code, message string, exitCode int) {
 	default:
 		return "internal", "launcher could not start selected mode", 1
 	}
+}
+
+type modeCommandArgs struct {
+	jsonOutput bool
+	action     string // "show", "set", "help"
+	target     Mode
+}
+
+func maybeExecuteModeCommand(options Options, fallbackJSON bool) (bool, int) {
+	parsed, isMode, failure := parseModeCommand(options.Args)
+	if !isMode {
+		return false, 0
+	}
+	if failure != nil {
+		return true, renderFailure(fallbackJSON, options.Stdout, options.Stderr, failure.kind)
+	}
+	switch parsed.action {
+	case "help":
+		if !parsed.jsonOutput {
+			_, _ = fmt.Fprintln(options.Stdout, "Usage:")
+			_, _ = fmt.Fprintln(options.Stdout, "  ipgw mode [show] [--json]")
+			_, _ = fmt.Fprintln(options.Stdout, "  ipgw mode set <meta|legacy> [--json]")
+			_, _ = fmt.Fprintln(options.Stdout, "")
+			_, _ = fmt.Fprintln(options.Stdout, "查看或持久化切换 ipgw 分发器默认启动的目标模式（meta 或 legacy）。")
+			_, _ = fmt.Fprintln(options.Stdout, "模式优先级: --mode > IPGW_MODE > launcher.yaml > 安装默认值。")
+		} else {
+			return true, renderModeJSON(options.Stdout, options.Stderr, "mode.help", map[string]any{"command": "mode"})
+		}
+		return true, 0
+	case "show":
+		return true, runModeShow(options, parsed.jsonOutput)
+	case "set":
+		return true, runModeSet(options, parsed.target, parsed.jsonOutput)
+	default:
+		return true, renderFailure(parsed.jsonOutput, options.Stdout, options.Stderr, failureInvalidArguments)
+	}
+}
+
+func parseModeCommand(args []string) (modeCommandArgs, bool, *launcherFailure) {
+	pos := make([]string, 0, len(args))
+	jsonOut := false
+	outputSeen := false
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			pos = append(pos, args[i+1:]...)
+			break
+		}
+		name, value, inline := splitLauncherLongFlag(arg)
+		switch name {
+		case "--json":
+			if inline || outputSeen {
+				return modeCommandArgs{}, true, &launcherFailure{kind: failureInvalidArguments}
+			}
+			jsonOut = true
+			outputSeen = true
+		case "--output":
+			if !inline {
+				if i+1 >= len(args) {
+					return modeCommandArgs{}, true, &launcherFailure{kind: failureInvalidArguments}
+				}
+				i++
+				value = args[i]
+			}
+			if outputSeen || (value != "human" && value != "json") {
+				return modeCommandArgs{}, true, &launcherFailure{kind: failureInvalidArguments}
+			}
+			jsonOut = value == "json"
+			outputSeen = true
+		default:
+			pos = append(pos, arg)
+		}
+	}
+	if len(pos) == 0 || pos[0] != "mode" {
+		return modeCommandArgs{}, false, nil
+	}
+	sub := pos[1:]
+	if len(sub) == 0 {
+		return modeCommandArgs{jsonOutput: jsonOut, action: "show"}, true, nil
+	}
+	for _, s := range sub {
+		if s == "-h" || s == "--help" {
+			return modeCommandArgs{jsonOutput: jsonOut, action: "help"}, true, nil
+		}
+	}
+	switch sub[0] {
+	case "show":
+		if len(sub) != 1 {
+			return modeCommandArgs{}, true, &launcherFailure{kind: failureInvalidArguments}
+		}
+		return modeCommandArgs{jsonOutput: jsonOut, action: "show"}, true, nil
+	case "set":
+		if len(sub) != 2 {
+			return modeCommandArgs{}, true, &launcherFailure{kind: failureInvalidArguments}
+		}
+		target, ok := parseMode(sub[1])
+		if !ok {
+			return modeCommandArgs{}, true, &launcherFailure{kind: failureInvalidArguments}
+		}
+		return modeCommandArgs{jsonOutput: jsonOut, action: "set", target: target}, true, nil
+	default:
+		return modeCommandArgs{}, true, &launcherFailure{kind: failureInvalidArguments}
+	}
+}
+
+func runModeShow(options Options, jsonOutput bool) int {
+	configDir, err := options.userConfigDir()
+	if err != nil || configDir == "" {
+		return renderFailure(jsonOutput, options.Stdout, options.Stderr, failureConfiguration)
+	}
+	launcherPath := filepath.Join(configDir, "ipgw-meta", "launcher.yaml")
+
+	configuredMode, configuredFound, failure := loadConfiguredMode(launcherPath)
+	if failure != nil {
+		return renderFailure(jsonOutput, options.Stdout, options.Stderr, failure.kind)
+	}
+
+	var effective Mode
+	var source string
+	if raw, ok := options.lookupEnv(ModeEnvironment); ok && strings.TrimSpace(raw) != "" {
+		envMode, valid := parseMode(raw)
+		if !valid {
+			return renderFailure(jsonOutput, options.Stdout, options.Stderr, failureInvalidArguments)
+		}
+		effective = envMode
+		source = "env"
+	} else if configuredFound {
+		effective = configuredMode
+		source = "config"
+	} else {
+		fallback, valid := parseMode(options.InstallDefault)
+		if !valid {
+			return renderFailure(jsonOutput, options.Stdout, options.Stderr, failureStartup)
+		}
+		effective = fallback
+		source = "install_default"
+	}
+
+	if jsonOutput {
+		data := map[string]any{
+			"mode":            string(effective),
+			"source":          source,
+			"config_path":     launcherPath,
+			"install_default": options.InstallDefault,
+		}
+		if configuredFound {
+			data["configured_mode"] = string(configuredMode)
+		}
+		return renderModeJSON(options.Stdout, options.Stderr, "mode", data)
+	}
+
+	_, _ = fmt.Fprintf(options.Stdout, "Effective Mode:  %s\n", effective)
+	_, _ = fmt.Fprintf(options.Stdout, "Source:          %s\n", source)
+	if configuredFound {
+		_, _ = fmt.Fprintf(options.Stdout, "Configured Mode: %s\n", configuredMode)
+	}
+	_, _ = fmt.Fprintf(options.Stdout, "Config Path:     %s\n", launcherPath)
+	return 0
+}
+
+func runModeSet(options Options, target Mode, jsonOutput bool) int {
+	configDir, err := options.userConfigDir()
+	if err != nil || configDir == "" {
+		return renderFailure(jsonOutput, options.Stdout, options.Stderr, failureConfiguration)
+	}
+	launcherPath := filepath.Join(configDir, "ipgw-meta", "launcher.yaml")
+	if err := saveConfiguredMode(launcherPath, target); err != nil {
+		return renderFailure(jsonOutput, options.Stdout, options.Stderr, failureConfiguration)
+	}
+
+	envOverride := ""
+	if raw, ok := options.lookupEnv(ModeEnvironment); ok && strings.TrimSpace(raw) != "" {
+		envOverride = strings.TrimSpace(raw)
+		if !jsonOutput {
+			_, _ = fmt.Fprintf(options.Stderr, "Warning: %s=%s is currently set and overrides launcher.yaml until unset.\n", ModeEnvironment, envOverride)
+		}
+	}
+
+	if jsonOutput {
+		data := map[string]any{
+			"mode":        string(target),
+			"config_path": launcherPath,
+		}
+		if envOverride != "" {
+			data["env_override"] = envOverride
+		}
+		return renderModeJSON(options.Stdout, options.Stderr, "mode.set", data)
+	}
+
+	_, _ = fmt.Fprintf(options.Stdout, "Configured Mode: %s\n", target)
+	_, _ = fmt.Fprintf(options.Stdout, "Config Path:     %s\n", launcherPath)
+	return 0
+}
+
+func saveConfiguredMode(path string, target Mode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if info, err := os.Lstat(path); err == nil {
+		if info.Mode()&os.ModeSymlink != 0 || info.IsDir() {
+			return errors.New("refusing to overwrite symlink or directory")
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	state := launcherState{
+		SchemaVersion: launcherSchemaVersion,
+		Mode:          string(target),
+		ChosenAt:      time.Now().UTC(),
+	}
+	data, err := yaml.Marshal(state)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, "launcher-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
+func renderModeJSON(stdout, stderr io.Writer, command string, data map[string]any) int {
+	value := struct {
+		SchemaVersion int            `json:"schema_version"`
+		Command       string         `json:"command"`
+		OK            bool           `json:"ok"`
+		Data          map[string]any `json:"data"`
+	}{SchemaVersion: 1, Command: command, OK: true, Data: data}
+	if err := json.NewEncoder(stdout).Encode(value); err != nil {
+		_, _ = fmt.Fprintln(stderr, "Error: unable to write JSON output")
+		return 1
+	}
+	return 0
 }

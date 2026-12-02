@@ -49,4 +49,6 @@ revision: 2026-08-28-r2
 
 ## HEADLESS-005：安全排障清单
 
-只记录程序版本、操作系统、网络类型、有无 TTY、认证方法、错误 code、challenge kind 与发生时间。提交排障信息前遵守 [安全边界（SEC-SECRET-001 / SEC-LOG-001）](../architecture/security.md#sec-secret-001秘密定义与禁止落盘)，不得记录或上报原始认证材料、Cookie、ticket、Key 或完整认证 URL。
+- **TUN / VPN 代理导致 `operation timed out`（退出码 `3`）**：`IPGW-Meta` 默认绕过应用层系统代理（`Proxy: nil`），但无法也绝不暗中绕过三层 TUN 虚拟网卡与 Fake-IP DNS。若环境运行 Clash / Mihomo 等 TUN 代理，请在代理配置中将 `+.neu.edu.cn` 加入 `dns.fake-ip-filter`，并在 `rules` 顶部添加 `DOMAIN-SUFFIX,neu.edu.cn,DIRECT`。
+- **自有路由器（AP / NAT 模式）**：产品不限制 Wi-Fi SSID 名称；NAT 模式下网关会话按路由器 WAN 口 IP 共享，若路由器改写 HTTP 跳转导致 `ac_id` 发现失败（退出码 `6`），可改用 `--method key`。
+- 只记录程序版本、操作系统、网络类型、有无 TTY、认证方法、错误 code、challenge kind 与发生时间。提交排障信息前遵守 [安全边界（SEC-SECRET-001 / SEC-LOG-001）](../architecture/security.md#sec-secret-001秘密定义与禁止落盘)，不得记录或上报原始认证材料、Cookie、ticket、Key 或完整认证 URL。
