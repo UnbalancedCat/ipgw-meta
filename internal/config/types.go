@@ -25,6 +25,13 @@ const (
 	SwitchLogoutCurrent SwitchPolicy = "logout-current"
 )
 
+type QRProvider string
+
+const (
+	QRProviderWeChat QRProvider = "wechat"
+	QRProviderNEU    QRProvider = "neu"
+)
+
 // Config is intentionally secret-free. Credential.Reference identifies a
 // provider-owned secret; it must never contain the secret itself.
 type Config struct {
@@ -38,6 +45,7 @@ type Profile struct {
 	Credential CredentialRef `yaml:"credential" json:"credential"`
 	Network    Network       `yaml:"network,omitempty" json:"network,omitempty"`
 	Switch     SwitchPolicy  `yaml:"switch,omitempty" json:"switch,omitempty"`
+	QRProvider QRProvider    `yaml:"qr_provider,omitempty" json:"qr_provider,omitempty"`
 }
 
 type CredentialRef struct {
@@ -90,6 +98,9 @@ func (p Profile) Validate() error {
 	}
 	if p.Switch != "" && p.Switch != SwitchRefuse && p.Switch != SwitchLogoutCurrent {
 		return fmt.Errorf("invalid switch policy %q", p.Switch)
+	}
+	if p.QRProvider != "" && p.QRProvider != QRProviderWeChat && p.QRProvider != QRProviderNEU {
+		return fmt.Errorf("invalid qr_provider %q (must be neu or wechat)", p.QRProvider)
 	}
 	if p.Network.BindIP != "" {
 		ip, err := netip.ParseAddr(p.Network.BindIP)

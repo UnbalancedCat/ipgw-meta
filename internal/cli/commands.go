@@ -12,7 +12,6 @@ import (
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
 	"github.com/UnbalancedCat/ipgw-meta/internal/app"
 	"github.com/UnbalancedCat/ipgw-meta/internal/config"
-	"github.com/mdp/qrterminal/v3"
 )
 
 type commandRuntime struct {
@@ -57,6 +56,9 @@ func (r commandRuntime) runStatus(ctx context.Context, noArgs bool) int {
 func (r commandRuntime) runLogin(ctx context.Context, args []string, legacy bool) int {
 	switchExisting := false
 	method := ipgw.AuthMethodPassword
+	var qrProvider ipgw.QRProvider
+	qrProviderSet := false
+	qrImage := false
 	var legacyUsername, legacyPassword string
 	usernameSet := false
 	passwordSet := false
@@ -103,9 +105,9 @@ func (r commandRuntime) runLogin(ctx context.Context, args []string, legacy bool
 			passwordSet = true
 		case arg == "--switch" || arg == "-s":
 			switchExisting = true
-		case arg == "--method" || arg == "--auth":
+		case arg == "--method" || arg == "--auth" || arg == "-m":
 			if i+1 >= len(args) {
-				return r.render.failure("login", invalidArgument(fmt.Errorf("--method requires password or qr")))
+				return r.render.failure("login", invalidArgument(fmt.Errorf("--method requires password, qr, or key")))
 			}
 			i++
 			switch args[i] {
@@ -118,6 +120,47 @@ func (r commandRuntime) runLogin(ctx context.Context, args []string, legacy bool
 			default:
 				return r.render.failure("login", invalidArgument(fmt.Errorf("unsupported auth method %q", args[i])))
 			}
+		case strings.HasPrefix(arg, "--method="):
+			val := strings.TrimPrefix(arg, "--method=")
+			switch val {
+			case "password":
+				method = ipgw.AuthMethodPassword
+			case "qr", "terminal-qr":
+				method = ipgw.AuthMethodTerminalQR
+			case "key":
+				method = ipgw.AuthMethodKey
+			default:
+				return r.render.failure("login", invalidArgument(fmt.Errorf("unsupported auth method %q", val)))
+			}
+		case arg == "--qr-provider":
+			if qrProviderSet {
+				return r.render.failure("login", invalidArgument(fmt.Errorf("--qr-provider was specified more than once")))
+			}
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
+				return r.render.failure("login", invalidArgument(fmt.Errorf("--qr-provider requires neu or wechat")))
+			}
+			i++
+			parsed, err := parseQRProviderValue(args[i])
+			if err != nil {
+				return r.render.failure("login", invalidArgument(err))
+			}
+			qrProvider = parsed
+			qrProviderSet = true
+		case strings.HasPrefix(arg, "--qr-provider="):
+			if qrProviderSet {
+				return r.render.failure("login", invalidArgument(fmt.Errorf("--qr-provider was specified more than once")))
+			}
+			parsed, err := parseQRProviderValue(strings.TrimPrefix(arg, "--qr-provider="))
+			if err != nil {
+				return r.render.failure("login", invalidArgument(err))
+			}
+			qrProvider = parsed
+			qrProviderSet = true
+		case arg == "--qr-image":
+			if qrImage {
+				return r.render.failure("login", invalidArgument(fmt.Errorf("--qr-image was specified more than once")))
+			}
+			qrImage = true
 		default:
 			return r.render.failure("login", invalidArgument(fmt.Errorf("unknown login argument %q", arg)))
 		}
@@ -134,12 +177,15 @@ func (r commandRuntime) runLogin(ctx context.Context, args []string, legacy bool
 	if method != ipgw.AuthMethodPassword && passwordSet {
 		return r.render.failure("login", invalidArgument(fmt.Errorf("legacy password flags cannot be combined with QR login")))
 	}
+	if (qrProviderSet || qrImage) && method != ipgw.AuthMethodTerminalQR {
+		return r.render.failure("login", invalidArgument(fmt.Errorf("--qr-provider and --qr-image require --method qr")))
+	}
 	if method == ipgw.AuthMethodTerminalQR && (r.render.mode == outputJSON || !r.isTTY) {
 		return r.render.failure("login", terminalQRInteractionRequired())
 	}
 	options := app.LoginOptions{
 		RequestOptions: app.RequestOptions{Profile: r.profile, BindIP: r.bindIP},
-		Switch:         switchExisting, Method: method,
+		Switch:         switchExisting, Method: method, QRProvider: qrProvider,
 	}
 	if usernameSet {
 		options.ExpectedUsername = legacyUsername
@@ -154,7 +200,9 @@ func (r commandRuntime) runLogin(ctx context.Context, args []string, legacy bool
 		})
 	}
 	if method == ipgw.AuthMethodTerminalQR && r.isTTY && r.render.mode == outputHuman {
-		options.Interactions = r.qrInteractionHandler()
+		presenter := newQRPresenter(r.render.err, qrImage)
+		defer presenter.Cleanup()
+		options.Interactions = presenter
 	}
 	result, err := r.gateway.Login(ctx, options)
 	if err != nil {
@@ -742,20 +790,6 @@ func (r commandRuntime) printMetaHelp() {
 	_, _ = fmt.Fprintln(r.render.out, "  login [--method password|qr] [--switch]")
 	_, _ = fmt.Fprintln(r.render.out, "  network <list|scan>")
 	_, _ = fmt.Fprintln(r.render.out, "  profile <list|show|add|update|remove|migrate>")
-}
-
-func (r commandRuntime) qrInteractionHandler() ipgw.InteractionHandler {
-	return ipgw.InteractionHandlerFunc(func(ctx context.Context, prompt ipgw.QRCodePrompt) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		_, _ = fmt.Fprintln(r.render.err, "请使用企业微信扫描下方一次性二维码；等待期间可按 Ctrl-C 取消。")
-		if !prompt.ExpiresAt.IsZero() {
-			_, _ = fmt.Fprintf(r.render.err, "二维码过期时间：%s\n", prompt.ExpiresAt.Local().Format("2006-01-02 15:04:05 MST"))
-		}
-		qrterminal.GenerateHalfBlock(prompt.Payload, qrterminal.L, r.render.err)
-		return nil
-	})
 }
 
 func (r commandRuntime) printLegacyHelp() {

@@ -77,6 +77,7 @@ ipgw-meta
 ## CLI-AUTH-001：登录与账号切换
 
 - 默认 method 是 `password`；QR 与官方 Gateway Key 必须分别显式使用 `login --method qr` 或 `login --method key`（不提供 `--key` 明文命令行参数，Key 同样通过 profile 的 `keyring`/`env`/`file`/`prompt` 托管）。
+- 使用 `--method qr` 时，可通过 `--qr-provider <neu|wechat>` 选择智慧东大 App（`neu`，CLI 默认）或企业微信/微信（`wechat`）扫码渠道（亦可在 profile 中通过 `--qr-provider` 配置默认渠道），并可通过显式 `--qr-image` 导出仅当前用户可访问的临时 PNG 二维码（登录结束、失败或取消后自动删除）。
 - `ExpectedUsername` 必须来自显式参数或选定 profile，不得从在线状态反推目标账号。
 - 同账号已在线返回成功 `already_online`，且不读取凭据。
 - 异账号在线默认退出 5；只有显式 `--switch` 才先注销，注销及离线复核失败时不得继续。
@@ -133,7 +134,7 @@ ipgw-meta profile add campus-prompt \
   --credential-provider prompt
 ```
 
-可选的 `--network-bind-ip IPv4` 写入 profile 级绑定，`--switch refuse|logout-current` 写入默认切换策略；未指定时采用 `refuse`。`--default` 将新 profile 设为默认；若此前没有默认 profile，第一个新 profile 自动成为默认。
+可选的 `--network-bind-ip IPv4` 写入 profile 级绑定，`--switch refuse|logout-current` 写入默认切换策略（未指定时采用 `refuse`），`--qr-provider neu|wechat` 写入 profile 默认扫码渠道。`--default` 将新 profile 设为默认；若此前没有默认 profile，第一个新 profile 自动成为默认。
 
 file provider 的路径应使用绝对路径。迁移命令强制绝对路径；普通 profile 虽可把相对引用解释为 BaseDir 下路径，也不建议依赖这一行为。Unix credential 文件不得授予 group/other 或 execute 权限；Windows 必须通过当前用户 ACL 检查。profile YAML 只记录引用。
 

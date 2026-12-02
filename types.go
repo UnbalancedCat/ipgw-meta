@@ -66,6 +66,19 @@ const (
 	AuthMethodKey        AuthMethod = "key"
 )
 
+// QRProvider selects which official CAS QR scanning provider is used for
+// AuthMethodTerminalQR.
+type QRProvider string
+
+const (
+	// QRProviderWeChat uses the WeChat / Enterprise WeChat CAS QR flow
+	// (/tpass/qyQrLogin + /tpass/checkQRCodeScan).
+	QRProviderWeChat QRProvider = "wechat"
+	// QRProviderNEU uses the Wisdom NEU App CAS QR flow
+	// (/tpass/qrLogin?action=create + /tpass/qrLogin?action=check).
+	QRProviderNEU QRProvider = "neu"
+)
+
 // SwitchPolicy controls what Login does when another account is online.
 type SwitchPolicy string
 
@@ -142,6 +155,7 @@ const (
 // InteractionHandler and must never be persisted, logged, or returned in an
 // Error.
 type QRCodePrompt struct {
+	Provider     QRProvider
 	Payload      string
 	ExpiresAt    time.Time
 	PollInterval time.Duration
@@ -168,6 +182,7 @@ func (f InteractionHandlerFunc) PromptQRCode(ctx context.Context, prompt QRCodeP
 
 type LoginRequest struct {
 	Method           AuthMethod
+	QRProvider       QRProvider
 	ExpectedUsername string
 	Credentials      CredentialProvider
 	Switch           SwitchPolicy
@@ -242,6 +257,7 @@ type ProtocolStateStore interface {
 // lifetime of the session and are never persisted.
 type DashboardAuthRequest struct {
 	Method           AuthMethod
+	QRProvider       QRProvider
 	ExpectedUsername string
 	Credentials      CredentialProvider
 	Interactions     InteractionHandler

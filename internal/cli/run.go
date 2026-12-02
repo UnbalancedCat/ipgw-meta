@@ -181,6 +181,8 @@ func normalizeMetaLoginArgs(args []string) ([]string, error) {
 	normalized := make([]string, 0, len(args)+1)
 	methodSeen := false
 	switchSeen := false
+	qrProviderSeen := false
+	qrImageSeen := false
 	for i := 0; i < len(args); i++ {
 		argument := args[i]
 		switch {
@@ -214,6 +216,36 @@ func normalizeMetaLoginArgs(args []string) ([]string, error) {
 			}
 			methodSeen = true
 			normalized = append(normalized, "--method", method)
+		case argument == "--qr-provider":
+			if qrProviderSeen {
+				return nil, fmt.Errorf("--qr-provider was specified more than once")
+			}
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
+				return nil, fmt.Errorf("--qr-provider requires neu or wechat")
+			}
+			i++
+			provider, err := parseQRProviderValue(args[i])
+			if err != nil {
+				return nil, err
+			}
+			qrProviderSeen = true
+			normalized = append(normalized, "--qr-provider", string(provider))
+		case strings.HasPrefix(argument, "--qr-provider="):
+			if qrProviderSeen {
+				return nil, fmt.Errorf("--qr-provider was specified more than once")
+			}
+			provider, err := parseQRProviderValue(strings.TrimPrefix(argument, "--qr-provider="))
+			if err != nil {
+				return nil, err
+			}
+			qrProviderSeen = true
+			normalized = append(normalized, "--qr-provider", string(provider))
+		case argument == "--qr-image":
+			if qrImageSeen {
+				return nil, fmt.Errorf("--qr-image was specified more than once")
+			}
+			qrImageSeen = true
+			normalized = append(normalized, "--qr-image")
 		default:
 			return nil, fmt.Errorf("unknown login argument")
 		}

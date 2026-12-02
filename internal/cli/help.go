@@ -72,12 +72,15 @@ func (r commandRuntime) printMetaCommandHelp(topic string) {
 		_, _ = fmt.Fprintln(w, "\n通过 HTTPS 登录校园网网关，并严格校验最终在线账号匹配目标学号。")
 		renderHelpSection(w, p, "Flags:", []helpEntry{
 			{Left: "-m, --method <password|qr|key>", Right: "认证方式：password（默认）、qr（终端扫码）、key（官方 ipgw-key）"},
+			{Left: "--qr-provider <neu|wechat>", Right: "扫码渠道：neu（智慧东大 App，默认）或 wechat（企业微信/微信）"},
+			{Left: "--qr-image", Right: "（仅 -m qr）额外导出临时私有 PNG 二维码并在结束/取消后自动删除"},
 			{Left: "-s, --switch", Right: "若当前已有其他账号在线，先注销并复核离线后再切换登录"},
 			{Left: "-h, --help", Right: "显示本帮助信息"},
 		})
 		renderHelpSection(w, p, "Examples:", []helpEntry{
 			{Left: "ipgw-meta login", Right: "使用默认 profile 的密码登录"},
-			{Left: "ipgw-meta --profile campus login -m qr", Right: "使用终端二维码扫码登录"},
+			{Left: "ipgw-meta --profile campus login -m qr --qr-provider neu", Right: "使用智慧东大 App 终端扫码登录"},
+			{Left: "ipgw-meta --profile campus login -m qr --qr-provider neu --qr-image", Right: "扫码并导出自动清理的临时 PNG"},
 			{Left: "ipgw-meta --profile campus-key login -m key", Right: "使用官方 Gateway Key 无头登录"},
 			{Left: "ipgw-meta --profile backup login -s", Right: "显式注销异账号并切换登录"},
 		})
@@ -101,6 +104,8 @@ func (r commandRuntime) printMetaCommandHelp(topic string) {
 		})
 		renderHelpSection(w, p, "Flags:", []helpEntry{
 			{Left: "-m, --method <password|qr>", Right: "自助服务认证方式（默认 password）"},
+			{Left: "--qr-provider <neu|wechat>", Right: "（仅 -m qr）扫码渠道：neu（智慧东大 App）或 wechat（企业微信/微信）"},
+			{Left: "--qr-image", Right: "（仅 -m qr）额外导出临时私有 PNG 二维码并在结束后自动删除"},
 			{Left: "-a, --all", Right: "（仅 kick）下线全部在线设备；非 TTY / JSON 需配合 -y"},
 			{Left: "-y, --yes", Right: "（仅 kick -a）跳过交互确认"},
 			{Left: "-h, --help", Right: "显示本帮助信息"},
@@ -124,6 +129,8 @@ func (r commandRuntime) printMetaCommandHelp(topic string) {
 		renderHelpSection(w, p, "Flags:", []helpEntry{
 			{Left: "--page <N>", Right: "分页页码，从 1 开始（默认 1）"},
 			{Left: "-m, --method <password|qr>", Right: "自助服务认证方式（默认 password）"},
+			{Left: "--qr-provider <neu|wechat>", Right: "（仅 -m qr）扫码渠道：neu（智慧东大 App）或 wechat（企业微信/微信）"},
+			{Left: "--qr-image", Right: "（仅 -m qr）额外导出临时私有 PNG 二维码并在结束后自动删除"},
 			{Left: "-h, --help", Right: "显示本帮助信息"},
 		})
 		renderHelpSection(w, p, "Examples:", []helpEntry{

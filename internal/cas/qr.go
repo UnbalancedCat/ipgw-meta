@@ -11,10 +11,20 @@ type PollState string
 
 const (
 	PollPending   PollState = "pending"
+	PollScanned   PollState = "scanned"
 	PollConfirmed PollState = "confirmed"
+	PollCanceled  PollState = "canceled"
 	PollExpired   PollState = "expired"
 	PollChallenge PollState = "challenge"
 )
+
+// NEUQRCreate holds the ephemeral token and QR payload URL returned by
+// /tpass/qrLogin?action=create. Both fields are transient secrets and must
+// never be logged, persisted, or returned in errors.
+type NEUQRCreate struct {
+	Token string
+	QRURL string
+}
 
 // Poll is the single, non-conflicting state represented by one QR response.
 // RedirectURL is transient and must not be logged or persisted.
@@ -144,4 +154,92 @@ func isExpiredPollWord(value string) bool {
 func normalizePollWord(value string) string {
 	lower := strings.ToLower(strings.TrimSpace(value))
 	return strings.NewReplacer("_", "", "-", "", " ", "").Replace(lower)
+}
+
+// ParseNEUQRCreate parses the JSON response from /tpass/qrLogin?action=create.
+func ParseNEUQRCreate(data []byte) (NEUQRCreate, error) {
+	object, err := wirejson.DecodeObjectOrJSONP(data)
+	if err != nil {
+		return NEUQRCreate{}, ErrUnrecognized
+	}
+	status, statusPresent, err := aliasedExactString(object, "status")
+	if err != nil || !statusPresent || normalizePollWord(status) != "ok" {
+		return NEUQRCreate{}, ErrUnrecognized
+	}
+	token, tokenPresent, err := aliasedExactString(object, "token")
+	if err != nil || !tokenPresent || !isValidNEUQRToken(token) {
+		return NEUQRCreate{}, ErrUnrecognized
+	}
+	qrURL, urlPresent, err := aliasedExactString(object, "qrUrl", "qr_url")
+	if err != nil || !urlPresent || !isValidNEUQRPayload(qrURL) {
+		return NEUQRCreate{}, ErrUnrecognized
+	}
+	return NEUQRCreate{Token: token, QRURL: qrURL}, nil
+}
+
+// ParseNEUQRPoll parses the JSON response from /tpass/qrLogin?action=check.
+func ParseNEUQRPoll(data []byte) (Poll, error) {
+	object, err := wirejson.DecodeObjectOrJSONP(data)
+	if err != nil {
+		return Poll{}, ErrUnrecognized
+	}
+	challenge, err := structuredChallenge(object)
+	if err != nil {
+		return Poll{}, err
+	}
+	if challenge != ChallengeNone {
+		return Poll{State: PollChallenge, Challenge: challenge}, nil
+	}
+	status, statusPresent, err := aliasedExactString(object, "status")
+	if err != nil || !statusPresent {
+		return Poll{}, ErrUnrecognized
+	}
+	switch normalizePollWord(status) {
+	case "ok", "confirmed", "success":
+		redirect, present, err := aliasedExactString(object, "redirect_url", "redirectUrl", "url")
+		if err != nil || !present || strings.TrimSpace(redirect) == "" {
+			return Poll{}, ErrUnrecognized
+		}
+		return Poll{State: PollConfirmed, RedirectURL: redirect}, nil
+	case "scanned":
+		return Poll{State: PollScanned}, nil
+	case "cancel", "canceled", "cancelled":
+		return Poll{State: PollCanceled}, nil
+	case "expired", "invalid", "timeout", "timedout":
+		return Poll{State: PollExpired}, nil
+	case "waiting", "pending", "wait", "created", "init":
+		return Poll{State: PollPending}, nil
+	default:
+		return Poll{}, ErrUnrecognized
+	}
+}
+
+func isValidNEUQRToken(token string) bool {
+	if len(token) == 0 || len(token) > 256 {
+		return false
+	}
+	for i := 0; i < len(token); i++ {
+		c := token[i]
+		if c <= 0x20 || c >= 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func isValidNEUQRPayload(payload string) bool {
+	if len(payload) == 0 || len(payload) > 2048 {
+		return false
+	}
+	for i := 0; i < len(payload); i++ {
+		c := payload[i]
+		if c < 0x20 || c == 0x7f {
+			return false
+		}
+	}
+	lower := strings.ToLower(strings.TrimSpace(payload))
+	if strings.HasPrefix(lower, "http://") {
+		return false
+	}
+	return true
 }

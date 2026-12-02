@@ -28,14 +28,14 @@ func (r commandRuntime) runSession(ctx context.Context, args []string) int {
 
 func (r commandRuntime) runSessionList(ctx context.Context, args []string) int {
 	const command = "session.list"
-	method, err := parseDashboardMethodArgs(args)
+	auth, err := parseDashboardMethodArgs(args)
 	if err != nil {
 		return r.render.failure(command, invalidArgument(err))
 	}
-	if method == ipgw.AuthMethodTerminalQR && (r.render.mode == outputJSON || !r.isTTY) {
+	if auth.method == ipgw.AuthMethodTerminalQR && (r.render.mode == outputJSON || !r.isTTY) {
 		return r.render.failure(command, terminalQRInteractionRequired())
 	}
-	session, err := r.openDashboard(ctx, method, "", nil)
+	session, err := r.openDashboard(ctx, auth, "", nil)
 	if err != nil {
 		return r.render.failure(command, err)
 	}
@@ -58,7 +58,7 @@ func (r commandRuntime) runSessionKick(ctx context.Context, args []string) int {
 	if err != nil {
 		return r.render.failure(command, invalidArgument(err))
 	}
-	return r.executeKick(ctx, command, parsed.method, "", nil, parsed.all, parsed.yes, parsed.ids)
+	return r.executeKick(ctx, command, parsed.auth, "", nil, parsed.all, parsed.yes, parsed.ids)
 }
 
 func (r commandRuntime) runAccount(ctx context.Context, args []string) int {
@@ -75,14 +75,14 @@ func (r commandRuntime) runAccount(ctx context.Context, args []string) int {
 	}
 	if subcommand == "summary" {
 		const command = "account.summary"
-		method, err := parseDashboardMethodArgs(subArgs)
+		auth, err := parseDashboardMethodArgs(subArgs)
 		if err != nil {
 			return r.render.failure(command, invalidArgument(err))
 		}
-		if method == ipgw.AuthMethodTerminalQR && (r.render.mode == outputJSON || !r.isTTY) {
+		if auth.method == ipgw.AuthMethodTerminalQR && (r.render.mode == outputJSON || !r.isTTY) {
 			return r.render.failure(command, terminalQRInteractionRequired())
 		}
-		session, err := r.openDashboard(ctx, method, "", nil)
+		session, err := r.openDashboard(ctx, auth, "", nil)
 		if err != nil {
 			return r.render.failure(command, err)
 		}
@@ -102,14 +102,14 @@ func (r commandRuntime) runAccount(ctx context.Context, args []string) int {
 	}
 
 	command := "account." + subcommand
-	method, page, err := parseDashboardPageAndMethodArgs(subArgs)
+	auth, page, err := parseDashboardPageAndMethodArgs(subArgs)
 	if err != nil {
 		return r.render.failure(command, invalidArgument(err))
 	}
-	if method == ipgw.AuthMethodTerminalQR && (r.render.mode == outputJSON || !r.isTTY) {
+	if auth.method == ipgw.AuthMethodTerminalQR && (r.render.mode == outputJSON || !r.isTTY) {
 		return r.render.failure(command, terminalQRInteractionRequired())
 	}
-	session, err := r.openDashboard(ctx, method, "", nil)
+	session, err := r.openDashboard(ctx, auth, "", nil)
 	if err != nil {
 		return r.render.failure(command, err)
 	}
@@ -223,7 +223,7 @@ func (r commandRuntime) runLegacyKick(ctx context.Context, args []string) int {
 	if passwordSet {
 		creds = staticPasswordProvider(password)
 	}
-	return r.executeKick(ctx, command, ipgw.AuthMethodPassword, username, creds, all, yes, ids)
+	return r.executeKick(ctx, command, dashboardAuthArgs{method: ipgw.AuthMethodPassword}, username, creds, all, yes, ids)
 }
 
 func (r commandRuntime) runLegacyInfo(ctx context.Context, args []string) int {
@@ -361,7 +361,7 @@ func (r commandRuntime) runLegacyInfo(ctx context.Context, args []string) int {
 	if passwordSet {
 		creds = staticPasswordProvider(password)
 	}
-	session, err := r.openDashboard(ctx, ipgw.AuthMethodPassword, username, creds)
+	session, err := r.openDashboard(ctx, dashboardAuthArgs{method: ipgw.AuthMethodPassword}, username, creds)
 	if err != nil {
 		return r.render.failure(command, err)
 	}
@@ -470,13 +470,13 @@ func (r commandRuntime) runLegacyInfo(ctx context.Context, args []string) int {
 func (r commandRuntime) executeKick(
 	ctx context.Context,
 	command string,
-	method ipgw.AuthMethod,
+	auth dashboardAuthArgs,
 	expectedUsername string,
 	credentials ipgw.CredentialProvider,
 	all, yes bool,
 	ids []string,
 ) int {
-	if method == ipgw.AuthMethodTerminalQR && (r.render.mode == outputJSON || !r.isTTY) {
+	if auth.method == ipgw.AuthMethodTerminalQR && (r.render.mode == outputJSON || !r.isTTY) {
 		return r.render.failure(command, terminalQRInteractionRequired())
 	}
 	interactive := r.isTTY && r.render.mode == outputHuman
@@ -484,7 +484,7 @@ func (r commandRuntime) executeKick(
 		return r.render.failure(command, invalidArgument(fmt.Errorf("--all requires --yes in non-interactive or JSON mode")))
 	}
 
-	session, err := r.openDashboard(ctx, method, expectedUsername, credentials)
+	session, err := r.openDashboard(ctx, auth, expectedUsername, credentials)
 	if err != nil {
 		return r.render.failure(command, err)
 	}
@@ -528,18 +528,21 @@ func (r commandRuntime) executeKick(
 
 func (r commandRuntime) openDashboard(
 	ctx context.Context,
-	method ipgw.AuthMethod,
+	auth dashboardAuthArgs,
 	expectedUsername string,
 	credentials ipgw.CredentialProvider,
 ) (app.DashboardSession, error) {
 	options := app.DashboardOptions{
 		RequestOptions:   app.RequestOptions{Profile: r.profile, BindIP: r.bindIP},
-		Method:           method,
+		Method:           auth.method,
+		QRProvider:       auth.qrProvider,
 		ExpectedUsername: expectedUsername,
 		Credentials:      credentials,
 	}
-	if method == ipgw.AuthMethodTerminalQR && r.isTTY && r.render.mode == outputHuman {
-		options.Interactions = r.qrInteractionHandler()
+	if auth.method == ipgw.AuthMethodTerminalQR && r.isTTY && r.render.mode == outputHuman {
+		presenter := newQRPresenter(r.render.err, auth.qrImage)
+		defer presenter.Cleanup()
+		options.Interactions = presenter
 	}
 	return r.gateway.OpenDashboard(ctx, options)
 }
@@ -710,67 +713,106 @@ func (r commandRuntime) printRechargeRecords(records []wireRechargeRecord) {
 	renderTable(r.render.out, r.palette(), []string{"RECHARGE ID", "TIME (UTC)", "AMOUNT"}, rows, []bool{false, false, true})
 }
 
-func parseDashboardPageAndMethodArgs(args []string) (ipgw.AuthMethod, int, error) {
-	method := ipgw.AuthMethodPassword
+type dashboardAuthArgs struct {
+	method     ipgw.AuthMethod
+	qrProvider ipgw.QRProvider
+	qrImage    bool
+}
+
+func parseDashboardPageAndMethodArgs(args []string) (dashboardAuthArgs, int, error) {
+	auth := dashboardAuthArgs{method: ipgw.AuthMethodPassword}
 	page := 1
 	methodSeen := false
+	qrProviderSeen := false
 	pageSeen := false
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
 		case arg == "--method" || arg == "-m":
 			if methodSeen {
-				return "", 0, fmt.Errorf("--method was specified more than once")
+				return dashboardAuthArgs{}, 0, fmt.Errorf("--method was specified more than once")
 			}
 			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
-				return "", 0, fmt.Errorf("--method requires password or qr")
+				return dashboardAuthArgs{}, 0, fmt.Errorf("--method requires password or qr")
 			}
 			i++
 			parsed, err := parseAuthMethodValue(args[i])
 			if err != nil {
-				return "", 0, err
+				return dashboardAuthArgs{}, 0, err
 			}
-			method = parsed
+			auth.method = parsed
 			methodSeen = true
 		case strings.HasPrefix(arg, "--method="):
 			if methodSeen {
-				return "", 0, fmt.Errorf("--method was specified more than once")
+				return dashboardAuthArgs{}, 0, fmt.Errorf("--method was specified more than once")
 			}
 			parsed, err := parseAuthMethodValue(strings.TrimPrefix(arg, "--method="))
 			if err != nil {
-				return "", 0, err
+				return dashboardAuthArgs{}, 0, err
 			}
-			method = parsed
+			auth.method = parsed
 			methodSeen = true
-		case arg == "--page":
-			if pageSeen {
-				return "", 0, fmt.Errorf("--page was specified more than once")
+		case arg == "--qr-provider":
+			if qrProviderSeen {
+				return dashboardAuthArgs{}, 0, fmt.Errorf("--qr-provider was specified more than once")
 			}
 			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
-				return "", 0, fmt.Errorf("--page requires a positive integer")
+				return dashboardAuthArgs{}, 0, fmt.Errorf("--qr-provider requires neu or wechat")
+			}
+			i++
+			parsed, err := parseQRProviderValue(args[i])
+			if err != nil {
+				return dashboardAuthArgs{}, 0, err
+			}
+			auth.qrProvider = parsed
+			qrProviderSeen = true
+		case strings.HasPrefix(arg, "--qr-provider="):
+			if qrProviderSeen {
+				return dashboardAuthArgs{}, 0, fmt.Errorf("--qr-provider was specified more than once")
+			}
+			parsed, err := parseQRProviderValue(strings.TrimPrefix(arg, "--qr-provider="))
+			if err != nil {
+				return dashboardAuthArgs{}, 0, err
+			}
+			auth.qrProvider = parsed
+			qrProviderSeen = true
+		case arg == "--qr-image":
+			if auth.qrImage {
+				return dashboardAuthArgs{}, 0, fmt.Errorf("--qr-image was specified more than once")
+			}
+			auth.qrImage = true
+		case arg == "--page":
+			if pageSeen {
+				return dashboardAuthArgs{}, 0, fmt.Errorf("--page was specified more than once")
+			}
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
+				return dashboardAuthArgs{}, 0, fmt.Errorf("--page requires a positive integer")
 			}
 			i++
 			parsed, err := parsePositivePage(args[i])
 			if err != nil {
-				return "", 0, err
+				return dashboardAuthArgs{}, 0, err
 			}
 			page = parsed
 			pageSeen = true
 		case strings.HasPrefix(arg, "--page="):
 			if pageSeen {
-				return "", 0, fmt.Errorf("--page was specified more than once")
+				return dashboardAuthArgs{}, 0, fmt.Errorf("--page was specified more than once")
 			}
 			parsed, err := parsePositivePage(strings.TrimPrefix(arg, "--page="))
 			if err != nil {
-				return "", 0, err
+				return dashboardAuthArgs{}, 0, err
 			}
 			page = parsed
 			pageSeen = true
 		default:
-			return "", 0, fmt.Errorf("unknown command argument")
+			return dashboardAuthArgs{}, 0, fmt.Errorf("unknown command argument")
 		}
 	}
-	return method, page, nil
+	if (qrProviderSeen || auth.qrImage) && auth.method != ipgw.AuthMethodTerminalQR {
+		return dashboardAuthArgs{}, 0, fmt.Errorf("--qr-provider and --qr-image require --method qr")
+	}
+	return auth, page, nil
 }
 
 func parsePositivePage(raw string) (int, error) {
@@ -782,52 +824,86 @@ func parsePositivePage(raw string) (int, error) {
 }
 
 type metaKickArgs struct {
-	method ipgw.AuthMethod
-	all    bool
-	yes    bool
-	ids    []string
+	auth dashboardAuthArgs
+	all  bool
+	yes  bool
+	ids  []string
 }
 
-func parseDashboardMethodArgs(args []string) (ipgw.AuthMethod, error) {
-	method := ipgw.AuthMethodPassword
+func parseDashboardMethodArgs(args []string) (dashboardAuthArgs, error) {
+	auth := dashboardAuthArgs{method: ipgw.AuthMethodPassword}
 	methodSeen := false
+	qrProviderSeen := false
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
 		case arg == "--method" || arg == "-m":
 			if methodSeen {
-				return "", fmt.Errorf("--method was specified more than once")
+				return dashboardAuthArgs{}, fmt.Errorf("--method was specified more than once")
 			}
 			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
-				return "", fmt.Errorf("--method requires password or qr")
+				return dashboardAuthArgs{}, fmt.Errorf("--method requires password or qr")
 			}
 			i++
 			parsed, err := parseAuthMethodValue(args[i])
 			if err != nil {
-				return "", err
+				return dashboardAuthArgs{}, err
 			}
-			method = parsed
+			auth.method = parsed
 			methodSeen = true
 		case strings.HasPrefix(arg, "--method="):
 			if methodSeen {
-				return "", fmt.Errorf("--method was specified more than once")
+				return dashboardAuthArgs{}, fmt.Errorf("--method was specified more than once")
 			}
 			parsed, err := parseAuthMethodValue(strings.TrimPrefix(arg, "--method="))
 			if err != nil {
-				return "", err
+				return dashboardAuthArgs{}, err
 			}
-			method = parsed
+			auth.method = parsed
 			methodSeen = true
+		case arg == "--qr-provider":
+			if qrProviderSeen {
+				return dashboardAuthArgs{}, fmt.Errorf("--qr-provider was specified more than once")
+			}
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
+				return dashboardAuthArgs{}, fmt.Errorf("--qr-provider requires neu or wechat")
+			}
+			i++
+			parsed, err := parseQRProviderValue(args[i])
+			if err != nil {
+				return dashboardAuthArgs{}, err
+			}
+			auth.qrProvider = parsed
+			qrProviderSeen = true
+		case strings.HasPrefix(arg, "--qr-provider="):
+			if qrProviderSeen {
+				return dashboardAuthArgs{}, fmt.Errorf("--qr-provider was specified more than once")
+			}
+			parsed, err := parseQRProviderValue(strings.TrimPrefix(arg, "--qr-provider="))
+			if err != nil {
+				return dashboardAuthArgs{}, err
+			}
+			auth.qrProvider = parsed
+			qrProviderSeen = true
+		case arg == "--qr-image":
+			if auth.qrImage {
+				return dashboardAuthArgs{}, fmt.Errorf("--qr-image was specified more than once")
+			}
+			auth.qrImage = true
 		default:
-			return "", fmt.Errorf("unknown command argument")
+			return dashboardAuthArgs{}, fmt.Errorf("unknown command argument")
 		}
 	}
-	return method, nil
+	if (qrProviderSeen || auth.qrImage) && auth.method != ipgw.AuthMethodTerminalQR {
+		return dashboardAuthArgs{}, fmt.Errorf("--qr-provider and --qr-image require --method qr")
+	}
+	return auth, nil
 }
 
 func parseMetaKickArgs(args []string) (metaKickArgs, error) {
-	result := metaKickArgs{method: ipgw.AuthMethodPassword}
+	result := metaKickArgs{auth: dashboardAuthArgs{method: ipgw.AuthMethodPassword}}
 	methodSeen := false
+	qrProviderSeen := false
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
@@ -853,7 +929,7 @@ func parseMetaKickArgs(args []string) (metaKickArgs, error) {
 			if err != nil {
 				return metaKickArgs{}, err
 			}
-			result.method = parsed
+			result.auth.method = parsed
 			methodSeen = true
 		case strings.HasPrefix(arg, "--method="):
 			if methodSeen {
@@ -863,13 +939,45 @@ func parseMetaKickArgs(args []string) (metaKickArgs, error) {
 			if err != nil {
 				return metaKickArgs{}, err
 			}
-			result.method = parsed
+			result.auth.method = parsed
 			methodSeen = true
+		case arg == "--qr-provider":
+			if qrProviderSeen {
+				return metaKickArgs{}, fmt.Errorf("--qr-provider was specified more than once")
+			}
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
+				return metaKickArgs{}, fmt.Errorf("--qr-provider requires neu or wechat")
+			}
+			i++
+			parsed, err := parseQRProviderValue(args[i])
+			if err != nil {
+				return metaKickArgs{}, err
+			}
+			result.auth.qrProvider = parsed
+			qrProviderSeen = true
+		case strings.HasPrefix(arg, "--qr-provider="):
+			if qrProviderSeen {
+				return metaKickArgs{}, fmt.Errorf("--qr-provider was specified more than once")
+			}
+			parsed, err := parseQRProviderValue(strings.TrimPrefix(arg, "--qr-provider="))
+			if err != nil {
+				return metaKickArgs{}, err
+			}
+			result.auth.qrProvider = parsed
+			qrProviderSeen = true
+		case arg == "--qr-image":
+			if result.auth.qrImage {
+				return metaKickArgs{}, fmt.Errorf("--qr-image was specified more than once")
+			}
+			result.auth.qrImage = true
 		case strings.HasPrefix(arg, "-"):
 			return metaKickArgs{}, fmt.Errorf("unknown kick flag")
 		default:
 			result.ids = append(result.ids, arg)
 		}
+	}
+	if (qrProviderSeen || result.auth.qrImage) && result.auth.method != ipgw.AuthMethodTerminalQR {
+		return metaKickArgs{}, fmt.Errorf("--qr-provider and --qr-image require --method qr")
 	}
 	if err := validateKickTargetSelection(result.all, result.ids); err != nil {
 		return metaKickArgs{}, err

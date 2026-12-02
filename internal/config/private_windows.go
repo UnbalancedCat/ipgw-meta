@@ -270,6 +270,16 @@ func validateRestrictedPasswordDACL(handle windows.Handle) error {
 	return nil
 }
 
+// RestrictPrivateDirectory restricts an existing directory to the current user.
+func RestrictPrivateDirectory(path string) error {
+	return restrictPrivateDirectory(path)
+}
+
+// RestrictPrivateFile restricts an existing file to the current user.
+func RestrictPrivateFile(path string, mode os.FileMode) error {
+	return restrictPrivateFile(path, mode)
+}
+
 func restrictPrivateDirectory(path string) error {
 	return setCurrentUserOnlyACL(path, windows.SUB_CONTAINERS_AND_OBJECTS_INHERIT)
 }
