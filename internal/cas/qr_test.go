@@ -80,3 +80,87 @@ func TestParsePollErrorDoesNotLeakBody(t *testing.T) {
 		t.Fatalf("QR response leaked through error: %v", err)
 	}
 }
+
+func TestParseNEUQRCreate(t *testing.T) {
+	created, err := ParseNEUQRCreate([]byte(`{"status":"ok","token":"tok-abc-123","qrUrl":"https://pass.example.test/tpass/qrLogin?action=scan&t=tok-abc-123"}`))
+	if err != nil {
+		t.Fatalf("ParseNEUQRCreate() error = %v", err)
+	}
+	if created.Token != "tok-abc-123" || created.QRURL != "https://pass.example.test/tpass/qrLogin?action=scan&t=tok-abc-123" {
+		t.Fatalf("ParseNEUQRCreate() = %#v", created)
+	}
+
+	aliasCreated, err := ParseNEUQRCreate([]byte(`{"status":"OK","token":"tok-xyz","qr_url":"https://pass.example.test/tpass/scan"}`))
+	if err != nil || aliasCreated.Token != "tok-xyz" || aliasCreated.QRURL != "https://pass.example.test/tpass/scan" {
+		t.Fatalf("ParseNEUQRCreate(qr_url alias) = %#v, %v", aliasCreated, err)
+	}
+
+	const canary = "NEU-QR-CREATE-CANARY"
+	invalidCases := []struct {
+		name  string
+		input string
+	}{
+		{name: "non-ok status", input: `{"status":"error","message":"` + canary + `"}`},
+		{name: "missing token", input: `{"status":"ok","qrUrl":"https://pass.example.test/scan"}`},
+		{name: "whitespace token", input: `{"status":"ok","token":"bad token","qrUrl":"https://pass.example.test/scan"}`},
+		{name: "missing qrUrl", input: `{"status":"ok","token":"tok-1"}`},
+		{name: "plain http qrUrl", input: `{"status":"ok","token":"tok-1","qrUrl":"http://pass.example.test/scan"}`},
+		{name: "control char qrUrl", input: `{"status":"ok","token":"tok-1","qrUrl":"https://pass.example.test/\nscan"}`},
+		{name: "invalid json", input: canary},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ParseNEUQRCreate([]byte(tc.input))
+			if !errors.Is(err, ErrUnrecognized) {
+				t.Fatalf("ParseNEUQRCreate() error = %v, want ErrUnrecognized", err)
+			}
+			if strings.Contains(err.Error(), canary) {
+				t.Fatalf("canary leaked in error: %v", err)
+			}
+		})
+	}
+}
+
+func TestParseNEUQRPoll(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		state    PollState
+		redirect string
+	}{
+		{name: "waiting", input: `{"status":"waiting"}`, state: PollPending},
+		{name: "pending", input: `{"status":"pending"}`, state: PollPending},
+		{name: "scanned", input: `{"status":"scanned"}`, state: PollScanned},
+		{name: "cancel", input: `{"status":"cancel"}`, state: PollCanceled},
+		{name: "expired", input: `{"status":"expired"}`, state: PollExpired},
+		{name: "invalid", input: `{"status":"invalid"}`, state: PollExpired},
+		{name: "confirmed redirect_url", input: `{"status":"ok","redirect_url":"https://pass.example.test/tpass/complete"}`, state: PollConfirmed, redirect: "https://pass.example.test/tpass/complete"},
+		{name: "confirmed redirectUrl", input: `{"status":"ok","redirectUrl":"https://pass.example.test/tpass/complete"}`, state: PollConfirmed, redirect: "https://pass.example.test/tpass/complete"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			poll, err := ParseNEUQRPoll([]byte(tc.input))
+			if err != nil {
+				t.Fatalf("ParseNEUQRPoll() error = %v", err)
+			}
+			if poll.State != tc.state || poll.RedirectURL != tc.redirect {
+				t.Fatalf("ParseNEUQRPoll() = %#v, want state=%q redirect=%q", poll, tc.state, tc.redirect)
+			}
+		})
+	}
+
+	const canary = "NEU-QR-POLL-CANARY"
+	for _, input := range []string{
+		`{"status":"ok"}`,
+		`{"status":"` + canary + `"}`,
+		`not-json-` + canary,
+	} {
+		_, err := ParseNEUQRPoll([]byte(input))
+		if !errors.Is(err, ErrUnrecognized) {
+			t.Fatalf("ParseNEUQRPoll(%q) error = %v, want ErrUnrecognized", input, err)
+		}
+		if strings.Contains(err.Error(), canary) {
+			t.Fatalf("canary leaked in error: %v", err)
+		}
+	}
+}

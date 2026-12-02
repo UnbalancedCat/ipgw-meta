@@ -716,7 +716,7 @@ func (c *Client) authenticateDashboardCAS(
 	case AuthMethodTerminalQR:
 		pollClient := c.newHTTPClient(nil)
 		pollClient.Jar = jar
-		rawRedirect, qrErr := c.pollCASQR(ctx, pollClient, "dashboard", request.Method, serviceURL, page, request.Interactions)
+		rawRedirect, qrErr := c.pollCASQR(ctx, pollClient, "dashboard", request.Method, request.QRProvider, serviceURL, page, request.Interactions)
 		if qrErr != nil {
 			return qrErr
 		}
@@ -1069,6 +1069,9 @@ func normalizeDashboardAuthRequest(request DashboardAuthRequest) (DashboardAuthR
 	}
 	if request.Method != AuthMethodPassword && request.Method != AuthMethodTerminalQR {
 		return DashboardAuthRequest{}, newError(CodeUnsupported, "authentication method is not supported", false, nil)
+	}
+	if request.QRProvider != "" && request.QRProvider != QRProviderWeChat && request.QRProvider != QRProviderNEU {
+		return DashboardAuthRequest{}, newError(CodeInvalidArgument, "invalid QR provider", false, nil)
 	}
 	return request, nil
 }

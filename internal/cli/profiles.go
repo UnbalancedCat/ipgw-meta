@@ -134,14 +134,18 @@ func (r commandRuntime) profileShow(name string) int {
 		if wired.Default {
 			isDef = p.green("yes")
 		}
-		renderKV(r.render.out, p, []kvRow{
+		rows := []kvRow{
 			{Label: "Profile", Value: resolved},
 			{Label: "Default", Value: isDef},
 			{Label: "Username", Value: profile.Username},
 			{Label: "Credential", Value: cred},
 			{Label: "Bind IP", Value: bindIP},
 			{Label: "Switch", Value: sw},
-		})
+		}
+		if profile.QRProvider != "" {
+			rows = append(rows, kvRow{Label: "QR Provider", Value: string(profile.QRProvider)})
+		}
+		renderKV(r.render.out, p, rows)
 	}
 	return r.render.success("profile.show", wired)
 }
@@ -189,6 +193,7 @@ func (r commandRuntime) profileSaveWithPrompt(ctx context.Context, args []string
 		Credential: config.CredentialRef{Provider: config.CredentialProvider(values["--credential-provider"]), Reference: values["--credential-ref"]},
 		Network:    config.Network{BindIP: values["--network-bind-ip"]},
 		Switch:     config.SwitchPolicy(values["--switch"]),
+		QRProvider: config.QRProvider(values["--qr-provider"]),
 	}
 	if profile.Credential.Provider == "" {
 		profile.Credential.Provider = config.ProviderKeyring
@@ -277,7 +282,7 @@ func (r commandRuntime) resolveProfileCommitError(profile config.Profile, keyrin
 
 func isProfileValueFlag(argument string) bool {
 	switch argument {
-	case "--username", "--credential-provider", "--credential-ref", "--network-bind-ip", "--switch":
+	case "--username", "--credential-provider", "--credential-ref", "--network-bind-ip", "--switch", "--qr-provider":
 		return true
 	default:
 		return false

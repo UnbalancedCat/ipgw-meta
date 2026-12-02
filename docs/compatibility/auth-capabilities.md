@@ -32,12 +32,13 @@ revision: 2026-12-01
 - v1/1.x 行为：动态发现 CAS 表单和同源公开脚本公钥；当前官方协议的 RSA-512 PKCS#1 v1.5 字段只作为系统 PKI HTTPS 内的兼容封装，并受 [`ADR-0014`](../architecture/decisions/ADR-0014-cas-rsa-compatibility-envelope.md) 的来源、大小和明文容量约束。密码 POST 按 [`ADR-0015`](../architecture/decisions/ADR-0015-cas-submit-closed-fields.md) 只提交六个明确字段，不透传页面其他控件。经 HTTPS activation 后精确验证最终身份。
 - 发布门禁：按 [发布操作手册](../operations/release.md) 与 [现网验收清单](../operations/daytime-verification-checklist.md) 在拟发布提交上完成有线/Wi-Fi 关键路径复核并留存脱敏记录。
 
-### AUTH-QR-001：Terminal QR（区分网关登录与 `:8800` 自助服务）
+### AUTH-QR-001：Terminal QR（区分扫码渠道与网关 / `:8800` 自助服务）
 
-- 网关登录 QR 状态：`observed_anonymous + synthetic_covered + live_verified`（有线校园网、无线 `NEU`、无线 `NEU-2.4G` 的网关登录/注销闭环均已实测通过）。
-- `:8800` 自助服务 QR 状态：`synthetic_covered + live_unverified`（合成测试覆盖，现网轮询待排查；发版前自助服务以密码路径为主路径，不阻塞网关 QR 能力）。
-- v1/1.x 行为：仅通过显式方法启用；由 TTY 呈现、SDK 轮询，不自动回退到其他登录方式。
-- 发布门禁：拟发布提交须通过网关 Terminal QR 关键路径复核；`:8800` 自助服务 QR 若尚未闭合，在 Release Notes 中明确标为 `live_unverified`。
+- 扫码渠道（`--qr-provider`，v1.7 新增，见 [`ADR-0032`](../architecture/decisions/ADR-0032-qr-providers-temp-image-and-sms-interaction.md)）：
+  - `wechat`（企业微信/微信，`/tpass/qyQrLogin` + `/tpass/checkQRCodeScan`）：网关登录 QR 状态为 `observed_anonymous + synthetic_covered + live_verified`（有线校园网、无线 `NEU`、无线 `NEU-2.4G` 均已实测通过）；`:8800` 自助服务 QR 为 `synthetic_covered + live_unverified`。
+  - `neu`（智慧东大 App，`/tpass/qrLogin?action=create` + `/tpass/qrLogin?action=check`）：网关登录 QR 状态为 `observed_anonymous + synthetic_covered + live_verified`（2026-12-02 校园网实测闭环通过，已设为 CLI 默认扫码渠道）；`:8800` 自助服务 QR 为 `synthetic_covered + live_unverified`。
+- v1/1.x 行为：仅通过显式 `--method qr` 启用；由 TTY 呈现、SDK 轮询，不自动回退到其他登录方式；可选 `--qr-image` 在私有临时目录导出 PNG 并在结束/取消后自动删除。
+- 发布门禁：拟发布提交须通过网关 Terminal QR 关键路径复核；未实测通过的渠道或 `:8800` 自助服务 QR 在 Release Notes 中明确标为 `live_unverified`。
 
 ### AUTH-KEY-001：官方 Gateway Key（`ipgw-key`）
 
@@ -94,7 +95,7 @@ revision: 2026-12-01
 - `ExpectedUsername` 必填，最终在线 username 必须精确匹配。
 - QR payload 只在内存中传给 InteractionHandler，SDK 负责轮询、取消、过期和最终页面解析。
 - SDK 不启动浏览器、不假定 GUI、不持久化二维码会话。
-- TTY 人类模式将二维码和说明写入 `stderr`；stdout 保留业务数据。
+- TTY 人类模式将二维码和说明写入 `stderr`；stdout 保留业务数据。显式指定 `--qr-image` 时，CLI 额外在仅当前用户可读写的私有临时子目录（Unix `0700`/`0600`、Windows 受保护当前用户 DACL）写出一次性 PNG 并将路径输出至 `stderr`，在成功、失败、过期或取消时自动删除临时目录与图片。
 - 非 TTY、JSON 模式或无法安全呈现时不显示、不轮询，立即返回 `interaction_required`，CLI 退出码为 7。
 - QR redirect 后仍必须解析最终页面；出现 OTP 或设备验证时继续返回相应挑战，不得宣告成功。
 

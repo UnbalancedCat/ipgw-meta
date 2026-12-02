@@ -42,6 +42,16 @@ func unixFileOwner(info os.FileInfo) (uint64, error) {
 	return uid.Uint(), nil
 }
 
+// RestrictPrivateDirectory restricts an existing directory to the current user.
+func RestrictPrivateDirectory(path string) error {
+	return restrictPrivateDirectory(path)
+}
+
+// RestrictPrivateFile restricts an existing file to the current user.
+func RestrictPrivateFile(path string, mode os.FileMode) error {
+	return restrictPrivateFile(path, mode)
+}
+
 func restrictPrivateDirectory(path string) error {
 	return os.Chmod(path, 0o700)
 }

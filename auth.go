@@ -74,6 +74,9 @@ func (c *Client) Login(ctx context.Context, request LoginRequest) (result LoginR
 	if request.Method != AuthMethodPassword && request.Method != AuthMethodTerminalQR && request.Method != AuthMethodKey {
 		return LoginResult{}, newError(CodeUnsupported, "authentication method is not supported", false, nil)
 	}
+	if request.QRProvider != "" && request.QRProvider != QRProviderWeChat && request.QRProvider != QRProviderNEU {
+		return LoginResult{}, newError(CodeInvalidArgument, "invalid QR provider", false, nil)
+	}
 	if request.Switch != SwitchRefuse && request.Switch != SwitchLogoutExisting {
 		return LoginResult{}, newError(CodeInvalidArgument, "invalid switch policy", false, nil)
 	}
@@ -288,7 +291,10 @@ func (c *Client) passwordLogin(ctx context.Context, client *http.Client, request
 	return c.finishActivation(ctx, postClient, request.Method, request.ExpectedUsername, acID, capture.ticket)
 }
 
-func (c *Client) pollCASQR(ctx context.Context, client *http.Client, operation string, method AuthMethod, serviceURL *url.URL, page cas.Page, interactions InteractionHandler) (string, error) {
+func (c *Client) pollCASQR(ctx context.Context, client *http.Client, operation string, method AuthMethod, provider QRProvider, serviceURL *url.URL, page cas.Page, interactions InteractionHandler) (string, error) {
+	if provider == "" {
+		provider = QRProviderWeChat
+	}
 	if isNilInterface(interactions) {
 		return "", interactionError(method, InteractionDetails{
 			Challenge:      ChallengeQRApproval,
@@ -296,6 +302,9 @@ func (c *Client) pollCASQR(ctx context.Context, client *http.Client, operation s
 			SessionBinding: interactionSessionCASSession, ResumeMode: interactionResumeRetryInTTY, TTYRequired: true,
 			HelpID: interactionHelpQR,
 		}, "terminal QR login requires an interactive QR presenter")
+	}
+	if provider == QRProviderNEU {
+		return c.pollNEUAppQR(ctx, client, operation, method, serviceURL, interactions)
 	}
 	if page.QRUUID == "" {
 		if !page.QRSupported {
@@ -315,7 +324,7 @@ func (c *Client) pollCASQR(ctx context.Context, client *http.Client, operation s
 	if err := validateSameHTTPSOrigin(qrURL, c.endpoints.casLogin); err != nil {
 		return "", err
 	}
-	prompt := QRCodePrompt{Payload: qrURL.String(), ExpiresAt: c.now().Add(c.qrLifetime).UTC(), PollInterval: c.pollInterval}
+	prompt := QRCodePrompt{Provider: QRProviderWeChat, Payload: qrURL.String(), ExpiresAt: c.now().Add(c.qrLifetime).UTC(), PollInterval: c.pollInterval}
 	if err := interactions.PromptQRCode(ctx, prompt); err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return "", err
@@ -368,8 +377,94 @@ func (c *Client) pollCASQR(ctx context.Context, client *http.Client, operation s
 	}
 }
 
+func (c *Client) pollNEUAppQR(ctx context.Context, client *http.Client, operation string, method AuthMethod, serviceURL *url.URL, interactions InteractionHandler) (string, error) {
+	createURL := c.endpoints.casLogin.ResolveReference(&url.URL{Path: "qrLogin"})
+	createQuery := createURL.Query()
+	createQuery.Set("action", "create")
+	createQuery.Set("service", serviceURL.String())
+	createURL.RawQuery = createQuery.Encode()
+	if err := validateSameHTTPSOrigin(createURL, c.endpoints.casLogin); err != nil {
+		return "", err
+	}
+	createData, _, err := c.request(ctx, client, http.MethodGet, createURL, nil, apiResponseLimit)
+	if err != nil {
+		return "", err
+	}
+	created, err := cas.ParseNEUQRCreate(createData)
+	if err != nil {
+		return "", newError(CodeProtocolChanged, "Wisdom NEU QR creation response is not recognized", false, err)
+	}
+	prompt := QRCodePrompt{
+		Provider:     QRProviderNEU,
+		Payload:      created.QRURL,
+		ExpiresAt:    c.now().Add(c.qrLifetime).UTC(),
+		PollInterval: c.pollInterval,
+	}
+	if err := interactions.PromptQRCode(ctx, prompt); err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return "", err
+		}
+		return "", interactionError(method, InteractionDetails{
+			Challenge: ChallengeQRApproval, Capability: []CapabilityStatus{CapabilityObservedAnonymous, CapabilitySyntheticCovered, CapabilityLiveUnverified},
+			SessionBinding: interactionSessionCASSession, ResumeMode: interactionResumeRetryInTTY, TTYRequired: true,
+			HelpID: interactionHelpQR,
+		}, "the caller could not present the QR code")
+	}
+	pollBase := c.endpoints.casLogin.ResolveReference(&url.URL{Path: "qrLogin"})
+	deadline := prompt.ExpiresAt
+	scannedNotified := false
+	for {
+		if !c.now().Before(deadline) {
+			return "", terminalQRExpiredError(method)
+		}
+		pollURL := cloneURL(pollBase)
+		pollQuery := pollURL.Query()
+		pollQuery.Set("action", "check")
+		pollQuery.Set("t", created.Token)
+		pollURL.RawQuery = pollQuery.Encode()
+		data, _, err := c.request(ctx, client, http.MethodGet, pollURL, nil, apiResponseLimit)
+		if err != nil {
+			return "", err
+		}
+		poll, err := cas.ParseNEUQRPoll(data)
+		if err != nil {
+			return "", newError(CodeProtocolChanged, "Wisdom NEU QR polling response is not recognized", false, err)
+		}
+		switch poll.State {
+		case cas.PollConfirmed:
+			return poll.RedirectURL, nil
+		case cas.PollChallenge:
+			return "", c.challengeErrorFor(ctx, operation, method, poll.Challenge)
+		case cas.PollExpired:
+			return "", terminalQRExpiredError(method)
+		case cas.PollCanceled:
+			return "", terminalQRCanceledError(method)
+		case cas.PollScanned:
+			if !scannedNotified {
+				c.emit(ctx, EventInteractionNeeded, operation, "qr_scanned", "")
+				scannedNotified = true
+			}
+			timer := time.NewTimer(c.pollInterval)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return "", ctx.Err()
+			case <-timer.C:
+			}
+		case cas.PollPending:
+			timer := time.NewTimer(c.pollInterval)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return "", ctx.Err()
+			case <-timer.C:
+			}
+		}
+	}
+}
+
 func (c *Client) qrLogin(ctx context.Context, client *http.Client, request LoginRequest, serviceURL *url.URL, acID string, page cas.Page) (LoginResult, error) {
-	redirectURL, err := c.pollCASQR(ctx, client, "login", request.Method, serviceURL, page, request.Interactions)
+	redirectURL, err := c.pollCASQR(ctx, client, "login", request.Method, request.QRProvider, serviceURL, page, request.Interactions)
 	if err != nil {
 		return LoginResult{}, err
 	}
@@ -382,6 +477,16 @@ func terminalQRExpiredError(method AuthMethod) *Error {
 		SessionBinding: interactionSessionCASSession, ResumeMode: interactionResumeRestart, TTYRequired: true,
 		HelpID: interactionHelpQR,
 	}, "terminal QR code expired")
+	err.Retryable = true
+	return err
+}
+
+func terminalQRCanceledError(method AuthMethod) *Error {
+	err := interactionError(method, InteractionDetails{
+		Challenge: ChallengeQRApproval, Capability: []CapabilityStatus{CapabilityObservedAnonymous, CapabilitySyntheticCovered, CapabilityLiveUnverified},
+		SessionBinding: interactionSessionCASSession, ResumeMode: interactionResumeRestart, TTYRequired: true,
+		HelpID: interactionHelpQR,
+	}, "terminal QR login was canceled on the mobile app")
 	err.Retryable = true
 	return err
 }

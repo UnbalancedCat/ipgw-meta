@@ -26,6 +26,7 @@ type LoginOptions struct {
 	RequestOptions
 	Switch           bool
 	Method           ipgw.AuthMethod
+	QRProvider       ipgw.QRProvider
 	Interactions     ipgw.InteractionHandler
 	ExpectedUsername string
 	Credentials      ipgw.CredentialProvider
@@ -34,6 +35,7 @@ type LoginOptions struct {
 type DashboardOptions struct {
 	RequestOptions
 	Method           ipgw.AuthMethod
+	QRProvider       ipgw.QRProvider
 	Interactions     ipgw.InteractionHandler
 	ExpectedUsername string
 	Credentials      ipgw.CredentialProvider
@@ -127,8 +129,15 @@ func (s *Service) Login(ctx context.Context, options LoginOptions) (ipgw.LoginRe
 			})
 		}
 	}
+	qrProvider := options.QRProvider
+	if qrProvider == "" && profile.QRProvider != "" {
+		qrProvider = ipgw.QRProvider(profile.QRProvider)
+	}
+	if qrProvider == "" && method == ipgw.AuthMethodTerminalQR {
+		qrProvider = ipgw.QRProviderNEU
+	}
 	return client.Login(ctx, ipgw.LoginRequest{
-		Method: method, ExpectedUsername: profile.Username,
+		Method: method, QRProvider: qrProvider, ExpectedUsername: profile.Username,
 		Credentials: credentials, Switch: switchPolicy, Interactions: options.Interactions,
 	})
 }
@@ -294,8 +303,16 @@ func (s *Service) OpenDashboard(ctx context.Context, options DashboardOptions) (
 			BaseDir: filepath.Dir(s.Paths.ConfigFile), Input: s.Input, Output: s.Output,
 		})
 	}
+	qrProvider := options.QRProvider
+	if qrProvider == "" && profile.QRProvider != "" {
+		qrProvider = ipgw.QRProvider(profile.QRProvider)
+	}
+	if qrProvider == "" && method == ipgw.AuthMethodTerminalQR {
+		qrProvider = ipgw.QRProviderNEU
+	}
 	return client.OpenDashboard(ctx, ipgw.DashboardAuthRequest{
 		Method:           method,
+		QRProvider:       qrProvider,
 		ExpectedUsername: profile.Username,
 		Credentials:      credentials,
 		Interactions:     options.Interactions,
