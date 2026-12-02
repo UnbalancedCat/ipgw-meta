@@ -21,3 +21,4 @@
 - [1.x 完整 Roadmap](upgrade/roadmap.md)
 - [实施状态](upgrade/status.md)
 - [外部方案调研：官方 `ipgw-key` 与 `Neboer/ipgw-py-manager`](research/2026-11-30-ipgw-key-and-python-client-survey.md)
+- [官方 CAS 匿名协议调研：智慧东大 App 扫码与短信登录](research/2026-12-02-neu-app-qr-and-sms-survey.md)

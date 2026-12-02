@@ -9,6 +9,9 @@
 | v1.1 在线会话与套餐概览 | `live_verified`（有线 + `NEU` + `NEU-2.4G` 密码路径） | `MIG-SESSION-001` + `MIG-USAGE-001` 已合入 `main`；有线、`NEU`、`NEU-2.4G` 的 `:8800` 密码路径均已通过（`account` / `session list` / `session kick` / `ipgw-legacy info -i/-d`）；`:8800` 自助服务 QR 轮询单列为 `synthetic_covered + live_unverified`（待定位） |
 | v1.2 历史明细、账单与缴费记录 | `live_verified`（有线 + `NEU` + `NEU-2.4G` 密码路径） | `MIG-BILL-001` 已合入 `main`；有线、`NEU`、`NEU-2.4G` 均已通过（`account usage` / `bills` / `recharges` / `ipgw-legacy info -a`） |
 | v1.3 官方 `ipgw-key` 与深澜错误脱敏提示 | `live_verified`（有线 + `NEU` + `NEU-2.4G`） | `ADR-0029`（`--method key`）已合入 `main`，有线、`NEU`、`NEU-2.4G` 均已跑通（含 `password`/网关 `qr`/`key`/`logout` 闭环及在线幂等预检）；深澜业务错误固定 `help_id` 脱敏提示已落地；Key 仅用于网关登录 |
+| v1.4 CLI 体验与排版升级 | complete | 无右框开放表格、East Asian Width 对齐、TTY/`NO_COLOR` 语义配色、全入口分组帮助、短参数、`profile default`、`ipgw mode` 与 TUN 排障提示（已发布 `v1.4.0`） |
+| v1.5–v1.6 安全自更新与交互打磨 | complete | `ADR-0030` 原子自更新（`ipgw update`）、安装器与自更新实时进度条/速率、慢操作 TTY 进度行、无参智能引导与通俗 `README`（已发布 `v1.5.0`–`v1.6.0`） |
+| v1.7 智慧东大 QR、临时 PNG 与官方短信登录 | `live_verified`（网关 `qr/neu` + `sms`） | `ADR-0032` 已发布 `v1.7.0`：`--qr-provider neu\|wechat`（CLI 默认 `neu`）、`--qr-image` 自动清理私有 PNG、`--method sms` 纯人工图形验证码短信登录均已完成校园网现网闭环验证；`:8800` QR/SMS 保持 `live_unverified` |
 
 完整路线图见 [1.x Roadmap](roadmap.md)，能力矩阵见 [认证能力矩阵](../compatibility/auth-capabilities.md)，现网复核步骤见 [现网验收清单](../operations/daytime-verification-checklist.md)。
 
@@ -22,8 +25,10 @@
 | `09f00d1` | `2026-12-02` | `windows/amd64` | 有线 | `:8800` 密码路径（`account` / `session list` / `usage` / `bills` / `recharges`） | `pass` | `true` |
 | `09f00d1` | `2026-12-02` | `windows/amd64` | Wi-Fi `NEU` | `password` / 网关 `qr` / `key` / `logout` / `:8800` 密码路径 | `pass` | `true` |
 | `09f00d1` | `2026-12-02` | `windows/amd64` | Wi-Fi `NEU-2.4G` | `password` / 网关 `qr` / `key` / `logout` / `:8800` 密码路径 | `pass` | `true` |
+| `5b068e6` | `2026-12-02` | `windows/amd64` | 校园网 | 网关 `qr`（`--qr-provider neu --qr-image` 含临时 PNG 自动删除） | `pass` | `true` |
+| `5b068e6` | `2026-12-02` | `windows/amd64` | 校园网 | 网关 `sms`（`--method sms` 含私有图形验证码自动删除） | `pass` | `true` |
 
-- 已知未复核/暂缓项：`:8800` 自助服务 QR 轮询（`live_unverified`）、`NEU-Mobile`（暂缓）、短信/设备验证（`detected_only`）、异账号切换（`live_unverified`）。
+- 已知未复核/暂缓项：`:8800` 自助服务 QR / SMS 路径（`live_unverified`）、`NEU-Mobile`（暂缓）、密码/扫码后被动短信挑战与设备验证（`detected_only`）、异账号切换（`live_unverified`）。
 
 ## 2026-11-30 发布流程精简
 
