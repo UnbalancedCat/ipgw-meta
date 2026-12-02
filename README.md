@@ -8,7 +8,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/github/v/release/UnbalancedCat/ipgw-meta" alt="Release"/>
-  <img src="https://img.shields.io/license/UnbalancedCat/ipgw-meta" alt="License"/>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green" alt="License: MIT"/></a>
   <img src="https://img.shields.io/badge/Go-1.25%2B-00ADD8" alt="Go 1.25+"/>
 </p>
 
