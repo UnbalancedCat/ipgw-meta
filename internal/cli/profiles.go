@@ -25,7 +25,7 @@ func (r commandRuntime) runProfile(ctx context.Context, args []string) int {
 		return r.render.failure("profile", passwordArgumentError())
 	}
 	if len(args) == 0 {
-		return r.render.failure("profile", invalidArgument(fmt.Errorf("usage: profile <list|show|add|remove|migrate>")))
+		return r.render.failure("profile", invalidArgument(fmt.Errorf("usage: profile <list|show|add|default|remove|migrate>")))
 	}
 	switch args[0] {
 	case "list":
@@ -47,6 +47,11 @@ func (r commandRuntime) runProfile(ctx context.Context, args []string) int {
 		return r.profileShow(name)
 	case "add":
 		return r.profileSave(ctx, args[1:], "profile.add")
+	case "default":
+		if len(args) != 2 || strings.HasPrefix(args[1], "-") {
+			return r.render.failure("profile.default", invalidArgument(fmt.Errorf("usage: profile default NAME")))
+		}
+		return r.profileDefault(args[1])
 	case "remove":
 		if len(args) != 2 || strings.HasPrefix(args[1], "-") {
 			return r.render.failure("profile.remove", invalidArgument(fmt.Errorf("usage: profile remove NAME")))
@@ -70,14 +75,32 @@ func (r commandRuntime) profileList() int {
 	}
 	sort.Strings(names)
 	profiles := make([]namedProfile, 0, len(names))
+	rows := make([][]string, 0, len(names))
+	p := r.palette()
 	for _, name := range names {
-		profiles = append(profiles, namedProfile{Name: name, Default: name == cfg.DefaultProfile, Profile: cfg.Profiles[name]})
+		prof := cfg.Profiles[name]
+		profiles = append(profiles, namedProfile{Name: name, Default: name == cfg.DefaultProfile, Profile: prof})
 		if r.render.mode == outputHuman {
-			marker := " "
+			marker := ""
 			if name == cfg.DefaultProfile {
-				marker = "*"
+				marker = p.green("*")
 			}
-			_, _ = fmt.Fprintf(r.render.out, "[%s] %s\t%s\t%s\n", marker, name, cfg.Profiles[name].Username, cfg.Profiles[name].Credential.Provider)
+			bindIP := prof.Network.BindIP
+			if bindIP == "" {
+				bindIP = "-"
+			}
+			sw := string(prof.Switch)
+			if sw == "" {
+				sw = "refuse"
+			}
+			rows = append(rows, []string{marker, name, prof.Username, string(prof.Credential.Provider), bindIP, sw})
+		}
+	}
+	if r.render.mode == outputHuman {
+		if len(rows) == 0 {
+			_, _ = fmt.Fprintln(r.render.out, "No profiles configured.")
+		} else {
+			renderTable(r.render.out, p, []string{"DEFAULT", "NAME", "USERNAME", "PROVIDER", "BIND IP", "SWITCH"}, rows, nil)
 		}
 	}
 	return r.render.success("profile.list", map[string]any{"profiles": profiles})
@@ -94,7 +117,31 @@ func (r commandRuntime) profileShow(name string) int {
 	}
 	wired := namedProfile{Name: resolved, Default: resolved == cfg.DefaultProfile, Profile: profile}
 	if r.render.mode == outputHuman {
-		_, _ = fmt.Fprintf(r.render.out, "Profile: %s\nUsername: %s\nCredential: %s:%s\nBind IP: %s\nSwitch: %s\n", resolved, profile.Username, profile.Credential.Provider, profile.Credential.Reference, profile.Network.BindIP, profile.Switch)
+		p := r.palette()
+		cred := string(profile.Credential.Provider)
+		if profile.Credential.Reference != "" {
+			cred += ":" + profile.Credential.Reference
+		}
+		bindIP := profile.Network.BindIP
+		if bindIP == "" {
+			bindIP = "-"
+		}
+		sw := string(profile.Switch)
+		if sw == "" {
+			sw = "refuse"
+		}
+		isDef := "no"
+		if wired.Default {
+			isDef = p.green("yes")
+		}
+		renderKV(r.render.out, p, []kvRow{
+			{Label: "Profile", Value: resolved},
+			{Label: "Default", Value: isDef},
+			{Label: "Username", Value: profile.Username},
+			{Label: "Credential", Value: cred},
+			{Label: "Bind IP", Value: bindIP},
+			{Label: "Switch", Value: sw},
+		})
 	}
 	return r.render.success("profile.show", wired)
 }
@@ -235,6 +282,31 @@ func isProfileValueFlag(argument string) bool {
 	default:
 		return false
 	}
+}
+
+func (r commandRuntime) profileDefault(name string) int {
+	var selected config.Profile
+	if err := r.store.Update(func(cfg *config.Config) error {
+		profile, ok := cfg.Profiles[name]
+		if !ok {
+			return fmt.Errorf("profile %q does not exist", name)
+		}
+		cfg.DefaultProfile = name
+		selected = profile
+		return nil
+	}); err != nil {
+		return r.render.failure("profile.default", configFailure(err))
+	}
+	wired := namedProfile{Name: name, Default: true, Profile: selected}
+	if r.render.mode == outputHuman {
+		p := r.palette()
+		renderKV(r.render.out, p, []kvRow{
+			{Label: "Default Profile", Value: p.green(name)},
+			{Label: "Username", Value: selected.Username},
+			{Label: "Provider", Value: string(selected.Credential.Provider)},
+		})
+	}
+	return r.render.success("profile.default", wired)
 }
 
 func (r commandRuntime) profileRemove(name string) int {

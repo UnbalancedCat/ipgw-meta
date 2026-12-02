@@ -37,8 +37,14 @@ IPGW-Meta 是对 [`neucn/ipgw`](https://github.com/neucn/ipgw) 工作流的下�
 已有安装升级后必须继续使用 legacy，不能静默切换；通过 v1 门禁后的全新安装才默认 meta。也可临时显式选择：
 
 ```shell
+# 临时指定运行模式
 ipgw --mode meta status
 ipgw --mode legacy status
+
+# 查看或持久化切换 ipgw 默认模式（原子写入 launcher.yaml）
+ipgw mode
+ipgw mode set legacy
+ipgw mode set meta
 ```
 
 ## 从源码构建与验证
@@ -167,6 +173,28 @@ ipgw-meta --json profile migrate --yes \
 - **Windows (PowerShell)**：`.\install.ps1 -BundlePath C:\abs\path\ipgw-meta-windows-amd64.zip -BundleSha256 <SHA256>`
 
 内置自更新保持禁用；升级与回滚由安装器原子完成，详见 [`docs/operations/offline-install.md`](docs/operations/offline-install.md) 与 [`docs/operations/release.md`](docs/operations/release.md)。
+
+## 常见网络环境说明
+
+### 1. 开启 TUN 模式代理软件（如 Clash / Mihomo）导致超时
+
+`IPGW-Meta` 默认绕过应用层系统代理（`Proxy: nil`），但三层 **TUN 虚拟网卡** 会接管系统路由与 DNS（如 `Fake-IP`）。若开启 TUN 后出现 `Error: operation timed out`，请在代理配置中为校园网域名放行直连并排除 Fake-IP：
+
+```yaml
+dns:
+  fake-ip-filter:
+    - '+.neu.edu.cn'
+
+rules:
+  - DOMAIN-SUFFIX,neu.edu.cn,DIRECT
+```
+
+### 2. 宿舍自有无线路由器（自定义 Wi-Fi 名称）
+
+`IPGW-Meta` **不限制 Wi-Fi SSID 名称**（不设 `NEU`/`NEU-2.4G` 白名单），只要路由器上联校园网且可访问 `ipgw.neu.edu.cn` 与 `pass.neu.edu.cn` 即可正常使用：
+
+- **AP / 桥接模式**：设备直接获取校园网 IP，体验与有线直连完全一致。
+- **NAT / 路由模式**：路由器下所有设备共享路由器 WAN 口的同一个校园网 IP，`Online IP` 显示为 WAN 口地址；任意设备 `login`/`logout`/`login -s` 会作用于整个路由器会话，异账号保护（退出码 `5`）照常生效。
 
 ## 致谢与声明
 

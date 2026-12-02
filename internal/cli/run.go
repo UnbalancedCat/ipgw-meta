@@ -84,26 +84,44 @@ func (r commandRuntime) runMeta(ctx context.Context, args []string) int {
 	}
 	switch args[0] {
 	case "status":
+		if containsHelpFlag(args[1:]) {
+			return r.renderMetaHelp("status")
+		}
 		if len(args) != 1 {
 			return r.render.failure("status", invalidArgument(fmt.Errorf("status takes no positional arguments")))
 		}
 		return r.runStatus(ctx, false)
 	case "login":
+		if containsHelpFlag(args[1:]) {
+			return r.renderMetaHelp("login")
+		}
 		loginArgs, err := normalizeMetaLoginArgs(args[1:])
 		if err != nil {
 			return r.render.failure("login", invalidArgument(err))
 		}
 		return r.runLogin(ctx, loginArgs, false)
 	case "logout":
+		if containsHelpFlag(args[1:]) {
+			return r.renderMetaHelp("logout")
+		}
 		if len(args) != 1 {
 			return r.render.failure("logout", invalidArgument(fmt.Errorf("logout takes no positional arguments")))
 		}
 		return r.runLogout(ctx)
 	case "session":
+		if containsHelpFlag(args[1:]) {
+			return r.renderMetaHelp("session")
+		}
 		return r.runSession(ctx, args[1:])
 	case "account":
+		if containsHelpFlag(args[1:]) {
+			return r.renderMetaHelp("account")
+		}
 		return r.runAccount(ctx, args[1:])
 	case "network":
+		if containsHelpFlag(args[1:]) {
+			return r.renderMetaHelp("network")
+		}
 		if len(args) == 2 && args[1] == "list" {
 			return r.runNetworkList(ctx)
 		}
@@ -116,15 +134,41 @@ func (r commandRuntime) runMeta(ctx context.Context, args []string) int {
 		}
 		return r.render.failure("network", invalidArgument(fmt.Errorf("usage: ipgw-meta network <list|scan>")))
 	case "profile":
+		if containsHelpFlag(args[1:]) {
+			return r.renderMetaHelp("profile")
+		}
 		return r.runProfile(ctx, args[1:])
 	case "help", "--help", "-h":
-		if r.render.mode == outputHuman {
-			r.printMetaCommandHelp()
+		topic := ""
+		if args[0] == "help" && len(args) >= 2 {
+			topic = args[1]
 		}
-		return r.render.success("help", map[string]any{"mode": "meta"})
+		return r.renderMetaHelp(topic)
 	default:
 		return r.render.failure("cli", invalidArgument(fmt.Errorf("unknown command")))
 	}
+}
+
+func (r commandRuntime) renderMetaHelp(topic string) int {
+	if r.render.mode == outputHuman {
+		r.printMetaCommandHelp(topic)
+	}
+	payload := map[string]any{"mode": "meta"}
+	if topic != "" {
+		payload["topic"] = topic
+	}
+	return r.render.success("help", payload)
+}
+
+func (r commandRuntime) renderLegacyHelp(topic string) int {
+	if r.render.mode == outputHuman {
+		r.printLegacyCommandHelp(topic)
+	}
+	payload := map[string]any{"mode": "legacy"}
+	if topic != "" {
+		payload["topic"] = topic
+	}
+	return r.render.success("help", payload)
 }
 
 func normalizeMetaLoginArgs(args []string) ([]string, error) {
@@ -134,13 +178,13 @@ func normalizeMetaLoginArgs(args []string) ([]string, error) {
 	for i := 0; i < len(args); i++ {
 		argument := args[i]
 		switch {
-		case argument == "--switch":
+		case argument == "--switch" || argument == "-s":
 			if switchSeen {
 				return nil, fmt.Errorf("--switch was specified more than once")
 			}
 			switchSeen = true
-			normalized = append(normalized, argument)
-		case argument == "--method":
+			normalized = append(normalized, "--switch")
+		case argument == "--method" || argument == "-m":
 			if methodSeen {
 				return nil, fmt.Errorf("--method was specified more than once")
 			}
@@ -171,38 +215,47 @@ func normalizeMetaLoginArgs(args []string) ([]string, error) {
 	return normalized, nil
 }
 
-func (r commandRuntime) printMetaCommandHelp() {
-	_, _ = fmt.Fprintln(r.render.out, "Usage: ipgw-meta [--json|--output human|json] [--profile NAME] [--bind-ip IP] [--version] <status|login|logout|session|account|network|profile>")
-	_, _ = fmt.Fprintln(r.render.out, "  login [--method password|qr|key] [--switch]")
-	_, _ = fmt.Fprintln(r.render.out, "  session list [--method password|qr] | session kick [<id>...] [--all] [--yes] [--method password|qr]")
-	_, _ = fmt.Fprintln(r.render.out, "  account [summary|usage|bills|recharges] [--page N] [--method password|qr]")
-	_, _ = fmt.Fprintln(r.render.out, "  network list | network scan [--scope all|bound]")
-	_, _ = fmt.Fprintln(r.render.out, "  profile <list|show|add|remove|migrate>")
-}
-
 func (r commandRuntime) runLegacy(ctx context.Context, args []string) int {
 	if len(args) == 0 {
 		return r.runLogin(ctx, nil, true)
 	}
 	if isLegacyTopLevelLoginFlag(args[0]) {
+		if containsHelpFlag(args) {
+			return r.renderLegacyHelp("login")
+		}
 		return r.runLogin(ctx, args, true)
 	}
 	switch args[0] {
 	case "login":
+		if containsHelpFlag(args[1:]) {
+			return r.renderLegacyHelp("login")
+		}
 		return r.runLogin(ctx, args[1:], true)
 	case "logout":
+		if containsHelpFlag(args[1:]) {
+			return r.renderLegacyHelp("")
+		}
 		if len(args) != 1 {
 			return r.render.failure("logout", invalidArgument(fmt.Errorf("logout takes no positional arguments")))
 		}
 		return r.runLogout(ctx)
 	case "test", "status":
+		if containsHelpFlag(args[1:]) {
+			return r.renderLegacyHelp("")
+		}
 		if len(args) != 1 {
 			return r.render.failure("status", invalidArgument(fmt.Errorf("status takes no positional arguments")))
 		}
 		return r.runStatus(ctx, false)
 	case "info":
+		if containsHelpFlag(args[1:]) {
+			return r.renderLegacyHelp("info")
+		}
 		return r.runLegacyInfo(ctx, args[1:])
 	case "kick":
+		if containsHelpFlag(args[1:]) {
+			return r.renderLegacyHelp("kick")
+		}
 		return r.runLegacyKick(ctx, args[1:])
 	case "config":
 		if len(args) == 3 && args[1] == "account" && (args[2] == "list" || args[2] == "ls" || args[2] == "show") {
@@ -212,10 +265,11 @@ func (r commandRuntime) runLegacy(ctx context.Context, args []string) int {
 	case "version":
 		return r.runVersion()
 	case "help", "--help", "-h":
-		if r.render.mode == outputHuman {
-			r.printLegacyHelp()
+		topic := ""
+		if args[0] == "help" && len(args) >= 2 {
+			topic = args[1]
 		}
-		return r.render.success("help", map[string]any{"mode": "legacy"})
+		return r.renderLegacyHelp(topic)
 	default:
 		return r.render.failure("cli", invalidArgument(fmt.Errorf("unsupported legacy command")))
 	}
@@ -254,7 +308,7 @@ func extractGlobals(args []string) (globalOptions, []string, error) {
 			options.output = outputJSON
 			outputSeen = true
 			continue
-		case "--version":
+		case "--version", "-V":
 			if inline {
 				return options, nil, fmt.Errorf("--version does not take a value")
 			}

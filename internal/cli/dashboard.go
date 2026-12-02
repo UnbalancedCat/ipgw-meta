@@ -192,7 +192,7 @@ func (r commandRuntime) runLegacyKick(ctx context.Context, args []string) int {
 				return r.render.failure(command, invalidArgument(fmt.Errorf("--all was specified more than once")))
 			}
 			all = true
-		case arg == "--yes":
+		case arg == "-y" || arg == "--yes":
 			if yes {
 				return r.render.failure(command, invalidArgument(fmt.Errorf("--yes was specified more than once")))
 			}
@@ -403,25 +403,46 @@ func (r commandRuntime) runLegacyInfo(ctx context.Context, args []string) int {
 	}
 
 	if r.render.mode == outputHuman {
+		p := r.palette()
+		multiSection := (boolToInt(showPackage) + boolToInt(showDevice) + boolToInt(showLog) + boolToInt(showBill) + boolToInt(showRecharge)) > 1
 		if showPackage {
+			if multiSection {
+				_, _ = fmt.Fprintln(r.render.out, p.bold("ACCOUNT"))
+			}
 			r.printAccountSummary(wiredSummary)
 		} else {
-			_, _ = fmt.Fprintf(r.render.out, "Username: %s\nName: %s\n", wiredSummary.Identity.Username, wiredSummary.Identity.Name)
+			rows := []kvRow{{Label: "Username", Value: wiredSummary.Identity.Username}}
+			if wiredSummary.Identity.Name != "" {
+				rows = append(rows, kvRow{Label: "Name", Value: wiredSummary.Identity.Name})
+			}
+			renderKV(r.render.out, p, rows)
 		}
 		if showDevice {
 			_, _ = fmt.Fprintln(r.render.out)
+			if multiSection {
+				_, _ = fmt.Fprintln(r.render.out, p.bold("SESSIONS"))
+			}
 			r.printOnlineSessions(wiredSessions)
 		}
 		if showLog {
 			_, _ = fmt.Fprintln(r.render.out)
+			if multiSection {
+				_, _ = fmt.Fprintln(r.render.out, p.bold("USAGE"))
+			}
 			r.printUsageRecords(wiredUsage)
 		}
 		if showBill {
 			_, _ = fmt.Fprintln(r.render.out)
+			if multiSection {
+				_, _ = fmt.Fprintln(r.render.out, p.bold("BILLS"))
+			}
 			r.printBillRecords(wiredBills)
 		}
 		if showRecharge {
 			_, _ = fmt.Fprintln(r.render.out)
+			if multiSection {
+				_, _ = fmt.Fprintln(r.render.out, p.bold("RECHARGES"))
+			}
 			r.printRechargeRecords(wiredRecharges)
 		}
 	}
@@ -533,40 +554,61 @@ func (r commandRuntime) confirmKickAll(count int) (bool, error) {
 	return strings.EqualFold(answer, "y") || strings.EqualFold(answer, "yes"), nil
 }
 
+func boolToInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}
+
 func (r commandRuntime) printOnlineSessions(sessions []wireOnlineSession) {
 	if len(sessions) == 0 {
 		_, _ = fmt.Fprintln(r.render.out, "No online sessions found.")
 		return
 	}
+	rows := make([][]string, 0, len(sessions))
 	for _, session := range sessions {
 		ip := "-"
 		if session.IP != nil {
 			ip = *session.IP
 		}
-		_, _ = fmt.Fprintf(r.render.out, "%s\t%s\t%s\t%s\n",
-			session.ID, ip, session.StartedAt.UTC().Format("2006-01-02T15:04:05Z"), session.Location)
+		rows = append(rows, []string{
+			session.ID,
+			ip,
+			session.StartedAt.UTC().Format("2006-01-02T15:04:05Z"),
+			session.Location,
+		})
 	}
+	renderTable(r.render.out, r.palette(), []string{"SID", "IP", "STARTED (UTC)", "LOCATION"}, rows, nil)
 }
 
 func (r commandRuntime) printAccountSummary(summary wireAccountSummary) {
-	_, _ = fmt.Fprintf(r.render.out, "Username: %s\n", summary.Identity.Username)
-	if summary.Identity.Name != "" {
-		_, _ = fmt.Fprintf(r.render.out, "Name: %s\n", summary.Identity.Name)
+	p := r.palette()
+	rows := []kvRow{
+		{Label: "Username", Value: summary.Identity.Username},
 	}
-	_, _ = fmt.Fprintf(r.render.out, "Used Traffic: %s\n", formatBytesHuman(summary.Package.UsedTrafficBytes))
-	_, _ = fmt.Fprintf(r.render.out, "Used Duration: %s\n", formatDurationHuman(summary.Package.UsedDurationSeconds))
+	if summary.Identity.Name != "" {
+		rows = append(rows, kvRow{Label: "Name", Value: summary.Identity.Name})
+	}
+	rows = append(rows,
+		kvRow{Label: "Used Traffic", Value: formatBytesHuman(summary.Package.UsedTrafficBytes)},
+		kvRow{Label: "Used Duration", Value: formatDurationHuman(summary.Package.UsedDurationSeconds)},
+	)
 	if summary.Package.PackageCost != nil {
-		_, _ = fmt.Fprintf(r.render.out, "Package Cost: %s\n", formatMoneyHuman(*summary.Package.PackageCost))
+		rows = append(rows, kvRow{Label: "Package Cost", Value: formatMoneyHuman(*summary.Package.PackageCost)})
 	}
 	if summary.Package.Balance != nil {
-		_, _ = fmt.Fprintf(r.render.out, "Balance: %s\n", formatMoneyHuman(*summary.Package.Balance))
+		rows = append(rows, kvRow{Label: "Balance", Value: formatMoneyHuman(*summary.Package.Balance)})
 	}
-	status := "normal"
+	status := p.green("normal")
 	if summary.Package.Overdue {
-		status = "overdue"
+		status = p.red("overdue")
 	}
-	_, _ = fmt.Fprintf(r.render.out, "Status: %s\n", status)
-	_, _ = fmt.Fprintf(r.render.out, "Online Sessions: %d\n", summary.OnlineSessionCount)
+	rows = append(rows,
+		kvRow{Label: "Status", Value: status},
+		kvRow{Label: "Online Sessions", Value: fmt.Sprintf("%d", summary.OnlineSessionCount)},
+	)
+	renderKV(r.render.out, p, rows)
 }
 
 func (r commandRuntime) printKickResult(result wireKickResult) {
@@ -574,13 +616,30 @@ func (r commandRuntime) printKickResult(result wireKickResult) {
 		_, _ = fmt.Fprintln(r.render.out, "No online sessions found.")
 		return
 	}
+	p := r.palette()
+	rows := make([][]string, 0, len(result.Items))
+	hasErr := false
 	for _, item := range result.Items {
+		errCode := ""
+		outcome := item.Outcome
 		if item.Error != nil {
-			_, _ = fmt.Fprintf(r.render.out, "%s\t%s\t%s\n", item.SessionID, item.Outcome, item.Error.Code)
+			hasErr = true
+			errCode = p.red(item.Error.Code)
+			outcome = p.red(item.Outcome)
 		} else {
-			_, _ = fmt.Fprintf(r.render.out, "%s\t%s\n", item.SessionID, item.Outcome)
+			outcome = p.green(item.Outcome)
 		}
+		rows = append(rows, []string{item.SessionID, outcome, errCode})
 	}
+	if hasErr {
+		renderTable(r.render.out, p, []string{"SID", "OUTCOME", "ERROR"}, rows, nil)
+		return
+	}
+	trimmed := make([][]string, 0, len(rows))
+	for _, row := range rows {
+		trimmed = append(trimmed, row[:2])
+	}
+	renderTable(r.render.out, p, []string{"SID", "OUTCOME"}, trimmed, nil)
 }
 
 func (r commandRuntime) printUsageRecords(records []wireUsageRecord) {
@@ -588,16 +647,21 @@ func (r commandRuntime) printUsageRecords(records []wireUsageRecord) {
 		_, _ = fmt.Fprintln(r.render.out, "No usage history records found.")
 		return
 	}
+	rows := make([][]string, 0, len(records))
 	for _, item := range records {
 		ip := "-"
 		if item.IP != nil {
 			ip = *item.IP
 		}
-		_, _ = fmt.Fprintf(r.render.out, "%s - %s\t%s\t%s\t%s\n",
-			item.StartedAt.UTC().Format("2006-01-02T15:04:05Z"),
-			item.EndedAt.UTC().Format("2006-01-02T15:04:05Z"),
-			ip, formatBytesHuman(item.TrafficBytes), formatDurationHuman(item.DurationSeconds))
+		period := item.StartedAt.UTC().Format("2006-01-02T15:04:05Z") + " - " + item.EndedAt.UTC().Format("2006-01-02T15:04:05Z")
+		rows = append(rows, []string{
+			period,
+			ip,
+			formatBytesHuman(item.TrafficBytes),
+			formatDurationHuman(item.DurationSeconds),
+		})
 	}
+	renderTable(r.render.out, r.palette(), []string{"PERIOD (UTC)", "IP", "TRAFFIC", "DURATION"}, rows, []bool{false, false, false, true})
 }
 
 func (r commandRuntime) printBillRecords(records []wireBillRecord) {
@@ -605,14 +669,21 @@ func (r commandRuntime) printBillRecords(records []wireBillRecord) {
 		_, _ = fmt.Fprintln(r.render.out, "No bill records found.")
 		return
 	}
+	rows := make([][]string, 0, len(records))
 	for _, item := range records {
 		cost := "-"
 		if item.Cost != nil {
 			cost = formatMoneyHuman(*item.Cost)
 		}
-		_, _ = fmt.Fprintf(r.render.out, "#%s\t%s\t%s\t%s\t%s\n",
-			item.ID, item.Date, cost, formatBytesHuman(item.TrafficBytes), formatDurationHuman(item.DurationSeconds))
+		rows = append(rows, []string{
+			"#" + item.ID,
+			item.Date,
+			cost,
+			formatBytesHuman(item.TrafficBytes),
+			formatDurationHuman(item.DurationSeconds),
+		})
 	}
+	renderTable(r.render.out, r.palette(), []string{"BILL ID", "DATE", "COST", "TRAFFIC", "DURATION"}, rows, []bool{false, false, true, false, true})
 }
 
 func (r commandRuntime) printRechargeRecords(records []wireRechargeRecord) {
@@ -620,14 +691,19 @@ func (r commandRuntime) printRechargeRecords(records []wireRechargeRecord) {
 		_, _ = fmt.Fprintln(r.render.out, "No recharge records found.")
 		return
 	}
+	rows := make([][]string, 0, len(records))
 	for _, item := range records {
 		amount := "-"
 		if item.Amount != nil {
 			amount = formatMoneyHuman(*item.Amount)
 		}
-		_, _ = fmt.Fprintf(r.render.out, "#%s\t%s\t%s\n",
-			item.ID, item.PaidAt.UTC().Format("2006-01-02T15:04:05Z"), amount)
+		rows = append(rows, []string{
+			"#" + item.ID,
+			item.PaidAt.UTC().Format("2006-01-02T15:04:05Z"),
+			amount,
+		})
 	}
+	renderTable(r.render.out, r.palette(), []string{"RECHARGE ID", "TIME (UTC)", "AMOUNT"}, rows, []bool{false, false, true})
 }
 
 func parseDashboardPageAndMethodArgs(args []string) (ipgw.AuthMethod, int, error) {
@@ -638,7 +714,7 @@ func parseDashboardPageAndMethodArgs(args []string) (ipgw.AuthMethod, int, error
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
-		case arg == "--method":
+		case arg == "--method" || arg == "-m":
 			if methodSeen {
 				return "", 0, fmt.Errorf("--method was specified more than once")
 			}
@@ -714,7 +790,7 @@ func parseDashboardMethodArgs(args []string) (ipgw.AuthMethod, error) {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
-		case arg == "--method":
+		case arg == "--method" || arg == "-m":
 			if methodSeen {
 				return "", fmt.Errorf("--method was specified more than once")
 			}
@@ -751,17 +827,17 @@ func parseMetaKickArgs(args []string) (metaKickArgs, error) {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
-		case arg == "--all":
+		case arg == "--all" || arg == "-a":
 			if result.all {
 				return metaKickArgs{}, fmt.Errorf("--all was specified more than once")
 			}
 			result.all = true
-		case arg == "--yes":
+		case arg == "--yes" || arg == "-y":
 			if result.yes {
 				return metaKickArgs{}, fmt.Errorf("--yes was specified more than once")
 			}
 			result.yes = true
-		case arg == "--method":
+		case arg == "--method" || arg == "-m":
 			if methodSeen {
 				return metaKickArgs{}, fmt.Errorf("--method was specified more than once")
 			}

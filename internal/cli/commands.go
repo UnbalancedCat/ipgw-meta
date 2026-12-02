@@ -90,7 +90,7 @@ func (r commandRuntime) runLogin(ctx context.Context, args []string, legacy bool
 		case legacy && strings.HasPrefix(arg, "-p") && !strings.HasPrefix(arg, "--") && len(arg) > 2:
 			legacyPassword = strings.TrimPrefix(arg, "-p")
 			passwordSet = true
-		case arg == "--switch":
+		case arg == "--switch" || arg == "-s":
 			switchExisting = true
 		case arg == "--method" || arg == "--auth":
 			if i+1 >= len(args) {
@@ -151,8 +151,7 @@ func (r commandRuntime) runLogin(ctx context.Context, args []string, legacy bool
 	}
 	wired := toWireLogin(result)
 	if r.render.mode == outputHuman {
-		_, _ = fmt.Fprintf(r.render.out, "Login: %s\n", wired.Outcome)
-		r.printStatus(wired.Status)
+		r.printStatusWithOutcome("Login", wired.Outcome, wired.Status)
 	}
 	return r.render.success("login", wired)
 }
@@ -220,16 +219,37 @@ func (r commandRuntime) runNetworkScanScope(ctx context.Context, scope string) i
 			item.Status = &wired
 		}
 		results = append(results, item)
-		if r.render.mode == outputHuman {
-			if item.Error != nil {
-				_, _ = fmt.Fprintf(r.render.out, "%d\t%s\t%s\terror=%s\n", iface.Index, iface.Name, iface.IP, item.Error.Code)
-			} else {
-				_, _ = fmt.Fprintf(r.render.out, "%d\t%s\t%s\t%s/%s\n", iface.Index, iface.Name, iface.IP, item.Status.Network, item.Status.Session)
-			}
-		}
 	}
 	if err := ctx.Err(); err != nil {
 		return r.render.failure("network.scan", err)
+	}
+	if r.render.mode == outputHuman {
+		if len(results) == 0 {
+			_, _ = fmt.Fprintln(r.render.out, "No usable IPv4 interfaces found.")
+		} else {
+			p := r.palette()
+			rows := make([][]string, 0, len(results))
+			for _, item := range results {
+				var state string
+				if item.Error != nil {
+					state = p.red("error=" + item.Error.Code)
+				} else {
+					raw := item.Status.Network + "/" + item.Status.Session
+					if item.Status.Session == string(ipgw.SessionOnline) {
+						state = p.green(raw)
+					} else {
+						state = p.dim(raw)
+					}
+				}
+				rows = append(rows, []string{
+					fmt.Sprintf("%d", item.Interface.Index),
+					item.Interface.IP,
+					state,
+					item.Interface.Name,
+				})
+			}
+			renderTable(r.render.out, p, []string{"INDEX", "IP", "STATUS", "INTERFACE"}, rows, []bool{true, false, false, false})
+		}
 	}
 	return r.render.success("network.scan", map[string]any{"results": results})
 }
@@ -241,8 +261,7 @@ func (r commandRuntime) runLogout(ctx context.Context) int {
 	}
 	wired := toWireLogout(result)
 	if r.render.mode == outputHuman {
-		_, _ = fmt.Fprintf(r.render.out, "Logout: %s\n", wired.Outcome)
-		r.printStatus(wired.Status)
+		r.printStatusWithOutcome("Logout", wired.Outcome, wired.Status)
 	}
 	return r.render.success("logout", wired)
 }
@@ -256,9 +275,12 @@ func (r commandRuntime) runNetworkList(ctx context.Context) int {
 	if r.render.mode == outputHuman {
 		if len(wired) == 0 {
 			_, _ = fmt.Fprintln(r.render.out, "No usable IPv4 interfaces found.")
-		}
-		for _, iface := range wired {
-			_, _ = fmt.Fprintf(r.render.out, "%d\t%s\t%s\n", iface.Index, iface.Name, iface.IP)
+		} else {
+			rows := make([][]string, 0, len(wired))
+			for _, iface := range wired {
+				rows = append(rows, []string{fmt.Sprintf("%d", iface.Index), iface.IP, iface.Name})
+			}
+			renderTable(r.render.out, r.palette(), []string{"INDEX", "IP", "INTERFACE"}, rows, []bool{true, false, false})
 		}
 	}
 	return r.render.success("network.list", map[string]any{"interfaces": wired})
@@ -407,7 +429,7 @@ func parseMigrationArguments(args []string) (migrationArguments, error) {
 	for index := 0; index < len(args); index++ {
 		name, value, inline := splitLongFlag(args[index])
 		switch name {
-		case "--yes":
+		case "--yes", "-y":
 			if inline || result.yes {
 				return migrationArguments{}, fmt.Errorf("--yes must be specified at most once without a value")
 			}
@@ -634,13 +656,39 @@ func (r commandRuntime) runVersion() int {
 }
 
 func (r commandRuntime) printStatus(status wireStatus) {
-	_, _ = fmt.Fprintf(r.render.out, "Network: %s\nSession: %s\n", status.Network, status.Session)
+	r.printStatusWithOutcome("", "", status)
+}
+
+func (r commandRuntime) printStatusWithOutcome(label, outcome string, status wireStatus) {
+	p := r.palette()
+	rows := make([]kvRow, 0, 5)
+	if label != "" {
+		styledOutcome := outcome
+		switch outcome {
+		case string(ipgw.LoginLoggedIn), string(ipgw.LoginAlreadyOnline):
+			styledOutcome = p.green(outcome)
+		case string(ipgw.LogoutLoggedOut), string(ipgw.LogoutAlreadyOffline):
+			styledOutcome = p.dim(outcome)
+		}
+		rows = append(rows, kvRow{Label: label, Value: styledOutcome})
+	}
+	sessionVal := status.Session
+	if status.Session == string(ipgw.SessionOnline) {
+		sessionVal = p.green(status.Session)
+	} else {
+		sessionVal = p.dim(status.Session)
+	}
+	rows = append(rows,
+		kvRow{Label: "Network", Value: status.Network},
+		kvRow{Label: "Session", Value: sessionVal},
+	)
 	if status.Username != nil {
-		_, _ = fmt.Fprintf(r.render.out, "Username: %s\n", *status.Username)
+		rows = append(rows, kvRow{Label: "Username", Value: *status.Username})
 	}
 	if status.OnlineIP != nil {
-		_, _ = fmt.Fprintf(r.render.out, "Online IP: %s\n", *status.OnlineIP)
+		rows = append(rows, kvRow{Label: "Online IP", Value: *status.OnlineIP})
 	}
+	renderKV(r.render.out, p, rows)
 }
 
 func (r commandRuntime) printMigrationPlan(plan config.MigrationPlan) {
