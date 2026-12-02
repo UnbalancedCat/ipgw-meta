@@ -46,11 +46,13 @@ revision: 2026-12-01
 - 1.3 行为：仅通过显式 `--method key` 启用，不与 `password`/`qr` 隐式回退；通过 `CredentialProvider` 读取 Key（禁止 YAML 明文与 `--key` 参数），仅经系统 PKI HTTPS 调用 `https://ipgw.neu.edu.cn/ipgw-key/ippass?key=<KEY>`（拒绝重定向、URL 不进入错误与日志，现网 JSON 响应形态 `{"res":bool,"msg":string}`），并按 `PROTO-LOGIN-001` 复核最终在线状态与 `ExpectedUsername`。仅用于网关登录，不提供 `:8800` 自助服务会话。
 - 发布门禁：拟发布提交在有线/Wi-Fi 环境完成离线到 `ExpectedUsername` 精确匹配的复核并留存脱敏记录。
 
-### AUTH-SMS-001：手机验证码
+### AUTH-SMS-001：官方手机短信登录（`--method sms`）与密码后短信挑战
 
-- 状态：`observed_anonymous + detected_only`。
-- v1 行为：识别后返回 `interaction_required`，不发送、不提交验证码。
-- 发布门禁：不阻塞 v1，但禁止声称已支持。
+- 官方主动短信登录（`--method sms`，v1.7 新增，见 [`ADR-0032`](../architecture/decisions/ADR-0032-qr-providers-temp-image-and-sms-interaction.md)）：
+  - 网关短信登录状态：`observed_anonymous + synthetic_covered + live_verified`（2026-12-02 校园网实测全链路闭环通过，含图形验证码临时私有文件自动清理与 `PROTO-LOGIN-001` 精确身份校验）；`:8800` 自助服务短信登录为 `synthetic_covered + live_unverified`。
+  - 行为：仅通过显式 `--method sms` 在人类 TTY / GUI 交互环境下启用；SDK 拉取同源 `/tpass/code` 图形验证码原始字节并交给调用方由用户本人查看输入（**严禁自动识别或绕过图形验证码**）；CLI 将图形验证码写入私有临时目录并在输入完成或取消后自动删除；手机号、图形验证码与 6 位短信验证码均归入 `SEC-SECRET-001`（仅内存消费，不落盘、不写入日志）。
+- 密码/扫码登录后的被动短信挑战：状态仍为 `observed_anonymous + detected_only`，识别后返回 `interaction_required`（退出码 `7`）。
+- 发布门禁：拟发布提交在校园网完成网关短信登录关键路径复核；`:8800` 短信登录若尚未实测，在 Release Notes 中标为 `live_unverified`。
 
 ### AUTH-DEVICE-001：设备验证与信任设备
 

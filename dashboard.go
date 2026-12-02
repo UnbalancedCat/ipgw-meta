@@ -713,12 +713,20 @@ func (c *Client) authenticateDashboardCAS(
 		}
 		return protocolError("dashboard_sso", "dashboard SSO redirected to an unexpected destination")
 
-	case AuthMethodTerminalQR:
+	case AuthMethodTerminalQR, AuthMethodSMS:
 		pollClient := c.newHTTPClient(nil)
 		pollClient.Jar = jar
-		rawRedirect, qrErr := c.pollCASQR(ctx, pollClient, "dashboard", request.Method, request.QRProvider, serviceURL, page, request.Interactions)
-		if qrErr != nil {
-			return qrErr
+		var (
+			rawRedirect string
+			authErr     error
+		)
+		if request.Method == AuthMethodSMS {
+			rawRedirect, authErr = c.authenticateCASSMS(ctx, pollClient, "dashboard", request.Method, request.ExpectedUsername, serviceURL, request.SMSInteractions)
+		} else {
+			rawRedirect, authErr = c.pollCASQR(ctx, pollClient, "dashboard", request.Method, request.QRProvider, serviceURL, page, request.Interactions)
+		}
+		if authErr != nil {
+			return authErr
 		}
 		target, parseErr := url.Parse(rawRedirect)
 		if parseErr != nil || strings.Contains(rawRedirect, "#") || target.User != nil {
@@ -1067,7 +1075,7 @@ func normalizeDashboardAuthRequest(request DashboardAuthRequest) (DashboardAuthR
 	if request.Method == "" {
 		request.Method = AuthMethodPassword
 	}
-	if request.Method != AuthMethodPassword && request.Method != AuthMethodTerminalQR {
+	if request.Method != AuthMethodPassword && request.Method != AuthMethodTerminalQR && request.Method != AuthMethodSMS {
 		return DashboardAuthRequest{}, newError(CodeUnsupported, "authentication method is not supported", false, nil)
 	}
 	if request.QRProvider != "" && request.QRProvider != QRProviderWeChat && request.QRProvider != QRProviderNEU {

@@ -107,7 +107,7 @@ func (r commandRuntime) runLogin(ctx context.Context, args []string, legacy bool
 			switchExisting = true
 		case arg == "--method" || arg == "--auth" || arg == "-m":
 			if i+1 >= len(args) {
-				return r.render.failure("login", invalidArgument(fmt.Errorf("--method requires password, qr, or key")))
+				return r.render.failure("login", invalidArgument(fmt.Errorf("--method requires password, qr, sms, or key")))
 			}
 			i++
 			switch args[i] {
@@ -115,6 +115,8 @@ func (r commandRuntime) runLogin(ctx context.Context, args []string, legacy bool
 				method = ipgw.AuthMethodPassword
 			case "qr", "terminal-qr":
 				method = ipgw.AuthMethodTerminalQR
+			case "sms":
+				method = ipgw.AuthMethodSMS
 			case "key":
 				method = ipgw.AuthMethodKey
 			default:
@@ -127,6 +129,8 @@ func (r commandRuntime) runLogin(ctx context.Context, args []string, legacy bool
 				method = ipgw.AuthMethodPassword
 			case "qr", "terminal-qr":
 				method = ipgw.AuthMethodTerminalQR
+			case "sms":
+				method = ipgw.AuthMethodSMS
 			case "key":
 				method = ipgw.AuthMethodKey
 			default:
@@ -183,6 +187,9 @@ func (r commandRuntime) runLogin(ctx context.Context, args []string, legacy bool
 	if method == ipgw.AuthMethodTerminalQR && (r.render.mode == outputJSON || !r.isTTY) {
 		return r.render.failure("login", terminalQRInteractionRequired())
 	}
+	if method == ipgw.AuthMethodSMS && (r.render.mode == outputJSON || !r.isTTY) {
+		return r.render.failure("login", smsInteractionRequired())
+	}
 	options := app.LoginOptions{
 		RequestOptions: app.RequestOptions{Profile: r.profile, BindIP: r.bindIP},
 		Switch:         switchExisting, Method: method, QRProvider: qrProvider,
@@ -203,6 +210,11 @@ func (r commandRuntime) runLogin(ctx context.Context, args []string, legacy bool
 		presenter := newQRPresenter(r.render.err, qrImage)
 		defer presenter.Cleanup()
 		options.Interactions = presenter
+	}
+	if method == ipgw.AuthMethodSMS && r.isTTY && r.render.mode == outputHuman {
+		smsHandler := newSMSPresenter(r.input, r.render.err)
+		defer smsHandler.Cleanup()
+		options.SMSInteractions = smsHandler
 	}
 	result, err := r.gateway.Login(ctx, options)
 	if err != nil {

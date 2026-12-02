@@ -197,12 +197,12 @@ func normalizeMetaLoginArgs(args []string) ([]string, error) {
 				return nil, fmt.Errorf("--method was specified more than once")
 			}
 			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
-				return nil, fmt.Errorf("--method requires password, qr, or key")
+				return nil, fmt.Errorf("--method requires password, qr, sms, or key")
 			}
 			i++
 			method := args[i]
-			if method != "password" && method != "qr" && method != "key" {
-				return nil, fmt.Errorf("--method must be password, qr, or key")
+			if method != "password" && method != "qr" && method != "sms" && method != "key" {
+				return nil, fmt.Errorf("--method must be password, qr, sms, or key")
 			}
 			methodSeen = true
 			normalized = append(normalized, "--method", method)
@@ -211,8 +211,8 @@ func normalizeMetaLoginArgs(args []string) ([]string, error) {
 				return nil, fmt.Errorf("--method was specified more than once")
 			}
 			method := strings.TrimPrefix(argument, "--method=")
-			if method != "password" && method != "qr" && method != "key" {
-				return nil, fmt.Errorf("--method must be password, qr, or key")
+			if method != "password" && method != "qr" && method != "sms" && method != "key" {
+				return nil, fmt.Errorf("--method must be password, qr, sms, or key")
 			}
 			methodSeen = true
 			normalized = append(normalized, "--method", method)

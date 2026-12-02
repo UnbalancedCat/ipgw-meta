@@ -76,7 +76,8 @@ ipgw-meta
 
 ## CLI-AUTH-001：登录与账号切换
 
-- 默认 method 是 `password`；QR 与官方 Gateway Key 必须分别显式使用 `login --method qr` 或 `login --method key`（不提供 `--key` 明文命令行参数，Key 同样通过 profile 的 `keyring`/`env`/`file`/`prompt` 托管）。
+- 默认 method 是 `password`；QR、短信登录与官方 Gateway Key 必须分别显式使用 `login --method qr`、`login --method sms` 或 `login --method key`（不提供 `--key` 明文命令行参数，Key 同样通过 profile 的 `keyring`/`env`/`file`/`prompt` 托管）。
+- 使用 `--method sms` 时（仅限人类 TTY），CLI 会将官方图形验证码保存至仅当前用户可读写的私有临时文件并在输入完成或取消后自动删除；手机号、图形验证码答案与 6 位短信验证码仅在内存中消费，绝不落盘或写入日志。非 TTY 或 `--json` 模式直接返回 `interaction_required`（退出码 `7`）。
 - 使用 `--method qr` 时，可通过 `--qr-provider <neu|wechat>` 选择智慧东大 App（`neu`，CLI 默认）或企业微信/微信（`wechat`）扫码渠道（亦可在 profile 中通过 `--qr-provider` 配置默认渠道），并可通过显式 `--qr-image` 导出仅当前用户可访问的临时 PNG 二维码（登录结束、失败或取消后自动删除）。
 - `ExpectedUsername` 必须来自显式参数或选定 profile，不得从在线状态反推目标账号。
 - 同账号已在线返回成功 `already_online`，且不读取凭据。

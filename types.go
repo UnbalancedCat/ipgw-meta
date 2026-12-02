@@ -64,6 +64,7 @@ const (
 	AuthMethodPassword   AuthMethod = "password"
 	AuthMethodTerminalQR AuthMethod = "terminal_qr"
 	AuthMethodKey        AuthMethod = "key"
+	AuthMethodSMS        AuthMethod = "sms"
 )
 
 // QRProvider selects which official CAS QR scanning provider is used for
@@ -180,6 +181,56 @@ func (f InteractionHandlerFunc) PromptQRCode(ctx context.Context, prompt QRCodeP
 	return f(ctx, prompt)
 }
 
+// SMSCaptchaPrompt carries the raw CAPTCHA image fetched from the official CAS
+// endpoint so a human caller can inspect it and manually enter their phone
+// number and CAPTCHA answer. It must never be serialized, logged, or passed to
+// automated CAPTCHA solvers.
+type SMSCaptchaPrompt struct {
+	Image       []byte
+	ContentType string
+}
+
+func (SMSCaptchaPrompt) MarshalJSON() ([]byte, error) {
+	return nil, errors.New("ipgw: SMS CAPTCHA prompts cannot be serialized")
+}
+
+func (SMSCaptchaPrompt) String() string   { return "SMSCaptchaPrompt{Image:<redacted>}" }
+func (SMSCaptchaPrompt) GoString() string { return "SMSCaptchaPrompt{Image:<redacted>}" }
+
+// SMSCaptchaResponse holds transient human-entered phone number and CAPTCHA
+// answer. Both fields are secrets and must never be persisted or logged.
+type SMSCaptchaResponse struct {
+	Phone       string
+	CaptchaCode string
+}
+
+func (SMSCaptchaResponse) MarshalJSON() ([]byte, error) {
+	return nil, errors.New("ipgw: SMS CAPTCHA responses cannot be serialized")
+}
+
+func (SMSCaptchaResponse) String() string   { return "SMSCaptchaResponse{<redacted>}" }
+func (SMSCaptchaResponse) GoString() string { return "SMSCaptchaResponse{<redacted>}" }
+
+// SMSCodeResponse holds the transient 6-digit SMS verification code entered by
+// the user. It must never be persisted or logged.
+type SMSCodeResponse struct {
+	Code string
+}
+
+func (SMSCodeResponse) MarshalJSON() ([]byte, error) {
+	return nil, errors.New("ipgw: SMS verification codes cannot be serialized")
+}
+
+func (SMSCodeResponse) String() string   { return "SMSCodeResponse{Code:<redacted>}" }
+func (SMSCodeResponse) GoString() string { return "SMSCodeResponse{Code:<redacted>}" }
+
+// SMSInteractionHandler collects human-entered phone number, CAPTCHA answer,
+// and SMS verification code for AuthMethodSMS.
+type SMSInteractionHandler interface {
+	PromptSMSCaptcha(context.Context, SMSCaptchaPrompt) (SMSCaptchaResponse, error)
+	PromptSMSCode(context.Context) (SMSCodeResponse, error)
+}
+
 type LoginRequest struct {
 	Method           AuthMethod
 	QRProvider       QRProvider
@@ -187,6 +238,7 @@ type LoginRequest struct {
 	Credentials      CredentialProvider
 	Switch           SwitchPolicy
 	Interactions     InteractionHandler
+	SMSInteractions  SMSInteractionHandler
 }
 
 type LoginOutcome string
@@ -261,6 +313,7 @@ type DashboardAuthRequest struct {
 	ExpectedUsername string
 	Credentials      CredentialProvider
 	Interactions     InteractionHandler
+	SMSInteractions  SMSInteractionHandler
 }
 
 // OnlineSession represents an active device session reported by the campus
