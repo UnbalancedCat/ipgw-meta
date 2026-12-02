@@ -9,7 +9,7 @@ status: accepted
 
 2026-10-30 私有开发 password_core 在初始 offline 通过后，login 返回 exit 3 / network。现有产品公共输出有意丢弃原始错误内容；该回执不能定位 CAS 请求、activation 或最终状态，也不能证明 HTTP 500。匿名窗口能到达凭据边界，不补造本次登录的阶段事实。
 
-维护者在 2026-10-30 确认完整方案，批准离线实现、验收和打包：一次补齐有界、被动的请求角色/HTTP 状态/传输错误类别和 SDK 结果分类。具体边界、身份、验收及停止条件见[开发验证约定](../../operations/development-validation.md#p3-failure-observation-proposal)。本决策仅扩展独立开发入口；实现和绑定验收完成前不能宣称新工具就绪，确认不授权真实运行或读取真实 profile。ADR-0017 的历史包和正式门禁含义保持。
+维护者在 2026-10-30 确认完整方案，批准离线实现、验收和打包：一次补齐有界、被动的请求角色/HTTP 状态/传输错误类别和 SDK 结果分类。具体边界、身份、验收及停止条件见开发验证约定（历史归档 `docs/operations/development-validation.md`，见 `79ac51a~1`）。本决策仅扩展独立开发入口；实现和绑定验收完成前不能宣称新工具就绪，确认不授权真实运行或读取真实 profile。ADR-0017 的历史包和正式门禁含义保持。
 
 ## 推荐接入
 

@@ -98,10 +98,13 @@ ipgw-meta profile add campus-prompt \
 ## 日常命令
 
 ```shell
-# 默认 profile
+# 默认 profile（网关登录 / 状态 / 注销）
 ipgw-meta status
 ipgw-meta login
 ipgw-meta logout
+
+# 官方 Gateway Key 无头网关登录（仅用于网关放行，不建立 :8800 会话）
+ipgw-meta --profile campus-key login --method key
 
 # 显式 profile 或出站 IPv4
 ipgw-meta --profile campus status
@@ -110,6 +113,14 @@ ipgw-meta --profile campus --bind-ip 10.0.0.10 login
 # 本地接口枚举与逐接口状态扫描
 ipgw-meta network list
 ipgw-meta network scan
+
+# :8800 自助服务：套餐概览、在线设备管理与分页只读历史
+ipgw-meta --profile campus account
+ipgw-meta --profile campus session list
+ipgw-meta --profile campus session kick <SID>
+ipgw-meta --profile campus account usage --page 1
+ipgw-meta --profile campus account bills --page 1
+ipgw-meta --profile campus account recharges --page 1
 ```
 
 异账号在线时默认返回 `session_conflict`；只有显式 `login --switch` 才允许先注销当前会话，且注销或离线复核失败时不会继续认证。

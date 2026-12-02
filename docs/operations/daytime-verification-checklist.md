@@ -1,16 +1,38 @@
-# 白天现网验收清单（IPGW-Meta 1.1 / 1.2 / 1.3）
+# 校园网现网验收清单（拟发布 `main` 构建 / `v1.3.0`）
 
-本清单用于对 `feat/1.x-overnight` 分支的 **v1.1 / v1.2 / v1.3** 代码进行校园网现网验收。所有操作均在受控个人终端（TTY）执行，**严禁将真实密码、Gateway Key、Cookie、CAS ticket 或原始认证响应写入仓库、日志或 issue**。
+本清单用于对拟发布的 `main` 提交（包含 **v1.1 / v1.2 / v1.3** 全部能力）进行校园网现网复核。所有操作均在受控个人终端（TTY）执行，**严禁将真实密码、Gateway Key、Cookie、CAS ticket 或原始认证响应写入仓库、日志或 issue**。
 
-## 准备：构建本机二进制
+## 准备：确认提交并构建本机二进制
 
 ```powershell
+git rev-parse --short HEAD
 go build -o build/host/ipgw.exe ./cmd/ipgw
 go build -o build/host/ipgw-meta.exe ./cmd/ipgw-meta
 go build -o build/host/ipgw-legacy.exe ./cmd/ipgw-legacy
 ```
 
 > 若本机开启了 TUN 代理（如 Mihomo），优先使用未绑定直连 IP 的 profile（如 `--profile bhk-dev-prompt`），或关闭 TUN 后再使用带 `bind_ip` 的 profile。
+
+---
+
+## 0. 核心网关关键路径（P0：有线 / Wi-Fi）
+
+在有线校园网与目标 Wi-Fi SSID（`NEU`；若本版包含双 Wi-Fi 目标则补测 `NEU-2.4G`）分别复核：
+
+```powershell
+# 1. 状态查询与注销闭环
+.\build\host\ipgw-meta.exe --profile bhk-dev-prompt --json status
+.\build\host\ipgw-meta.exe --profile bhk-dev-prompt logout
+
+# 2. CAS 密码登录 + 最终身份精确匹配（PROTO-LOGIN-001）
+.\build\host\ipgw-meta.exe --profile bhk-dev-prompt --json login --method password
+
+# 3. 网关 Terminal QR 登录闭环（私有 TTY）
+.\build\host\ipgw-meta.exe --profile bhk-dev-prompt logout
+.\build\host\ipgw-meta.exe --profile bhk-dev-prompt login --method qr
+```
+
+- **验收标准**：每次登录均满足网关业务成功、最终在线且 `status.username == ExpectedUsername`；注销后 `status` 为离线。
 
 ---
 
@@ -96,13 +118,28 @@ $env:IPGW_TEST_KEY = "<从 https://ipgw.neu.edu.cn/ipgw-key 获取的 Key>"
 
 ---
 
-## 4. CI 门禁与发布收尾
+## 4. 最小脱敏复核记录模板
+
+复核完成后，只记录以下脱敏字段（不得包含账号明文、密码、Key、Cookie、ticket、IP 或原始响应体）：
+
+| 提交 / 构建 | 日期 (UTC) | 平台 | 网络 / SSID | 认证方法 / 功能 | 脱敏结果 | 身份精确匹配 | 备注 |
+|---|---|---|---|---|---|---|---|
+| `<git-sha>` | `YYYY-MM-DD` | `windows/amd64` | 有线 | `password` / `logout` | `pass` / `fail` | `true` / `false` | |
+| `<git-sha>` | `YYYY-MM-DD` | `windows/amd64` | 有线 | 网关 `qr` / `logout` | `pass` / `fail` | `true` / `false` | |
+| `<git-sha>` | `YYYY-MM-DD` | `windows/amd64` | 有线 | `key` / `logout` | `pass` / `fail` | `true` / `false` | 仅网关登录 |
+| `<git-sha>` | `YYYY-MM-DD` | `windows/amd64` | 有线 | `:8800` 密码路径（`account` / `session` / 历史） | `pass` / `fail` | `true` / `false` | `:8800` QR 单独记录 |
+| `<git-sha>` | `YYYY-MM-DD` | `windows/amd64` | Wi-Fi `NEU` | `password` / 网关 `qr` / `key` / `:8800` | `pass` / `fail` | `true` / `false` | |
+| `<git-sha>` | `YYYY-MM-DD` | `windows/amd64` | Wi-Fi `NEU-2.4G` | `password` | `pass` / `live_unverified` | `true` / `n/a` | 视本版范围决定 |
+
+---
+
+## 5. CI 门禁与发布收尾
+
+确认目标 `main` 提交的 `.github/workflows/ci.yml` 与 `.github/workflows/native-install.yml` 全部通过，且上述 P0 现网复核完成并留存脱敏摘要后，按 [发布操作手册](release.md) 签名打 `v1.3.0` tag：
 
 ```powershell
-# 1. 推送分支触发 GitHub Actions（Linux -race + 6 平台 make all + gitleaks）
-git push -u origin feat/1.x-overnight
-
-# 2. CI 全绿且白天验收通过后，合并至 main 并按需打 tag 发布
-# git checkout main && git merge --ff-only feat/1.x-overnight
-# git tag -s v1.1.0 -m "Release v1.1.0" && git push origin main --tags
+git checkout main
+git pull --ff-only origin main
+git tag -s v1.3.0 -m "Release v1.3.0"
+git push origin v1.3.0
 ```

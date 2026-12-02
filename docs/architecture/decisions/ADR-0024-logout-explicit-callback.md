@@ -11,7 +11,7 @@ status: accepted
 
 ## 依据与证据限制
 
-[网页对照](../../research/logout-browser-context-2026-10-31.md)确认网页注销请求携带callback，展示响应为单个JSONP调用，内层整数ecode为0。使用独立合成动态值的离线回归证明现有严格解析器能够接受该结构。SDK先前请求没有callback，观察结果为封装other；其原始正文未知，不能把网页响应当作SDK历史响应。
+网页对照（历史归档 `docs/research/logout-browser-context-2026-10-31.md`，见 `79ac51a~1`）确认网页注销请求携带callback，展示响应为单个JSONP调用，内层整数ecode为0。使用独立合成动态值的离线回归证明现有严格解析器能够接受该结构。SDK先前请求没有callback，观察结果为封装other；其原始正文未知，不能把网页响应当作SDK历史响应。
 
 callback是优先验证的表示请求差异，不是已证明的唯一根因。网页还带ip、ac_id等参数且处于不同会话。本决策只改变callback，避免同时引入多个变量；不从HTTP200、网页提示或旧版直接返回成功推导新成功判据。
 

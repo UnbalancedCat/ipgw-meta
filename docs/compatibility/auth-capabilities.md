@@ -1,13 +1,14 @@
 ---
-plan_id: IPGW-META-V1
-revision: 2026-08-28-r2
+plan_id: IPGW-META-1X
+revision: 2026-12-01
 ---
 
 # 认证能力矩阵
 
-2026-11-01 发布目标更新：[ADR-0026](../architecture/decisions/ADR-0026-bound-scan-dual-wifi.md) 要求有线 password、QR 及 NEU/NEU-2.4G 各自 password，Wi-Fi 能力按 SSID 分别记录。旧 Candidate 的有线 password pass 不迁移到新开发包；两个 SSID 开发/正式结果目前均未取得，QR 仍未闭合，NEU-Mobile 暂缓。格式及晋升入口见 [BHK 验收](../operations/bhk-acceptance.md)，旧矩阵保留作历史版本解释，不能提升 Linux/macOS 能力。
+2026-12-02 发布门禁与现网状态对齐：自 2026-11-30 发布流程精简（提交 `79ac51a`）起，历史不可变 Candidate 晋升链与 BHK 辅助门禁文档已归档，现行 CI 与发版步骤以 [发布操作手册](../operations/release.md) 为准。Wi-Fi 能力继续按 SSID 分别记录，且**网关 Terminal QR** 与 **`:8800` 自助服务 QR** 分开记录：
 
-2026-10-31 P4：当前 evidence/promotion v2、三组 BHK 必需认证及辅助门禁见 [BHK 正式验收 v2](../operations/bhk-acceptance.md)。当前生成与晋升使用 v2；旧四组和旧格式仅在显式历史审计中生效，历史回执不重写。Candidate/release manifest 仍为 v1；格式迁移不提升真实认证能力。
+- 已复核范围（2026-12-02 UTC，基于产品代码提交 `09f00d1`，`windows/amd64`）：有线校园网、无线 `NEU`、无线 `NEU-2.4G` 均已完成 `password`、网关 `qr`、`key`、`logout` 及 `:8800` 密码主路径复核（业务成功、最终在线与目标用户名精确匹配，脱敏记录见 [实施状态](../upgrade/status.md)）。
+- 未复核/暂缓范围：`NEU-Mobile` 暂缓；`:8800` 自助服务 QR 轮询待定位，单独标为 `live_unverified`；短信验证码与设备验证仍为 `detected_only`；异账号切换仍为 `live_unverified`。
 
 ## AUTH-STATUS-001：能力状态词汇
 
@@ -27,20 +28,22 @@ revision: 2026-08-28-r2
 
 ### AUTH-PASSWORD-001：CAS 用户名密码
 
-- 状态：`synthetic_covered + live_unverified`。
-- v1 行为：动态发现 CAS 表单和同源公开脚本公钥；当前官方协议的 RSA-512 PKCS#1 v1.5 字段只作为系统 PKI HTTPS 内的兼容封装，并受 [`ADR-0014`](../architecture/decisions/ADR-0014-cas-rsa-compatibility-envelope.md) 的来源、大小和明文容量约束。密码 POST 按 [`ADR-0015`](../architecture/decisions/ADR-0015-cas-submit-closed-fields.md) 只提交六个明确字段，不透传页面其他控件。经 HTTPS activation 后精确验证最终身份。
-- 发布门禁：同一不可变 Candidate 在 BHK Windows amd64 有线与 Wi-Fi 各完成 password_core；另须通过安装/Wi-Fi 辅助门禁，见 [BHK 正式验收](../operations/bhk-acceptance.md)。
+- 状态：`synthetic_covered + live_verified`（有线校园网、无线 `NEU`、无线 `NEU-2.4G` 均已实测通过；`NEU-Mobile` 暂缓）。
+- v1/1.x 行为：动态发现 CAS 表单和同源公开脚本公钥；当前官方协议的 RSA-512 PKCS#1 v1.5 字段只作为系统 PKI HTTPS 内的兼容封装，并受 [`ADR-0014`](../architecture/decisions/ADR-0014-cas-rsa-compatibility-envelope.md) 的来源、大小和明文容量约束。密码 POST 按 [`ADR-0015`](../architecture/decisions/ADR-0015-cas-submit-closed-fields.md) 只提交六个明确字段，不透传页面其他控件。经 HTTPS activation 后精确验证最终身份。
+- 发布门禁：按 [发布操作手册](../operations/release.md) 与 [现网验收清单](../operations/daytime-verification-checklist.md) 在拟发布提交上完成有线/Wi-Fi 关键路径复核并留存脱敏记录。
 
-### AUTH-QR-001：Terminal QR
+### AUTH-QR-001：Terminal QR（区分网关登录与 `:8800` 自助服务）
 
-- 状态：`observed_anonymous + synthetic_covered + live_unverified`。
-- v1 行为：仅通过显式方法启用；由 TTY 呈现、SDK 轮询，不自动回退到其他登录方式。
-- 发布门禁：同一不可变 Candidate 在 BHK Windows amd64 有线完成 terminal_qr；Wi-Fi QR 与 NAS QR 只能补充，不能替代。
+- 网关登录 QR 状态：`observed_anonymous + synthetic_covered + live_verified`（有线校园网、无线 `NEU`、无线 `NEU-2.4G` 的网关登录/注销闭环均已实测通过）。
+- `:8800` 自助服务 QR 状态：`synthetic_covered + live_unverified`（合成测试覆盖，现网轮询待排查；发版前自助服务以密码路径为主路径，不阻塞网关 QR 能力）。
+- v1/1.x 行为：仅通过显式方法启用；由 TTY 呈现、SDK 轮询，不自动回退到其他登录方式。
+- 发布门禁：拟发布提交须通过网关 Terminal QR 关键路径复核；`:8800` 自助服务 QR 若尚未闭合，在 Release Notes 中明确标为 `live_unverified`。
 
 ### AUTH-KEY-001：官方 Gateway Key（`ipgw-key`）
 
-- 状态：`synthetic_covered + live_verified`（有线校园网与无线 `NEU` 均已实测通过；见 [`ADR-0029`](../architecture/decisions/ADR-0029-gateway-key-auth.md)）。
+- 状态：`synthetic_covered + live_verified`（有线校园网、无线 `NEU`、无线 `NEU-2.4G` 均已实测通过，含离线登录与在线幂等预检；见 [`ADR-0029`](../architecture/decisions/ADR-0029-gateway-key-auth.md)）。
 - 1.3 行为：仅通过显式 `--method key` 启用，不与 `password`/`qr` 隐式回退；通过 `CredentialProvider` 读取 Key（禁止 YAML 明文与 `--key` 参数），仅经系统 PKI HTTPS 调用 `https://ipgw.neu.edu.cn/ipgw-key/ippass?key=<KEY>`（拒绝重定向、URL 不进入错误与日志，现网 JSON 响应形态 `{"res":bool,"msg":string}`），并按 `PROTO-LOGIN-001` 复核最终在线状态与 `ExpectedUsername`。仅用于网关登录，不提供 `:8800` 自助服务会话。
+- 发布门禁：拟发布提交在有线/Wi-Fi 环境完成离线到 `ExpectedUsername` 精确匹配的复核并留存脱敏记录。
 
 ### AUTH-SMS-001：手机验证码
 

@@ -13,4 +13,4 @@ status: accepted
 
 开发回执只用于修复反馈，不是 Candidate evidence，不改变能力或正式四组门禁。ADR-0007 的不可变 Candidate/晋升约束仍完整适用于正式发布；原“真实认证只验证冻结候选”的执行范围增加本决策定义的独立开发例外。P4 尚未完成，不据此切换正式矩阵。
 
-不新增产品 API/CLI/JSON，不修复未经证明的取键语义，不引入 CTL/微软签名者依赖或自建信任引擎。具体预算、停止条件与验收见 [产品等价开发认证验证](../../operations/development-validation.md)。
+不新增产品 API/CLI/JSON，不修复未经证明的取键语义，不引入 CTL/微软签名者依赖或自建信任引擎。具体预算、停止条件与验收见 产品等价开发认证验证（历史归档 `docs/operations/development-validation.md`，见 `79ac51a~1`）。

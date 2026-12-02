@@ -1,14 +1,16 @@
 ---
 plan_id: IPGW-META-V1
-revision: 2026-08-28-r2
-status: approved
+revision: 2026-12-01
+status: archived_v1_history
 target_release: v1.0.0
-release_policy: gate_based
+release_policy: historical
 ---
 
-# IPGW-Meta v1 分阶段执行与远程验收计划
+# IPGW-Meta v1 分阶段执行与远程验收计划（历史归档）
 
-本文是 `IPGW-META-V1` 的权威执行计划。发布以门禁为准，不以日期为准。2026-10-28 维护者明确取消本机离线开发的 30–45 分钟强制停顿：在已授权范围内持续实施、验证和记录，只有完成范围、实际阻塞或需要新的授权时停止。真实网络及高风险操作仍遵循独立审批边界。
+> **历史文档说明**：本文为 `v1.0.0` 收敛期的历史执行记录，已随 `v1.0.0` 发布与 2026-11-30 发布流程精简（提交 `79ac51a`）归档，不再作为 1.x 当前权威执行计划。当前 1.x 路线图、实施状态、能力矩阵与发布流程请以 [1.x Roadmap](roadmap.md)、[实施状态](status.md)、[认证能力矩阵](../compatibility/auth-capabilities.md) 及 [发布操作手册](../operations/release.md) 为准。文中涉及已移除开发验证/BHK/研究文档的历史路径均留存于 Git 历史 `79ac51a~1` 与归档分支 `archive/adr-0029-path-relevance`。
+
+本文原为 `IPGW-META-V1` 的执行计划。发布以门禁为准，不以日期为准。2026-10-28 维护者明确取消本机离线开发的 30–45 分钟强制停顿：在已授权范围内持续实施、验证和记录，只有完成范围、实际阻塞或需要新的授权时停止。真实网络及高风险操作仍遵循独立审批边界。
 
 <a id="roadmap-20261029"></a>
 
@@ -16,45 +18,45 @@ release_policy: gate_based
 
 本节是当前开发优先级与后续工作包的唯一 roadmap。主线为：**以旧版可用流程作行为对照，修复现有 v1 共享认证实现，完成真实登录闭环，再完成正式发布验收。** 不回退到另一条产品线，不预设旧版只能依靠不安全行为工作。
 
-权威源码目录为 BHKDesktop `D:\project\Go\IPGW-Meta`；Windows 原生与同机 Ubuntu WSL 使用已经建立的开发环境，不依赖 BHKLAPTOP，不重复迁移或初始化。当前事实与证据等级见[实施状态](status.md#status-20261029)，执行索引见[工作包索引](../../agent/plans/stabilization-v1.md#auth-roadmap-work-packages)。
+权威源码目录为 BHKDesktop `D:\project\Go\IPGW-Meta`；Windows 原生与同机 Ubuntu WSL 使用已经建立的开发环境，不依赖 BHKLAPTOP，不重复迁移或初始化。当前事实与证据等级见[实施状态](status.md#status-20261029)，执行索引见工作包索引（历史归档 `agent/plans/stabilization-v1.md`，见 `79ac51a~1`）。
 
 ### 0.1 当前有效规则、已确认目标与切换条件
 
-2026-11-02 统一源码准备入口见[检查点记录](../research/unified-candidate-preparation-2026-11-02.md)。现行目标以 ADR-0026 为准：认证/公开摘要/promotion v3、辅助 v2；有线 password、有线 QR、NEU password、NEU-2.4G password 四组认证，以及安装、NEU 网络、NEU-2.4G 网络三份辅助。下表及 0.3 的三组/v2 描述保留为 10 月 29 日至 P4 初版历史，不是新 Candidate 的验收矩阵。
+2026-11-02 统一源码准备入口见检查点记录（历史归档 `docs/research/unified-candidate-preparation-2026-11-02.md`，见 `79ac51a~1`）。现行目标以 ADR-0026 为准：认证/公开摘要/promotion v3、辅助 v2；有线 password、有线 QR、NEU password、NEU-2.4G password 四组认证，以及安装、NEU 网络、NEU-2.4G 网络三份辅助。下表及 0.3 的三组/v2 描述保留为 10 月 29 日至 P4 初版历史，不是新 Candidate 的验收矩阵。
 
 | 层次 | 当前解释 |
 |---|---|
-| 当前有效约束 | 现有安全、协议、正式 Candidate/live-gate/evidence/promotion 规范及工具继续生效；正式验收迁移以 [P4 v2 增量契约](../operations/bhk-acceptance.md) 为准，下文四组规则保留用于 v1 历史解释。历史执行步骤不构成重新迁移、重建或真实操作授权。 |
+| 当前有效约束 | 现有安全、协议、正式 Candidate/live-gate/evidence/promotion 规范及工具继续生效；正式验收迁移以 P4 v2 增量契约（历史归档 `docs/operations/bhk-acceptance.md`，见 `79ac51a~1`） 为准，下文四组规则保留用于 v1 历史解释。历史执行步骤不构成重新迁移、重建或真实操作授权。 |
 | 已确认目标 | 开发认证验证与正式验收分开；未来诊断采用产品默认系统 PKI；BHK 独立完成三组正式认证证据，NAS 不再是目标路线的强制依赖。 |
 | 切换条件 | P2/P4 的对应规范、ADR、实现与回归同步完成并验收后，分别切换其规则。此 roadmap 的批准不表示现有工具已经支持目标，也不自动接受尚为 proposed 的 ADR。 |
 
-2026-10-29 后续执行：P1 行为对照及 P2 实现/专项离线验收已交付。独立开发入口现按 [ADR-0017](../architecture/decisions/ADR-0017-development-auth-validation.md) 和[开发验证契约](../operations/development-validation.md)生效；这不授予真实运行权限。Windows 安装/junction 的历史缺口及 P4 后续复核见[当前状态](status.md#status-20261031-p4)。2026-10-31 [P4 v2 契约](../operations/bhk-acceptance.md) 的实现与离线验收已交付，报告及未覆盖项见 [P4 记录](../research/p4-bhk-gates-2026-10-31.md)；旧四组仅用于 v1 历史审计，当前发布输出禁止混入 v1。下一阶段为单独授权的 P5，新 Candidate 及正式证据尚未取得。
+2026-10-29 后续执行：P1 行为对照及 P2 实现/专项离线验收已交付。独立开发入口现按 [ADR-0017](../architecture/decisions/ADR-0017-development-auth-validation.md) 和开发验证契约（历史归档 `docs/operations/development-validation.md`，见 `79ac51a~1`）生效；这不授予真实运行权限。Windows 安装/junction 的历史缺口及 P4 后续复核见[当前状态](status.md#status-20261031-p4)。2026-10-31 P4 v2 契约（历史归档 `docs/operations/bhk-acceptance.md`，见 `79ac51a~1`） 的实现与离线验收已交付，报告及未覆盖项见 P4 记录（历史归档 `docs/research/p4-bhk-gates-2026-10-31.md`，见 `79ac51a~1`）；旧四组仅用于 v1 历史审计，当前发布输出禁止混入 v1。下一阶段为单独授权的 P5，新 Candidate 及正式证据尚未取得。
 
 D4–D15 证书与 CTL 专项诊断退出默认开发主线，代码、包、历史决策和结果全部保留。仅当新证据表明其直接阻塞产品认证，且明确了待区分的认证假设、所需观察与退出条件时，才重新安排相应工作。诊断安全与解析覆盖测试通过不等于服务端流程正确；受限诊断 TLS 失败也不能直接登记为产品默认系统 TLS 缺陷。不得默认继续扩展自建 Windows 信任引擎或通用 JavaScript 执行器。
 
-2026-11-01 执行更新：P4 残余 symlink 覆盖、新源码合入及正式 Candidate 构建/来源核验已完成，覆盖上段 10 月 31 日“新 Candidate 尚未取得”的历史状态。P5 当前进入同一 Candidate 的 BHK 安装辅助验收，之后才是另行授权的三组认证和 Wi-Fi 辅助窗口；具体身份与未完成项见 [P5 记录](../research/p5-readiness-2026-11-01.md#正式-candidate-与本机验收)。最终签名 tag、promotion 发布及公开 release 不在本次授权范围。
+2026-11-01 执行更新：P4 残余 symlink 覆盖、新源码合入及正式 Candidate 构建/来源核验已完成，覆盖上段 10 月 31 日“新 Candidate 尚未取得”的历史状态。P5 当前进入同一 Candidate 的 BHK 安装辅助验收，之后才是另行授权的三组认证和 Wi-Fi 辅助窗口；具体身份与未完成项见 P5 记录（历史归档 `docs/research/p5-readiness-2026-11-01.md`，见 `79ac51a~1`）。最终签名 tag、promotion 发布及公开 release 不在本次授权范围。
 
 ### 0.2 工作包、依赖与退出条件
 
-2026-11-02 最新下一步：QR 开发五步闭环已通过，退出码 0、最终 offline、无门禁失败，见[回执核验](../research/qr-continuation-progress-2026-11-02.md#后续窗口qr-开发闭环通过)。结合既有双 Wi-Fi 开发通过，转入统一源码差异、测试覆盖与剩余缺口审阅，准备新正式 Candidate 检查点；不再重复同包开发扫码。提交/推送/合并、正式 CI 构建、四组认证及三份辅助的真实验收仍需对应授权；旧 Candidate 和开发证据不能移作新 Candidate 证据。旧门禁失败具体原因仍未知，正式 QR 与 M3 不提升。以下同日“当前/下一步”保留为本次通过之前的历史执行记录。
+2026-11-02 最新下一步：QR 开发五步闭环已通过，退出码 0、最终 offline、无门禁失败，见回执核验（历史归档 `docs/research/qr-continuation-progress-2026-11-02.md`，见 `79ac51a~1`）。结合既有双 Wi-Fi 开发通过，转入统一源码差异、测试覆盖与剩余缺口审阅，准备新正式 Candidate 检查点；不再重复同包开发扫码。提交/推送/合并、正式 CI 构建、四组认证及三份辅助的真实验收仍需对应授权；旧 Candidate 和开发证据不能移作新 Candidate 证据。旧门禁失败具体原因仍未知，正式 QR 与 M3 不提升。以下同日“当前/下一步”保留为本次通过之前的历史执行记录。
 
-2026-11-02 当前下一步：门禁首因定位新包已完成离线验收和零网络 ready 预检，见[交付](../research/qr-continuation-progress-2026-11-02.md#当前交付门禁首因定位-v2)。只有重新建立目标账号 offline 及测试路径、取得新的单次授权后才进行真实 QR 验证；不自动重试或注销。旧窗口登录成功和注销未闭合事实保留，不提升正式状态。
+2026-11-02 当前下一步：门禁首因定位新包已完成离线验收和零网络 ready 预检，见交付（历史归档 `docs/research/qr-continuation-progress-2026-11-02.md`，见 `79ac51a~1`）。只有重新建立目标账号 offline 及测试路径、取得新的单次授权后才进行真实 QR 验证；不自动重试或注销。旧窗口登录成功和注销未闭合事实保留，不提升正式状态。
 
-2026-11-02 后续门禁修复：断开接口残留默认路由误拒绝已修正，新 QR 开发包零网络 preflight ready，见[当前入口](../research/qr-continuation-progress-2026-11-02.md#后续更新残留默认路由修复及当前可测试包)。后续单次窗口已结束：QR 命令和独立目标 online 核对通过，注销阶段门禁 blocked，最终会话未知。下一步离线核对门禁停止原因，不自动重试；详见[窗口结果](../research/qr-continuation-progress-2026-11-02.md#最新窗口登录通过注销阶段门禁停止)。下段旧包 topology_unavailable 不再作为当前阻塞，不因此提升真实能力或正式验收。
+2026-11-02 后续门禁修复：断开接口残留默认路由误拒绝已修正，新 QR 开发包零网络 preflight ready，见当前入口（历史归档 `docs/research/qr-continuation-progress-2026-11-02.md`，见 `79ac51a~1`）。后续单次窗口已结束：QR 命令和独立目标 online 核对通过，注销阶段门禁 blocked，最终会话未知。下一步离线核对门禁停止原因，不自动重试；详见窗口结果（历史归档 `docs/research/qr-continuation-progress-2026-11-02.md`，见 `79ac51a~1`）。下段旧包 topology_unavailable 不再作为当前阻塞，不因此提升真实能力或正式验收。
 
-2026-11-02 当前 QR 执行入口：[ADR-0028](../architecture/decisions/ADR-0028-qr-service-continuation.md) 的无 ticket service 接续与独立普通产品开发包已完成离线实现。两端回归、Linux race/fuzz、六平台构建和包绑定通过；本机零网络 preflight 为 topology_unavailable，未进行真实请求。完整结果及未覆盖项见[实施记录](../research/qr-continuation-progress-2026-11-02.md)。下一步是重新建立并确认有线测试路径、另行授权一次私有终端 QR 开发窗口；不得沿用浏览器代理路径或历史地址。真实 QR 结果明确后才统一新 Candidate，重新取得全部正式证据。以下按日期保留此前调查与顺序记录，不代表仍需重复采集。
+2026-11-02 当前 QR 执行入口：[ADR-0028](../architecture/decisions/ADR-0028-qr-service-continuation.md) 的无 ticket service 接续与独立普通产品开发包已完成离线实现。两端回归、Linux race/fuzz、六平台构建和包绑定通过；本机零网络 preflight 为 topology_unavailable，未进行真实请求。完整结果及未覆盖项见实施记录（历史归档 `docs/research/qr-continuation-progress-2026-11-02.md`，见 `79ac51a~1`）。下一步是重新建立并确认有线测试路径、另行授权一次私有终端 QR 开发窗口；不得沿用浏览器代理路径或历史地址。真实 QR 结果明确后才统一新 Candidate，重新取得全部正式证据。以下按日期保留此前调查与顺序记录，不代表仍需重复采集。
 
-2026-11-01 QR 主线恢复：双 Wi-Fi 开发验证后，维护者批准 [ADR-0027](../architecture/decisions/ADR-0027-browser-qr-contract.md)。先核对网页契约与固定版本 QR 实现，再决定最小修复；旧失败摘要可能合并 QR 后的 status 错误，不能定位为轮询失败。离线准备、缺失材料及剩余授权见[QR 研究记录](../research/qr-browser-contract-2026-11-01.md)。后续无痕桌面扫码对照须单次授权；产品普通状态查询确认目标身份后才注销，不网页注销或手机抓包。当前无已证实产品根因，不生成猜测修复包，不沿用历史真实授权。
+2026-11-01 QR 主线恢复：双 Wi-Fi 开发验证后，维护者批准 [ADR-0027](../architecture/decisions/ADR-0027-browser-qr-contract.md)。先核对网页契约与固定版本 QR 实现，再决定最小修复；旧失败摘要可能合并 QR 后的 status 错误，不能定位为轮询失败。离线准备、缺失材料及剩余授权见QR 研究记录（历史归档 `docs/research/qr-browser-contract-2026-11-01.md`，见 `79ac51a~1`）。后续无痕桌面扫码对照须单次授权；产品普通状态查询确认目标身份后才注销，不网页注销或手机抓包。当前无已证实产品根因，不生成猜测修复包，不沿用历史真实授权。
 
 2026-11-01 后续需求（仅记录，暂不实现）：维护者提出校园网有线接入自有无线路由器时，其下游 SSID 可以自定义。未来应支持显式指定此类测试路径，不把学校公布的 SSID 集合等同于所有可用接入方式。后续工作须区分桥接/NAT、源地址与校园侧会话身份、状态/注销影响范围及证据场景，不能只增加任意名称白名单就宣称等价。该需求不改变本轮 NEU、NEU-2.4G 验收范围或当前门禁；公共产品枚举/扫描本身不按校园 SSID 白名单隐藏接口。
 
-2026-11-01 双 Wi-Fi 后续：维护者批准 [ADR-0026](../architecture/decisions/ADR-0026-bound-scan-dual-wifi.md)。定向扫描、SSID、认证 v3/辅助 v2/promotion v3 迁移及独立开发包已离线交付，见[实施记录](../research/wifi-bound-progress-2026-11-01.md)。NEU、NEU-2.4G 两个单独授权的开发窗口均已回传辅助及 password_core 全 pass，明确非发布证据；双 Wi-Fi 开发验证已闭合，既有离线检查限制继续单列。NEU-Mobile 与自定义 SSID 暂缓；下一发布依赖是 QR 收敛，之后再统一新 Candidate。当前目标为四组认证和三份辅助，覆盖下方旧三组目标；正式验收尚未完成，不继承开发通过记录。旧四组/三组记录按日期保留。
+2026-11-01 双 Wi-Fi 后续：维护者批准 [ADR-0026](../architecture/decisions/ADR-0026-bound-scan-dual-wifi.md)。定向扫描、SSID、认证 v3/辅助 v2/promotion v3 迁移及独立开发包已离线交付，见实施记录（历史归档 `docs/research/wifi-bound-progress-2026-11-01.md`，见 `79ac51a~1`）。NEU、NEU-2.4G 两个单独授权的开发窗口均已回传辅助及 password_core 全 pass，明确非发布证据；双 Wi-Fi 开发验证已闭合，既有离线检查限制继续单列。NEU-Mobile 与自定义 SSID 暂缓；下一发布依赖是 QR 收敛，之后再统一新 Candidate。当前目标为四组认证和三份辅助，覆盖下方旧三组目标；正式验收尚未完成，不继承开发通过记录。旧四组/三组记录按日期保留。
 
 2026-11-01 最新执行顺序：维护者选择暂缓 QR，先验收同一 Candidate 的 Wi-Fi 辅助及 password_core。先备齐本地文件与断网说明；断开有线后，一次辅助完整通过才进入一次密码套件，失败停止，恢复管理连接后再核验回执。QR 保持未完成的发布必需项，不以调整顺序免除门禁；下段“先处理 QR”的记录保留为调整前安排。
 
-2026-11-01 QR 后续：第一次正式有线 terminal_qr 在扫码后的登录步骤返回 protocol_changed，尚未建立最终会话状态；先处理 [QR 协议证据缺口](../research/p5-readiness-2026-11-01.md#有线正式-terminal_qr-失败回执)，不重复同包或自动推进 Wi-Fi。下段是 QR 窗口之前的通过项与顺序记录；有线密码及安装通过保留，后续修复若改变 Candidate 则不能跨 Candidate 复用证据。
+2026-11-01 QR 后续：第一次正式有线 terminal_qr 在扫码后的登录步骤返回 protocol_changed，尚未建立最终会话状态；先处理 QR 协议证据缺口（历史归档 `docs/research/p5-readiness-2026-11-01.md`，见 `79ac51a~1`），不重复同包或自动推进 Wi-Fi。下段是 QR 窗口之前的通过项与顺序记录；有线密码及安装通过保留，后续修复若改变 Candidate 则不能跨 Candidate 复用证据。
 
-2026-11-01 验收进展：同一正式 Candidate 的 BHK 安装辅助及有线 password_core 已通过。下一待授权项为有线 terminal QR，之后完成 Wi-Fi 辅助与 password_core；三组认证、两份辅助摘要及 promotion 人工审阅尚未全部闭合。依据见 [P5 回执](../research/p5-readiness-2026-11-01.md#有线正式-password_core-回执)，不重复已通过的有线密码窗口。
+2026-11-01 验收进展：同一正式 Candidate 的 BHK 安装辅助及有线 password_core 已通过。下一待授权项为有线 terminal QR，之后完成 Wi-Fi 辅助与 password_core；三组认证、两份辅助摘要及 promotion 人工审阅尚未全部闭合。依据见 P5 回执（历史归档 `docs/research/p5-readiness-2026-11-01.md`，见 `79ac51a~1`），不重复已通过的有线密码窗口。
 
 | 阶段 / WP | 依赖 | 工作与交付 | 退出条件 |
 |---|---|---|---|
@@ -62,7 +64,7 @@ D4–D15 证书与 CTL 专项诊断退出默认开发主线，代码、包、历
 | P1 / `WP-AUTH-BASELINE` | P0 | 本地 v0.1.3 为主要对照，归档桌面版本为辅助；核对匿名入口、ac_id/service、TLS、Cookie 会话、页面/脚本取键、加密、表单、重定向、activation、最终状态。 | 形成逐项“相同 / 差异 / 未知”矩阵，关联源码与可区分假设的验证方法；未证明的根因保持未知。 |
 | P2 / `WP-AUTH-VALIDATION-PATH` | P1 | 先更新对应协议、安全、开发验证/evidence 规范及 ADR，再实现产品等价的最小观测与源码/哈希绑定的开发验证路径。 | 合成回归证明观测不改变请求语义、凭据处理和成功判据；开发回执与正式 Candidate evidence 分开；当前有效规则的切换有完整验收记录。 |
 | P3 / `WP-AUTH-MINIMAL-FIX` | P1、P2 | 对独立复现和规范共同支持的缺陷增加回归并最小修复共享认证；取键语义变化先形成规范决策。 | 正常与负面合成场景通过；另行授权的开发认证验证完成目标账号状态闭环。失败按环境、实现或协议证据不足分类，不放宽期望或安全限制求通过。 |
-| P4 / `WP-AUTH-BHK-GATES` | P0；可与 P1–P3 离线工作并行，协调共享文档 | 同步迁移发布/实验室/真实验证/认证能力/evidence 规范、相关 ADR、runner/schema、promotion 及回归，落实下述三组目标。 | 三组 v2 认证及安装/Wi-Fi 两项辅助门禁被各层一致接受；helper 自绑定、测试路径监测、历史 v1 只读审计与负面回归闭合；Windows 安装/junction 离线缺口解决。详见 [P4 契约](../operations/bhk-acceptance.md)，不把历史 Linux/NAS 结果改写为 Windows。 |
+| P4 / `WP-AUTH-BHK-GATES` | P0；可与 P1–P3 离线工作并行，协调共享文档 | 同步迁移发布/实验室/真实验证/认证能力/evidence 规范、相关 ADR、runner/schema、promotion 及回归，落实下述三组目标。 | 三组 v2 认证及安装/Wi-Fi 两项辅助门禁被各层一致接受；helper 自绑定、测试路径监测、历史 v1 只读审计与负面回归闭合；Windows 安装/junction 离线缺口解决。详见 P4 契约（历史归档 `docs/operations/bhk-acceptance.md`，见 `79ac51a~1`），不把历史 Linux/NAS 结果改写为 Windows。 |
 | P5 / `WP-AUTH-CANDIDATE-ACCEPTANCE` | P3、P4；现行其他发布 hard gate | 完成全仓质量门禁、六平台构建及原生安装验证；经后续授权流程进入受保护 main 和正式 CI，产生并验收新不可变 Candidate。 | Candidate 身份、正式 evidence、promotion 与签名发布条件全部闭合后才更新对应里程碑；开发登录成功不能替代正式验证。 |
 
 P1 先做只读行为对照，不默认运行旧版登录或读取旧凭据。历史研究引用与当前 tag 的提交映射另行核对；不能唯一识别最早 Gemini 版本时保留不确定性，不因名称不确定停止可进行的源码比较。P3 不预设首键、第二键正确，也不预设所有多键页面均应拒绝；必须核对实际使用关系、会话和提交上下文，不能仅凭 HTTP 500 断定公钥错误。
@@ -115,7 +117,7 @@ Linux 保留共享实现、合成测试、race 和原生安装门禁；无真实
 
 - 第一执行窗口只做只读冻结前检，不创建提交或修改 refs。
 - 高风险动作分别确认：凭据、网络/会话、历史重写、强制推送、仓库改名、规则保护、正式发布、敏感备份删除。
-- GitHub 仓库最终为 `UnbalancedCat/ipgw-meta`。2026-10-28 迁移后，权威源码目录为 BHKDesktop `D:\project\Go\IPGW-Meta`；开发入口见[本机开发与合成测试](../operations/development.md)。
+- GitHub 仓库最终为 `UnbalancedCat/ipgw-meta`。2026-10-28 迁移后，权威源码目录为 BHKDesktop `D:\project\Go\IPGW-Meta`；开发入口见本机开发与合成测试（历史归档 `docs/operations/development.md`，见 `79ac51a~1`）。
 - 迁移前的 `D:\project\Go\ipgw-meta-clean` 约定属于笔记本历史；台式机旧仓库已归档为 `D:\project\Go\IPGW-Meta.archive-20261028-165538`。不得按历史路径重新迁移或归档当前工作区。
 - `v1.0.0` 使用专用 SSH 签名 annotated tag，并为候选和发布资产生成 GitHub artifact attestation。
 - 历史清理和小写改名后严格保护 `main`：要求 PR、严格 CI、签名提交，阻止删除和 force-push，并约束 `v*` tag 更新/删除。
@@ -426,7 +428,7 @@ runner 退出码：0 suite pass；10 gate fail；11 blocked；12 security reject
 
 ### 4.4 NAS/BHK 拓扑
 
-以下保留原 NAS 实验室拓扑及迁移前职责描述。BHKDesktop 当前已是本机开发主机，WSL 可执行离线 Linux 开发/测试，见[本机开发入口](../operations/development.md)；“只协调/不放源码/WSL 只做准备”不适用于当前权威开发目录。正式测试面隔离规则未因此取消；BHK 三组发布目标须待 P4 生效。
+以下保留原 NAS 实验室拓扑及迁移前职责描述。BHKDesktop 当前已是本机开发主机，WSL 可执行离线 Linux 开发/测试，见本机开发入口（历史归档 `docs/operations/development.md`，见 `79ac51a~1`）；“只协调/不放源码/WSL 只做准备”不适用于当前权威开发目录。正式测试面隔离规则未因此取消；BHK 三组发布目标须待 P4 生效。
 
 ```mermaid
 flowchart LR

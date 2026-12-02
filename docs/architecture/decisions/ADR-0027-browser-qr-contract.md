@@ -13,7 +13,7 @@ status: accepted
 
 先核对已有网页材料和固定版本外部源码，形成 UUID/service/会话、轮询状态、确认跳转、activation 与状态核对矩阵。第三方代码和官方操作教程不能代替本轮 IPGW 网页协议证据。缺失脚本不主动从登录站点抓取。
 
-未来真实网页窗口必须独立授权：新无痕会话、维护者私密扫码和原始 Network 检查，Agent 只接收允许的脱敏投影。限定一次网页 QR 登录、三次普通产品 status，以及仅在目标账号在线证明成立后的一次产品 logout；无自动重试、刷新二维码、网页注销或 CAS 退出。具体操作、时间与恢复边界见[QR 浏览器约定](../../operations/browser-comparison.md#browser-qr-comparison)。
+未来真实网页窗口必须独立授权：新无痕会话、维护者私密扫码和原始 Network 检查，Agent 只接收允许的脱敏投影。限定一次网页 QR 登录、三次普通产品 status，以及仅在目标账号在线证明成立后的一次产品 logout；无自动重试、刷新二维码、网页注销或 CAS 退出。具体操作、时间与恢复边界见QR 浏览器约定（历史归档 `docs/operations/browser-comparison.md`，见 `79ac51a~1`）。
 
 手机只用于正常扫码确认，不安装拦截证书、不抓手机流量。桌面看不到完整手机请求链，必须标为未观察。二维码、UUID、Cookie、ticket、原始认证响应、完整 URL、HAR 均不持久化或提供给 Agent；私密操作期间暂停页面读取及截图。
 

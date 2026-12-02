@@ -7,7 +7,7 @@ status: accepted
 
 # ADR-0019：产品等价匿名提交上下文
 
-维护者于 2026-10-30 确认 [P3 匿名上下文范围](../../operations/development-validation.md#p3-anonymous-context-proposal)，批准连续离线实施、两端合成回归、独立打包和自检。真实匿名窗口仍需新的单次授权。产品 SDK/CLI、选键语义、默认系统 PKI 和正式认证判据不变；ADR-0018 的 password 观察禁止读取正文/header/query 的规则不变。
+维护者于 2026-10-30 确认 P3 匿名上下文范围（历史归档 `docs/operations/development-validation.md`，见 `79ac51a~1`），批准连续离线实施、两端合成回归、独立打包和自检。真实匿名窗口仍需新的单次授权。产品 SDK/CLI、选键语义、默认系统 PKI 和正式认证判据不变；ADR-0018 的 password 观察禁止读取正文/header/query 的规则不变。
 
 复用 ADR-0017 的 SDK 匿名流程及已建立的内存响应观察，仅对 SDK 实际完整消费的成功页面/脚本做有界分析，不额外获取被短路的脚本。保持 provider 永远拒绝、零真实凭据/profile/POST/activation/logout。来源分类、表单目标关系及当前 parser 首次文本匹配的局部映射采用独立 auth-context-dev 身份和 schema 1，不改写旧回执或旧包。
 

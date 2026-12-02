@@ -1,9 +1,15 @@
 ---
-plan_id: IPGW-META-V1
-revision: 2026-08-28-r2
+plan_id: IPGW-META-1X
+revision: 2026-12-01
 ---
 
 # 架构决策记录
+
+> **2026-11-30 发布流程精简说明（提交 `79ac51a`）**：
+> - `ADR-0007`（不可变 Candidate 晋升链）与 `ADR-0025`（BHK v2 正式验收与辅助门禁）中的发布门禁条款已被现行 [发布操作手册](../../operations/release.md) 替代；
+> - `ADR-0026` 中与旧 Candidate/promotion v3 绑定的门禁条款已随流程精简归档，但其产品契约（`network scan --scope bound` 显式定向扫描与按 SSID 分别记录能力）继续生效；`NEU-2.4G` 双 Wi-Fi 验收要求按 [认证能力矩阵](../../compatibility/auth-capabilities.md) 跟踪；
+> - `ADR-0028` 的网关 QR 无 ticket service 有界接续契约继续生效。
+> - 历史 ADR 文本中指向已移除开发验证/BHK/evidence 文档的引用保留作历史记录（见 Git 历史 `79ac51a~1` 与归档分支 `archive/adr-0029-path-relevance`）。
 
 | ADR | 状态 | 决策 |
 |---|---|---|
@@ -13,7 +19,7 @@ revision: 2026-08-28-r2
 | [ADR-0004](ADR-0004-challenge-model.md) | accepted | QR 与验证码统一人工挑战模型 |
 | [ADR-0005](ADR-0005-docs-authority.md) | accepted | `docs/` 唯一规范源、`agent/` 派生索引 |
 | [ADR-0006](ADR-0006-transactional-config-migration.md) | accepted | 旧凭据显式决策、无秘密 journal 与可恢复迁移事务 |
-| [ADR-0007](ADR-0007-immutable-candidate-promotion.md) | accepted | 一次构建的不可变候选与原样晋升 |
+| [ADR-0007](ADR-0007-immutable-candidate-promotion.md) | superseded (2026-11-30) | 一次构建的不可变候选与原样晋升（现行发布流程见 [release.md](../../operations/release.md)） |
 | [ADR-0008](ADR-0008-offline-transactional-installer.md) | accepted | 离线 acquisition 与事务安装共用验证链 |
 | [ADR-0009](ADR-0009-separated-live-test-plane.md) | accepted | 真实认证分离管理面、测试面与私有交互面 |
 | [ADR-0010](ADR-0010-macos-trusted-system-path-alias.md) | accepted | macOS 固定 `/var` 系统别名作为受验证路径锚点 |
@@ -31,8 +37,8 @@ revision: 2026-08-28-r2
 | [ADR-0022](ADR-0022-development-logout-structure.md) | accepted | 独立开发入口的有界注销响应结构观察 |
 | [ADR-0023](ADR-0023-browser-logout-comparison.md) | accepted | Chrome 注销对照、维护者先脱敏与独立状态确认 |
 | [ADR-0024](ADR-0024-logout-explicit-callback.md) | accepted | 共享注销显式callback，保持既有业务与offline判据 |
-| [ADR-0025](ADR-0025-bhk-formal-acceptance.md) | accepted | BHK v2 正式认证、执行者绑定与辅助发布门禁 |
-| [ADR-0026](ADR-0026-bound-scan-dual-wifi.md) | accepted | 显式定向扫描、真实 SSID 核对及双 Wi-Fi 验收 |
+| [ADR-0025](ADR-0025-bhk-formal-acceptance.md) | superseded (2026-11-30) | BHK v2 正式认证、执行者绑定与辅助发布门禁（现行发布流程见 [release.md](../../operations/release.md)） |
+| [ADR-0026](ADR-0026-bound-scan-dual-wifi.md) | accepted（门禁条款部分替代） | 显式定向扫描、真实 SSID 核对及双 Wi-Fi 验收（定向扫描契约继续生效，发布流程见 [release.md](../../operations/release.md)） |
 | [ADR-0027](ADR-0027-browser-qr-contract.md) | accepted | 网页 QR 契约优先、无痕桌面对照与独立状态证明 |
 | [ADR-0028](ADR-0028-qr-service-continuation.md) | accepted | QR 无 ticket service 的有界接续与独立开发验证 |
 | [ADR-0029](ADR-0029-gateway-key-auth.md) | accepted | 官方 `ipgw-key` 网关密钥认证（`AuthMethodKey`） |

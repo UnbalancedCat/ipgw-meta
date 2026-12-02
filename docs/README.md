@@ -15,7 +15,7 @@
 - [配置迁移手册](operations/config-migration.md)
 - [离线安装规范](operations/offline-install.md)
 - [发布手册](operations/release.md)
-- [白天现网验收清单（1.1 / 1.2 / 1.3）](operations/daytime-verification-checklist.md)
+- [校园网现网验收清单（拟发布 `v1.3.0`）](operations/daytime-verification-checklist.md)
 - [无 GUI / 无人值守认证手册](runbooks/headless-auth.md)
 - [功能与兼容迁移矩阵（v1 / 1.x）](upgrade/migration-matrix.md)
 - [1.x 完整 Roadmap](upgrade/roadmap.md)

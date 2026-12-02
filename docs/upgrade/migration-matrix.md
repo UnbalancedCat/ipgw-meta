@@ -38,8 +38,9 @@ revision: 2026-08-28-r2
 ## MIG-CRED-001：旧凭据存储与参数密码
 
 - 旧风险：Base64 配置和命令行参数可能泄露密码。
-- v1 目标：使用 keyring、env、权限受限文件或 TTY prompt；YAML 只保存 provider 引用。
-- 入口与阶段：app/provider，M2。
+- v1 / 1.x 目标：现代入口使用 keyring、env、权限受限文件或 TTY prompt；YAML 只保存 provider 引用，禁止明文存储密码与 Gateway Key。
+- Legacy 1.x 兼容：`ipgw-legacy` 在 1.x 周期内继续接受 `-p` 参数以兼容既有脚本，但会在 `stderr` 明确提示 shell 历史泄露风险，建议迁移到 `env` / `file` / `keyring` provider 或 `ipgw-meta`（详见 [CLI 参考](../reference/cli.md)）。
+- 入口与阶段：app/provider/legacy，M2。
 
 ## MIG-MODE-001：三入口模式切换
 

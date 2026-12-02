@@ -12,9 +12,9 @@ revision: 2026-12-01
 | 版本 | 迁移项 / ADR | 核心能力 | 协议与安全边界 | 验收状态 |
 |---|---|---|---|---|
 | **v1.0.0** | M0–M3 | 核心 Go SDK、三入口（`ipgw` / `ipgw-meta` / `ipgw-legacy`）、HTTPS-only CAS password / QR、`profile` 与迁移、离线事务安装器 | `PROTO-LOGIN-001`、`PROTO-REDIRECT-001`、`SEC-SECRET-001` | 已发布 |
-| **v1.1** | `MIG-SESSION-001`<br>`MIG-USAGE-001` | `:8800` 自助服务 `DashboardSession`；`ipgw-meta session {list, kick}`、`account [summary]`；`ipgw-legacy kick`、`info -a/-i/-d` | `PROTO-DASHBOARD-001`（HTTPS-only、`:8800` SSO `ticket` 截获、内存会话不落盘、强校验 `ExpectedUsername`） | 代码与合成测试完成；`:8800` SSO 已验证至凭据边界；待白天 TTY 实测 `/home` DOM |
-| **v1.2** | `MIG-BILL-001` | `:8800` 分页只读历史：上网明细（`/log/detail`）、结算账单（`/log/check-out`）、缴费/充值记录（`/log/pay`，只读不含支付）；`ipgw-meta account {usage, bills, recharges}` 与 `ipgw-legacy info -l/-b/-r/-a` | DOM 严格校验页面 `<title>` 与列结构，数值遵循 `JSON-VALUE-001`（整型字节/秒、`Money` minor units、UTC RFC3339） | Overnight 实现与合成测试；待白天实测分页 DOM |
-| **v1.3** | `ADR-0029`<br>深澜业务错误提示 | 1. 官方 **`ipgw-key`** 认证（`AuthMethodKey` / `login --method key`），面向无头服务器与无人值守场景<br>2. 深澜常见业务错误脱敏分类（`E2616` 欠费、`no_response_data_error`、设备上限 → 固定白名单 `help_id`） | 显式选择不隐式回退；Key 通过 `CredentialProvider` 托管，严禁 CLI 明文参数与 URL 泄露；严格保持 `PROTO-LOGIN-001` 与 `SEC-LOG-001` | Overnight 完成 ADR/实现/合成测试（`synthetic_covered + live_unverified`）；待白天现网校准 |
+| **v1.1** | `MIG-SESSION-001`<br>`MIG-USAGE-001` | `:8800` 自助服务 `DashboardSession`；`ipgw-meta session {list, kick}`、`account [summary]`；`ipgw-legacy kick`、`info -a/-i/-d` | `PROTO-DASHBOARD-001`（HTTPS-only、`:8800` SSO `ticket` 截获、内存会话不落盘、强校验 `ExpectedUsername`） | 已合入 `main`（随 `v1.3.0` 交付）；有线 + `NEU` + `NEU-2.4G` 密码路径 `live_verified`，`:8800` QR 轮询 `live_unverified` |
+| **v1.2** | `MIG-BILL-001` | `:8800` 分页只读历史：上网明细（`/log/detail`）、结算账单（`/log/check-out`）、缴费/充值记录（`/log/pay`，只读不含支付）；`ipgw-meta account {usage, bills, recharges}` 与 `ipgw-legacy info -l/-b/-r/-a` | DOM 严格校验页面 `<title>` 与列结构，数值遵循 `JSON-VALUE-001`（整型字节/秒、`Money` minor units、UTC RFC3339） | 已合入 `main`（随 `v1.3.0` 交付）；有线 + `NEU` + `NEU-2.4G` 密码路径 `live_verified` |
+| **v1.3** | `ADR-0029`<br>深澜业务错误提示 | 1. 官方 **`ipgw-key`** 认证（`AuthMethodKey` / `login --method key`），面向无头服务器与无人值守场景<br>2. 深澜常见业务错误脱敏分类（`E2616` 欠费、`no_response_data_error`、设备上限 → 固定白名单 `help_id`） | 显式选择不隐式回退；Key 通过 `CredentialProvider` 托管，严禁 CLI 明文参数与 URL 泄露；严格保持 `PROTO-LOGIN-001` 与 `SEC-LOG-001`；Key 仅用于网关登录 | 已合入 `main`（待打 `v1.3.0` tag）；有线 + `NEU` + `NEU-2.4G` 已完成 2026-12-02 现网复核并留存脱敏摘要 |
 
 ## 后续备选（未承诺排期）
 

@@ -5,7 +5,7 @@ revision: 2026-08-28-r2
 
 # 安全边界
 
-P2 独立开发工具的同轮内存会话、私有交互、源码绑定与系统 DNS/PKI 边界见 [开发验证安全约定](../operations/development-validation.md#sec-dev-transport-001产品传输与本地测试路径)。该入口不扩大产品信任、不读取或输出 CTL，也不使历史单次授权续期；本页秘密和 HTTPS 约束仍全部适用。
+历史 P2 独立开发验证的同轮内存会话、私有交互与系统 DNS/PKI 边界（已归档于 Git 历史 `79ac51a~1`）不扩大产品信任、不读取或输出 CTL；本页秘密和 HTTPS 约束始终全部适用。
 
 P3 静态取键使用 [ADR-0021](decisions/ADR-0021-cas-key-use-relation.md) 的有界内存分析；不执行脚本，不使用 Windows 信任诊断或 JS 运行时。来源/关系/结构不完整时在凭据读取前停止，输出不包含 AST、原始错误或公钥。
 
@@ -31,7 +31,7 @@ Unix 私密文件路径拒绝用户可控的父目录 symlink 和最终文件 sy
 
 M0 与本节的未完成外部事项必须继续如实跟踪，但不再作为 Candidate、Promotion、release 或真实验收的状态门禁；精确风险接受和仍保留的独立 hard gate 见 [`ADR-0011`](decisions/ADR-0011-nonblocking-m0-governance.md)。新的可达秘密、有效凭据、secret scan finding 或泄漏测试失败仍必须立即 fail closed，本例外只适用于已经失去 ref 可达性的既知旧对象及其外部缓存处置。
 
-2026-08-27 的隔离镜像演练、tag 映射及 `refs/codex` tree-ref 陷阱记录在 [`EVID-HISTORY-DRYRUN-001`](../evidence/2026-08-27-history-rewrite-dry-run.md#evid-history-dryrun-001历史重写隔离演练)；该记录不代表真实 refs 或远端已清理。
+2026-08-27 的隔离镜像演练、tag 映射及 `refs/codex` tree-ref 陷阱记录为 `EVID-HISTORY-DRYRUN-001`（历史归档于 Git 历史 `79ac51a~1`）；该记录不代表真实 refs 或远端已清理。
 
 ## SEC-TRANSPORT-001：秘密不经 HTTP
 
@@ -45,9 +45,9 @@ CAS 页面要求的 RSA PKCS#1 v1.5 字段是 HTTPS 内的协议兼容封装，�
 
 结构化事件仅包含阶段、耗时、脱敏结果、错误码和无秘密的网络类别。用户名默认不记录；IP 仅在用户明确请求的业务输出中出现。错误消息不能包含完整 URL、表单、header 或响应体。自动化测试必须对 stdout、stderr、JSON 和 Observer 做 canary 泄漏断言。
 
-## SEC-UPDATE-001：自更新冻结
+## SEC-UPDATE-001：客户端内置自更新冻结
 
-v1 暂时禁用自更新及发布入口。恢复前必须满足 `REL-UPDATE-001`：签名 manifest、校验和、严格大小限制、临时文件验证、原子替换、失败回滚和跨平台验收。
+v1 / 1.x 暂时禁用客户端内置自更新命令（不影响受保护 tag 触发的标准发布流水线）。恢复内置自更新前必须满足 `REL-UPDATE-001`：签名 manifest、校验和、严格大小限制、临时文件验证、原子替换、失败回滚和跨平台验收。
 
 ## SEC-REPORT-001：安全失败语义
 
