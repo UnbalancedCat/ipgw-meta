@@ -71,7 +71,7 @@ func (c *Client) Login(ctx context.Context, request LoginRequest) (result LoginR
 	if request.Switch == "" {
 		request.Switch = SwitchRefuse
 	}
-	if request.Method != AuthMethodPassword && request.Method != AuthMethodTerminalQR && request.Method != AuthMethodKey {
+	if request.Method != AuthMethodPassword && request.Method != AuthMethodTerminalQR && request.Method != AuthMethodKey && request.Method != AuthMethodSMS {
 		return LoginResult{}, newError(CodeUnsupported, "authentication method is not supported", false, nil)
 	}
 	if request.QRProvider != "" && request.QRProvider != QRProviderWeChat && request.QRProvider != QRProviderNEU {
@@ -140,6 +140,8 @@ func (c *Client) Login(ctx context.Context, request LoginRequest) (result LoginR
 		return c.passwordLogin(ctx, client, request, loginURL, serviceURL, acID, page, pageData)
 	case AuthMethodTerminalQR:
 		return c.qrLogin(ctx, client, request, serviceURL, acID, page)
+	case AuthMethodSMS:
+		return c.smsLogin(ctx, client, request, serviceURL, acID)
 	default:
 		return LoginResult{}, newError(CodeUnsupported, "authentication method is not supported", false, nil)
 	}

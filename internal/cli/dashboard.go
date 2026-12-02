@@ -35,6 +35,9 @@ func (r commandRuntime) runSessionList(ctx context.Context, args []string) int {
 	if auth.method == ipgw.AuthMethodTerminalQR && (r.render.mode == outputJSON || !r.isTTY) {
 		return r.render.failure(command, terminalQRInteractionRequired())
 	}
+	if auth.method == ipgw.AuthMethodSMS && (r.render.mode == outputJSON || !r.isTTY) {
+		return r.render.failure(command, smsInteractionRequired())
+	}
 	session, err := r.openDashboard(ctx, auth, "", nil)
 	if err != nil {
 		return r.render.failure(command, err)
@@ -108,6 +111,9 @@ func (r commandRuntime) runAccount(ctx context.Context, args []string) int {
 	}
 	if auth.method == ipgw.AuthMethodTerminalQR && (r.render.mode == outputJSON || !r.isTTY) {
 		return r.render.failure(command, terminalQRInteractionRequired())
+	}
+	if auth.method == ipgw.AuthMethodSMS && (r.render.mode == outputJSON || !r.isTTY) {
+		return r.render.failure(command, smsInteractionRequired())
 	}
 	session, err := r.openDashboard(ctx, auth, "", nil)
 	if err != nil {
@@ -479,6 +485,9 @@ func (r commandRuntime) executeKick(
 	if auth.method == ipgw.AuthMethodTerminalQR && (r.render.mode == outputJSON || !r.isTTY) {
 		return r.render.failure(command, terminalQRInteractionRequired())
 	}
+	if auth.method == ipgw.AuthMethodSMS && (r.render.mode == outputJSON || !r.isTTY) {
+		return r.render.failure(command, smsInteractionRequired())
+	}
 	interactive := r.isTTY && r.render.mode == outputHuman
 	if all && !yes && !interactive {
 		return r.render.failure(command, invalidArgument(fmt.Errorf("--all requires --yes in non-interactive or JSON mode")))
@@ -543,6 +552,11 @@ func (r commandRuntime) openDashboard(
 		presenter := newQRPresenter(r.render.err, auth.qrImage)
 		defer presenter.Cleanup()
 		options.Interactions = presenter
+	}
+	if auth.method == ipgw.AuthMethodSMS && r.isTTY && r.render.mode == outputHuman {
+		smsHandler := newSMSPresenter(r.input, r.render.err)
+		defer smsHandler.Cleanup()
+		options.SMSInteractions = smsHandler
 	}
 	return r.gateway.OpenDashboard(ctx, options)
 }
@@ -1012,8 +1026,10 @@ func parseAuthMethodValue(raw string) (ipgw.AuthMethod, error) {
 		return ipgw.AuthMethodPassword, nil
 	case "qr":
 		return ipgw.AuthMethodTerminalQR, nil
+	case "sms":
+		return ipgw.AuthMethodSMS, nil
 	default:
-		return "", fmt.Errorf("--method must be password or qr")
+		return "", fmt.Errorf("--method must be password, qr, or sms")
 	}
 }
 

@@ -28,6 +28,7 @@ type LoginOptions struct {
 	Method           ipgw.AuthMethod
 	QRProvider       ipgw.QRProvider
 	Interactions     ipgw.InteractionHandler
+	SMSInteractions  ipgw.SMSInteractionHandler
 	ExpectedUsername string
 	Credentials      ipgw.CredentialProvider
 }
@@ -37,6 +38,7 @@ type DashboardOptions struct {
 	Method           ipgw.AuthMethod
 	QRProvider       ipgw.QRProvider
 	Interactions     ipgw.InteractionHandler
+	SMSInteractions  ipgw.SMSInteractionHandler
 	ExpectedUsername string
 	Credentials      ipgw.CredentialProvider
 }
@@ -139,6 +141,7 @@ func (s *Service) Login(ctx context.Context, options LoginOptions) (ipgw.LoginRe
 	return client.Login(ctx, ipgw.LoginRequest{
 		Method: method, QRProvider: qrProvider, ExpectedUsername: profile.Username,
 		Credentials: credentials, Switch: switchPolicy, Interactions: options.Interactions,
+		SMSInteractions: options.SMSInteractions,
 	})
 }
 
@@ -316,6 +319,7 @@ func (s *Service) OpenDashboard(ctx context.Context, options DashboardOptions) (
 		ExpectedUsername: profile.Username,
 		Credentials:      credentials,
 		Interactions:     options.Interactions,
+		SMSInteractions:  options.SMSInteractions,
 	})
 }
 
