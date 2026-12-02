@@ -25,23 +25,23 @@ IPGW-Meta 是对 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的安全重构�
 
 ## 安装
 
-### 方式一：下载预编译发布包（推荐）
+### 一键安装（推荐）
 
-前往 [GitHub Releases](https://github.com/UnbalancedCat/ipgw-meta/releases/latest) 下载对应平台归档（支持 Windows / Linux / macOS 的 `amd64` 与 `arm64`）与 `SHA256SUMS`，按平台执行离线校验原子安装：
+脚本会自动从 [GitHub Releases](https://github.com/UnbalancedCat/ipgw-meta/releases/latest) 拉取对应平台归档与 `SHA256SUMS`，完成校验后原子安装 `ipgw`、`ipgw-meta`、`ipgw-legacy` 三入口：
 
 **Windows (PowerShell)：**
 ```powershell
-.\install.ps1 -BundlePath C:\abs\path\ipgw-meta-windows-amd64.zip -BundleSha256 <SHA256>
+irm https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.ps1 | iex
 ```
 
 **Linux / macOS：**
 ```shell
-./install.sh --bundle /abs/path/ipgw-meta-linux-amd64.tar.gz --bundle-sha256 <SHA256>
+curl -fsSL https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.sh | bash
 ```
 
-> 也可直接解压归档，将 `ipgw`、`ipgw-meta`、`ipgw-legacy` 放入同一 `PATH` 目录即可使用。
+> 需要无外网离线校验安装或手动部署归档，请参阅 [离线安装规范](docs/operations/offline-install.md)。
 
-### 方式二：从源码编译（Go 1.25+）
+### 从源码编译（Go 1.25+）
 
 ```shell
 git clone https://github.com/UnbalancedCat/ipgw-meta.git
@@ -86,6 +86,25 @@ ipgw mode set legacy            # 将 ipgw 默认切换为兼容旧习惯的 leg
 ```
 
 > 更多子命令与参数请直接运行 `ipgw-meta -h`、`ipgw-meta <command> -h` 或 `ipgw-legacy -h` 查看。
+
+---
+
+## 三入口与方案对比
+
+| 入口 | 定位 | 无参数行为 |
+|---|---|---|
+| `ipgw-meta` | **现代主入口**（推荐） | 只读查询 `status`，不隐式登录/注销 |
+| `ipgw-legacy` | **1.x 兼容入口**（保留旧版 `info`/`kick`/`-p` 习惯） | 直接执行登录（底层仍走 HTTPS 与强校验） |
+| `ipgw` | **分发器**（通过 `ipgw mode set meta\|legacy` 切换默认目标） | 转发到当前默认模式（新装默认 `meta`） |
+
+与社区常见客户端的核心差异：
+
+| 特性 | 原版 `neucn/ipgw` | `ipgw-py-manager` (Py) | **IPGW-Meta (`meta` / `legacy`)** |
+|---|---|---|---|
+| 登录方式 | 旧版密码 | 新版 RSA 密码 | **动态 RSA 密码 + 终端扫码 QR + 官方 `ipgw-key`** |
+| 传输与凭据安全 | HTTP + Base64 落盘 | HTTP + 明文 JSON 落盘 | **全程 HTTPS-only + ticket 截获 + 系统 keyring/env/ACL** |
+| `:8800` 设备与账单 | 支持 | 仅网关状态 / `logout --all` | **全支持**（套餐、设备列表、精确/批量下线、分页历史） |
+| 多网卡 / 自动化 / 更新 | 基础 | 人类表格为主 | **`--bind-ip` 扫描 + `--json` 稳定退出码 + 安全自更新** |
 
 ---
 
