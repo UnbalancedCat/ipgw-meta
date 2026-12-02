@@ -5,7 +5,7 @@ revision: 2026-08-28-r2
 
 # 协议正确性规范
 
-P2 [产品等价开发验证](../operations/development-validation.md) 复用本页定义的 SDK 流程。匿名 `credential_boundary_reached` 不表示 RSA 有效或登录成功；开发 password 回执仍按本页账号状态闭环判定，但不替代正式 Candidate evidence。P2 不改变本页取键、表单、ticket 或成功语义。
+P2 历史开发验证约定（已随 `79ac51a` 归档于 Git 历史 `79ac51a~1`）复用本页定义的 SDK 流程。匿名 `credential_boundary_reached` 不表示 RSA 有效或登录成功；任何开发或维护者复核均按本页账号状态闭环判定，不改变本页取键、表单、ticket 或成功语义。
 
 ## PROTO-DISCOVERY-001：发现优先
 

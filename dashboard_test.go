@@ -498,3 +498,187 @@ func TestDashboardHistoryBillsAndRecharges(t *testing.T) {
 		t.Fatalf("seenQueries = %v", seenQueries)
 	}
 }
+
+func TestDashboardTerminalQRPendingThenCASContinuation(t *testing.T) {
+	const username = "alice"
+	const qrTicket = "ST-QR-DASH-CONT-CANARY"
+	pollCount := 0
+	confirmCalls := 0
+
+	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		switch {
+		case req.URL.Host == "ipgw.neu.edu.cn:8800" && req.URL.Path == "/sso/neusoft/index":
+			if req.URL.Query().Get("ticket") == qrTicket {
+				resp := testResponse(req, http.StatusOK, "sso ok", "")
+				resp.Header.Add("Set-Cookie", "dash_qr=QR-CONT-COOKIE-CANARY; Path=/; Secure")
+				return resp, nil
+			}
+			casURL := "https://pass.neu.edu.cn/tpass/login?service=" + url.QueryEscape("https://ipgw.neu.edu.cn:8800/sso/neusoft/index")
+			return testResponse(req, http.StatusFound, "", casURL), nil
+		case req.URL.Host == "pass.neu.edu.cn" && req.URL.Path == "/tpass/login":
+			if req.URL.Query().Get("qr_confirm") == "1" {
+				confirmCalls++
+				return testResponse(req, http.StatusFound, "", "https://ipgw.neu.edu.cn:8800/sso/neusoft/index?ticket="+qrTicket), nil
+			}
+			return testResponse(req, http.StatusOK, `<script src="/tpass/comm/js/login-qrcode.js"></script>`, ""), nil
+		case req.URL.Host == "pass.neu.edu.cn" && req.URL.Path == "/tpass/checkQRCodeScan":
+			pollCount++
+			if pollCount < 3 {
+				return testResponse(req, http.StatusOK, `{"status":"pending"}`, ""), nil
+			}
+			return testResponse(req, http.StatusOK, `{"redirect_url":"https://pass.neu.edu.cn/tpass/login?qr_confirm=1"}`, ""), nil
+		case req.URL.Host == "ipgw.neu.edu.cn:8800" && req.URL.Path == "/home":
+			if _, err := req.Cookie("dash_qr"); err != nil {
+				t.Fatal("missing dash_qr cookie")
+			}
+			return testResponse(req, http.StatusOK, syntheticDashboardHomeHTML(username, "Alice", "CSRF-QR-2", nil), ""), nil
+		default:
+			return nil, fmt.Errorf("unexpected request: %s", req.URL.Redacted())
+		}
+	})
+
+	client, err := NewClient(WithRoundTripper(rt))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.pollInterval = 0
+
+	summary, err := client.AccountSummary(context.Background(), DashboardAuthRequest{
+		Method:           AuthMethodTerminalQR,
+		ExpectedUsername: username,
+		Interactions: InteractionHandlerFunc(func(context.Context, QRCodePrompt) error {
+			return nil
+		}),
+	})
+	if err != nil {
+		t.Fatalf("AccountSummary(QR pending->continue) error = %v", err)
+	}
+	if pollCount != 3 || confirmCalls != 1 {
+		t.Fatalf("pollCount=%d confirmCalls=%d, want 3 and 1", pollCount, confirmCalls)
+	}
+	if summary.Identity.Username != username {
+		t.Fatalf("summary.Identity.Username = %q, want %q", summary.Identity.Username, username)
+	}
+}
+
+func TestDashboardTerminalQRCancelAndExpire(t *testing.T) {
+	t.Run("context canceled during poll", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			switch {
+			case req.URL.Host == "ipgw.neu.edu.cn:8800" && req.URL.Path == "/sso/neusoft/index":
+				casURL := "https://pass.neu.edu.cn/tpass/login?service=" + url.QueryEscape("https://ipgw.neu.edu.cn:8800/sso/neusoft/index")
+				return testResponse(req, http.StatusFound, "", casURL), nil
+			case req.URL.Host == "pass.neu.edu.cn" && req.URL.Path == "/tpass/login":
+				return testResponse(req, http.StatusOK, `<script src="/tpass/comm/js/login-qrcode.js"></script>`, ""), nil
+			case req.URL.Host == "pass.neu.edu.cn" && req.URL.Path == "/tpass/checkQRCodeScan":
+				cancel()
+				return testResponse(req, http.StatusOK, `{"status":"pending"}`, ""), nil
+			default:
+				return nil, fmt.Errorf("unexpected request: %s", req.URL.Redacted())
+			}
+		})
+		client, err := NewClient(WithRoundTripper(rt))
+		if err != nil {
+			t.Fatal(err)
+		}
+		client.pollInterval = time.Second
+
+		_, err = client.OpenDashboard(ctx, DashboardAuthRequest{
+			Method:           AuthMethodTerminalQR,
+			ExpectedUsername: "alice",
+			Interactions:     InteractionHandlerFunc(func(context.Context, QRCodePrompt) error { return nil }),
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled QR error = %v, want context.Canceled", err)
+		}
+	})
+
+	t.Run("expired QR returns retryable interaction_required", func(t *testing.T) {
+		rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			switch {
+			case req.URL.Host == "ipgw.neu.edu.cn:8800" && req.URL.Path == "/sso/neusoft/index":
+				casURL := "https://pass.neu.edu.cn/tpass/login?service=" + url.QueryEscape("https://ipgw.neu.edu.cn:8800/sso/neusoft/index")
+				return testResponse(req, http.StatusFound, "", casURL), nil
+			case req.URL.Host == "pass.neu.edu.cn" && req.URL.Path == "/tpass/login":
+				return testResponse(req, http.StatusOK, `<script src="/tpass/comm/js/login-qrcode.js"></script>`, ""), nil
+			case req.URL.Host == "pass.neu.edu.cn" && req.URL.Path == "/tpass/checkQRCodeScan":
+				return testResponse(req, http.StatusOK, `{"status":"expired"}`, ""), nil
+			default:
+				return nil, fmt.Errorf("unexpected request: %s", req.URL.Redacted())
+			}
+		})
+		client, err := NewClient(WithRoundTripper(rt))
+		if err != nil {
+			t.Fatal(err)
+		}
+		client.pollInterval = 0
+
+		_, err = client.OpenDashboard(context.Background(), DashboardAuthRequest{
+			Method:           AuthMethodTerminalQR,
+			ExpectedUsername: "alice",
+			Interactions:     InteractionHandlerFunc(func(context.Context, QRCodePrompt) error { return nil }),
+		})
+		var sdkErr *Error
+		if !errors.As(err, &sdkErr) || sdkErr.Code != CodeInteractionRequired || !sdkErr.Retryable {
+			t.Fatalf("expired QR error = %#v, want retryable interaction_required", err)
+		}
+	})
+}
+
+func TestDashboardTerminalQRUnexpectedRedirectsFailClosed(t *testing.T) {
+	cases := []struct {
+		name        string
+		redirectURL string
+	}{
+		{
+			name:        "cross-origin redirect",
+			redirectURL: "https://evil.example/steal?ticket=ST-CANARY-LEAK",
+		},
+		{
+			name:        "dashboard callback missing ticket",
+			redirectURL: "https://ipgw.neu.edu.cn:8800/sso/neusoft/index",
+		},
+		{
+			name:        "cas redirect with embedded ticket",
+			redirectURL: "https://pass.neu.edu.cn/tpass/login?ticket=ST-CANARY-LEAK",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				switch {
+				case req.URL.Host == "ipgw.neu.edu.cn:8800" && req.URL.Path == "/sso/neusoft/index":
+					casURL := "https://pass.neu.edu.cn/tpass/login?service=" + url.QueryEscape("https://ipgw.neu.edu.cn:8800/sso/neusoft/index")
+					return testResponse(req, http.StatusFound, "", casURL), nil
+				case req.URL.Host == "pass.neu.edu.cn" && req.URL.Path == "/tpass/login":
+					return testResponse(req, http.StatusOK, `<script src="/tpass/comm/js/login-qrcode.js"></script>`, ""), nil
+				case req.URL.Host == "pass.neu.edu.cn" && req.URL.Path == "/tpass/checkQRCodeScan":
+					return testResponse(req, http.StatusOK, `{"redirect_url":"`+tc.redirectURL+`"}`, ""), nil
+				default:
+					return nil, fmt.Errorf("unexpected request: %s", req.URL.Redacted())
+				}
+			})
+			client, err := NewClient(WithRoundTripper(rt))
+			if err != nil {
+				t.Fatal(err)
+			}
+			client.pollInterval = 0
+
+			_, err = client.OpenDashboard(context.Background(), DashboardAuthRequest{
+				Method:           AuthMethodTerminalQR,
+				ExpectedUsername: "alice",
+				Interactions:     InteractionHandlerFunc(func(context.Context, QRCodePrompt) error { return nil }),
+			})
+			if !IsCode(err, CodeProtocolChanged) {
+				t.Fatalf("error = %v (code=%q), want protocol_changed", err, CodeOf(err))
+			}
+			if strings.Contains(err.Error(), "ST-CANARY-LEAK") || strings.Contains(err.Error(), "evil.example") {
+				t.Fatalf("error leaked redirect details: %q", err.Error())
+			}
+		})
+	}
+}

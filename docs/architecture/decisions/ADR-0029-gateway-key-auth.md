@@ -5,7 +5,7 @@ revision: 2026-12-01
 
 # ADR-0029：官方 `ipgw-key` 网关密钥认证（`AuthMethodKey`）
 
-- 状态：`accepted`（能力状态：`synthetic_covered + live_unverified`，待校园网受控实测后晋升）
+- 状态：`accepted`（能力状态：`synthetic_covered + live_verified`，有线校园网、无线 `NEU`、无线 `NEU-2.4G` 均已实测通过；最新复核摘要见 [认证能力矩阵](../../compatibility/auth-capabilities.md) 与 [实施状态](../../upgrade/status.md)）
 - 背景参考：[外部方案调研：官方 `ipgw-key` 与 `Neboer/ipgw-py-manager`](../../research/2026-11-30-ipgw-key-and-python-client-survey.md)
 
 ## 背景
@@ -32,4 +32,4 @@ revision: 2026-12-01
 
 ## 验收与校准
 
-在获得校园网受控实测的脱敏响应形态前，能力矩阵标记为 `synthetic_covered + live_unverified`；白天实测如观察到具体 JSON/文本格式差异，仅需校准 `internal/srun/key.go` 薄解析层而不破坏公开 SDK/CLI 契约。
+有线校园网、无线 `NEU` 与无线 `NEU-2.4G` 现网受控实测均已确认 `/ipgw-key/ippass` 响应形态为 `{"res":bool,"msg":string}`，`internal/srun/key.go` 解析与 `PROTO-LOGIN-001` 最终身份校验均已通过；如后续校园网服务端响应格式调整，仅需校准 `internal/srun/key.go` 薄解析层而不破坏公开 SDK/CLI 契约。各网络/SSID 的最新能力状态与发版复核记录见 [认证能力矩阵](../../compatibility/auth-capabilities.md)。

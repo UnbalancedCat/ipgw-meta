@@ -24,8 +24,8 @@ status: proposed
 1. 建立独立维护者诊断工具，第一阶段仅支持内建合成场景与整链 self-test，不包含真实采集入口。它不依赖 SDK.Login、CredentialProvider、profile、keyring、认证 POST、activation 或 logout。现有 cas-observe 是调用 SDK 的纯合成比较器，不作为未来匿名采集 runner。
 2. 分别报告原始匹配、受支持语法中的候选赋值、可证明的有限静态使用关系。只收集事实，不输出 selected_key 或 correct_key。未支持的语法、跨函数数据流、动态执行顺序和遮蔽关系必须明确 unknown；不能把未识别计为不存在。
 3. 诊断中的多键是观测结果，不自动转为产品拒绝规则。相同键重复、不同键和来源顺序都需要保留。页面/脚本读取顺序与运行时执行顺序分别表示，不把 DOM 顺序当实际执行证明。
-4. 公钥仅在内存中解析和比较，使用本轮局部标签表达相等关系；不输出 key bytes、持久指纹、原始脚本、URL、表单值或原始错误。规则见 [SEC-SECRET-001](../security.md)、[SEC-LOG-001](../security.md) 和 [EVID-REDACT-001](../../evidence/README.md)。
-5. runner、EXE、构建输入、manifest 和可信外部期望值构成完整绑定链；自洽哈希清单不等于来源证明。安装自测必须通过真实 runner 的验证路径，并在失败时证明尚未启动 EXE、网络或 profile 操作。详细草案见 [REL-CAS-DIAG-001](../../operations/cas-provenance-diagnostic.md)。
+4. 公钥仅在内存中解析和比较，使用本轮局部标签表达相等关系；不输出 key bytes、持久指纹、原始脚本、URL、表单值或原始错误。规则见 [SEC-SECRET-001](../security.md)、[SEC-LOG-001](../security.md) 和 EVID-REDACT-001（历史归档 `docs/evidence/README.md`，见 `79ac51a~1`）。
+5. runner、EXE、构建输入、manifest 和可信外部期望值构成完整绑定链；自洽哈希清单不等于来源证明。安装自测必须通过真实 runner 的验证路径，并在失败时证明尚未启动 EXE、网络或 profile 操作。详细草案见 REL-CAS-DIAG-001（历史归档 `docs/operations/cas-provenance-diagnostic.md`，见 `79ac51a~1`）。
 
 ## 暂不采纳的策略
 

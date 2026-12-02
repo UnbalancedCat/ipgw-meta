@@ -17,7 +17,7 @@ status: accepted
 - 安装与 Wi-Fi 辅助验收独立记录；promotion 必须引用两项通过摘要。安装复用隔离测试，Wi-Fi scan 仅在枚举恰好一个选定地址时执行，不改公共 scan。
 - P4 包含 Windows junction 既有缺口的离线定位与契约内修复；不得绕过 junction、放宽 ACL 或删除失败断言。
 
-完整 wire、执行与验收契约见 [BHK 正式验收](../../operations/bhk-acceptance.md)。本决策不授权真实操作、正式 Candidate、提交或发布。产品 SDK/CLI/JSON/认证判据保持；Windows 证据不得提升 Linux/macOS 的真实能力状态。
+完整 wire、执行与验收契约见 BHK 正式验收（历史归档 `docs/operations/bhk-acceptance.md`，见 `79ac51a~1`）。本决策不授权真实操作、正式 Candidate、提交或发布。产品 SDK/CLI/JSON/认证判据保持；Windows 证据不得提升 Linux/macOS 的真实能力状态。
 
 ## 后果
 

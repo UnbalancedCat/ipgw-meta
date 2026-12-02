@@ -9,7 +9,8 @@ revision: 2026-08-28-r2
 
 ## HEADLESS-001：选择认证方式
 
-- 无人值守环境优先使用 password 方法，并通过 `env` 或权限受限文件 provider 提供凭据；不要把密码放进命令行参数。
+- 无人值守网关登录优先使用官方 **Gateway Key**（`ipgw-meta login --method key`，见 [ADR-0029](../architecture/decisions/ADR-0029-gateway-key-auth.md)），并通过 `env` 或权限受限文件（`0600` / 当前用户 ACL）provider 托管 Key；避免在无头服务器上保存校园统一身份认证（CAS）主密码，且不要把 Key 或密码放进命令行参数。注意：`--method key` 仅用于网关登录，不建立 `:8800` 自助服务会话。
+- 需要访问 `:8800` 自助服务（`account` / `session`）或未配置 Gateway Key 时，可使用 `password` 方法并通过 `env` 或权限受限文件 provider 提供凭据；不要把密码放进命令行参数。
 - SSH 且存在真实 TTY、终端能够完整呈现二维码时，可显式执行 `ipgw-meta login --method qr`，直接在终端扫码；不要求远端或本机存在 GUI。
 - 如果终端尺寸、字体、颜色、复用器或转录策略导致二维码无法安全呈现，应停止该轮；在可信本地 TTY 重试或使用官方门户，不复制 QR payload、不生成图片文件，也不转发到聊天或日志。
 - systemd、管道、CI、JSON 模式及 stdin/stderr 不具备安全终端呈现条件时，不尝试 QR。
@@ -48,4 +49,4 @@ revision: 2026-08-28-r2
 
 ## HEADLESS-005：安全排障清单
 
-只记录程序版本、操作系统、网络类型、有无 TTY、认证方法、错误 code、challenge kind 与发生时间。提交证据前遵守 [`EVID-REDACT-001`](../evidence/README.md)，不得通过 verbose 模式获取原始认证材料。
+只记录程序版本、操作系统、网络类型、有无 TTY、认证方法、错误 code、challenge kind 与发生时间。提交排障信息前遵守 [安全边界（SEC-SECRET-001 / SEC-LOG-001）](../architecture/security.md#sec-secret-001秘密定义与禁止落盘)，不得记录或上报原始认证材料、Cookie、ticket、Key 或完整认证 URL。

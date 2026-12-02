@@ -6,11 +6,24 @@
 | M1 协议正确性与 SDK | complete | HTTPS-only、ticket 截获、动态 CAS/RSA/QR 接续、typed errors、最终身份校验 |
 | M2 三入口、配置与自动化 | complete | `ipgw`/`ipgw-meta`/`ipgw-legacy`、JSON/退出码、profile/迁移、离线事务安装器 |
 | M3 v1.0.0 稳定发布 | complete | `v1.0.0` 已发布，标准 CI（`ci.yml` + `native-install.yml`）与 `v*` tag 自动发布（`release.yml`）生效 |
-| v1.1 在线会话与套餐概览 | live_verified（有线 + 无线 `NEU`） | `MIG-SESSION-001` + `MIG-USAGE-001` 现网已通过（`account` / `session list` / `session kick` / `ipgw-legacy info -i/-d`；`:8800` QR 扫码轮询待后续排查） |
-| v1.2 历史明细、账单与缴费记录 | live_verified（有线 + 无线 `NEU`） | `MIG-BILL-001` 现网已通过（`account usage` / `bills` / `recharges` / `ipgw-legacy info -a`） |
-| v1.3 官方 `ipgw-key` 与深澜错误脱敏提示 | live_verified（有线 + 无线 `NEU`） | `ADR-0029`（`--method key`）已在有线与无线 `NEU` 全部跑通（含 `password`/`qr`/`key`/`logout` 闭环）；深澜业务错误固定 `help_id` 脱敏提示已落地 |
+| v1.1 在线会话与套餐概览 | `live_verified`（有线 + `NEU` + `NEU-2.4G` 密码路径） | `MIG-SESSION-001` + `MIG-USAGE-001` 已合入 `main`；有线、`NEU`、`NEU-2.4G` 的 `:8800` 密码路径均已通过（`account` / `session list` / `session kick` / `ipgw-legacy info -i/-d`）；`:8800` 自助服务 QR 轮询单列为 `synthetic_covered + live_unverified`（待定位） |
+| v1.2 历史明细、账单与缴费记录 | `live_verified`（有线 + `NEU` + `NEU-2.4G` 密码路径） | `MIG-BILL-001` 已合入 `main`；有线、`NEU`、`NEU-2.4G` 均已通过（`account usage` / `bills` / `recharges` / `ipgw-legacy info -a`） |
+| v1.3 官方 `ipgw-key` 与深澜错误脱敏提示 | `live_verified`（有线 + `NEU` + `NEU-2.4G`） | `ADR-0029`（`--method key`）已合入 `main`，有线、`NEU`、`NEU-2.4G` 均已跑通（含 `password`/网关 `qr`/`key`/`logout` 闭环及在线幂等预检）；深澜业务错误固定 `help_id` 脱敏提示已落地；Key 仅用于网关登录 |
 
-完整路线图见 [1.x Roadmap](roadmap.md)，白天现网验收步骤见 [白天现网验收清单](../operations/daytime-verification-checklist.md)。
+完整路线图见 [1.x Roadmap](roadmap.md)，能力矩阵见 [认证能力矩阵](../compatibility/auth-capabilities.md)，现网复核步骤见 [现网验收清单](../operations/daytime-verification-checklist.md)。
+
+## 2026-12-02 脱敏现网复核摘要（拟发布 `v1.3.0`）
+
+> 以下记录基于产品代码提交 `09f00d1`（后续提交仅含文档对齐与 `:8800` QR 合成单测，未修改产品源码），全部不含账号明文、凭据、IP、BSSID 或原始响应。
+
+| 提交 | 日期 (UTC) | 平台 | 网络 / SSID | 认证方法 / 功能 | 脱敏结果 | 身份精确匹配 |
+|---|---|---|---|---|---|---|
+| `09f00d1` | `2026-12-02` | `windows/amd64` | 有线 | `password` / 网关 `qr` / `key` / `logout` | `pass` | `true` |
+| `09f00d1` | `2026-12-02` | `windows/amd64` | 有线 | `:8800` 密码路径（`account` / `session list` / `usage` / `bills` / `recharges`） | `pass` | `true` |
+| `09f00d1` | `2026-12-02` | `windows/amd64` | Wi-Fi `NEU` | `password` / 网关 `qr` / `key` / `logout` / `:8800` 密码路径 | `pass` | `true` |
+| `09f00d1` | `2026-12-02` | `windows/amd64` | Wi-Fi `NEU-2.4G` | `password` / 网关 `qr` / `key` / `logout` / `:8800` 密码路径 | `pass` | `true` |
+
+- 已知未复核/暂缓项：`:8800` 自助服务 QR 轮询（`live_unverified`）、`NEU-Mobile`（暂缓）、短信/设备验证（`detected_only`）、异账号切换（`live_unverified`）。
 
 ## 2026-11-30 发布流程精简
 
