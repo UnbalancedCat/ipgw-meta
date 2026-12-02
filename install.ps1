@@ -622,11 +622,13 @@ if ((Test-PathsOverlap -Left $InstallRoot -Right $BinDir) -or
 if ((Test-StringPresent $UserHome) -and @($InstallRoot, $BinDir, $ConfigDir) -icontains $UserHome) {
     throw 'Refusing to use the user profile directory as an installation target'
 }
-$RepositoryRoot = [IO.Path]::GetFullPath($PSScriptRoot).TrimEnd([char[]]'\/')
-if (Test-Path -LiteralPath (Join-Path $RepositoryRoot '.git')) {
-    foreach ($TargetPath in @($InstallRoot, $BinDir, $ConfigDir)) {
-        if (Test-PathsOverlap -Left $TargetPath -Right $RepositoryRoot) {
-            throw 'Refusing an installation target that overlaps the repository'
+if (Test-StringPresent $PSScriptRoot) {
+    $RepositoryRoot = [IO.Path]::GetFullPath($PSScriptRoot).TrimEnd([char[]]'\/')
+    if (Test-Path -LiteralPath (Join-Path $RepositoryRoot '.git')) {
+        foreach ($TargetPath in @($InstallRoot, $BinDir, $ConfigDir)) {
+            if (Test-PathsOverlap -Left $TargetPath -Right $RepositoryRoot) {
+                throw 'Refusing an installation target that overlaps the repository'
+            }
         }
     }
 }
