@@ -550,14 +550,21 @@ if ((offline)); then
     fi
     expected_archive_hash=$(lower_hex "$bundle_sha256")
 else
+    printf '[1/3] Downloading SHA256SUMS...\n' >&2
     curl --fail --location --silent --show-error \
         --proto '=https' --proto-redir '=https' --tlsv1.2 \
         --connect-timeout 15 --max-time 300 --max-filesize 1048576 \
         --output "$checksums_file" "$release_base/SHA256SUMS"
-    curl --fail --location --silent --show-error \
+    printf '[2/3] Downloading %s...\n' "$archive_name" >&2
+    curl_progress_args=(--silent --show-error)
+    if [[ -t 2 ]]; then
+        curl_progress_args=(--progress-bar --show-error)
+    fi
+    curl --fail --location "${curl_progress_args[@]}" \
         --proto '=https' --proto-redir '=https' --tlsv1.2 \
         --connect-timeout 15 --max-time 300 --max-filesize 104857600 \
         --output "$archive_file" "$release_base/$archive_name"
+    printf '[3/3] Verifying SHA-256 and installing...\n' >&2
     chmod 0600 "$checksums_file" "$archive_file"
 
     if [[ ! -f $checksums_file || -L $checksums_file || $(size_file "$checksums_file") -gt 1048576 ]]; then

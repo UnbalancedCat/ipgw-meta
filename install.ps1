@@ -369,7 +369,8 @@ function Invoke-HttpsDownload {
     param(
         [Parameter(Mandatory = $true)][Uri]$Uri,
         [Parameter(Mandatory = $true)][string]$LiteralPath,
-        [Parameter(Mandatory = $true)][long]$MaxBytes
+        [Parameter(Mandatory = $true)][long]$MaxBytes,
+        [string]$Label = ''
     )
     if (-not $Uri.IsAbsoluteUri -or $Uri.Scheme -ine [Uri]::UriSchemeHttps) {
         throw 'Release downloads require an absolute HTTPS URI'
@@ -409,6 +410,9 @@ function Invoke-HttpsDownload {
                 if ($null -ne $DeclaredLength -and [long]$DeclaredLength -gt $MaxBytes) {
                     throw 'Release download exceeds its declared size limit'
                 }
+                $ShowBar = Test-StringPresent $Label
+                $Stopwatch = [Diagnostics.Stopwatch]::StartNew()
+                [long]$LastReportMs = -200
                 $InputStream = $null
                 $OutputStream = $null
                 try {
@@ -420,8 +424,26 @@ function Invoke-HttpsDownload {
                         $Total += $Read
                         if ($Total -gt $MaxBytes) { throw 'Release download exceeded its actual size limit' }
                         $OutputStream.Write($Buffer, 0, $Read)
+                        if ($ShowBar -and ($Stopwatch.ElapsedMilliseconds - $LastReportMs -ge 100)) {
+                            $LastReportMs = $Stopwatch.ElapsedMilliseconds
+                            if ($null -ne $DeclaredLength -and [long]$DeclaredLength -gt 0) {
+                                $Pct = [Math]::Min(100, [int]([Math]::Floor(($Total * 100.0) / [long]$DeclaredLength)))
+                                $Filled = [int]([Math]::Floor($Pct / 5))
+                                $Bar = ('#' * $Filled) + ('-' * (20 - $Filled))
+                                [Console]::Error.Write(("`r  {0} [{1}] {2,3}% ({3:N2} / {4:N2} MB)   " -f $Label, $Bar, $Pct, ($Total / 1MB), ([long]$DeclaredLength / 1MB)))
+                            } else {
+                                [Console]::Error.Write(("`r  {0} ({1:N2} MB)   " -f $Label, ($Total / 1MB)))
+                            }
+                        }
                     }
                     $OutputStream.Flush($true)
+                    if ($ShowBar) {
+                        if ($null -ne $DeclaredLength -and [long]$DeclaredLength -gt 0) {
+                            [Console]::Error.WriteLine(("`r  {0} [####################] 100% ({1:N2} / {1:N2} MB)   " -f $Label, ($Total / 1MB)))
+                        } else {
+                            [Console]::Error.WriteLine(("`r  {0} ({1:N2} MB) done   " -f $Label, ($Total / 1MB)))
+                        }
+                    }
                 } finally {
                     if ($null -ne $OutputStream) { $OutputStream.Dispose() }
                     if ($null -ne $InputStream) { $InputStream.Dispose() }
@@ -780,8 +802,11 @@ try {
         }
         $ExpectedArchiveHash = $BundleSha256.ToLowerInvariant()
     } else {
+        [Console]::Error.WriteLine("[1/3] Downloading SHA256SUMS...")
         Invoke-HttpsDownload -Uri "$ReleaseBase/SHA256SUMS" -LiteralPath $ChecksumsFile -MaxBytes $MaximumChecksumBytes
-        Invoke-HttpsDownload -Uri "$ReleaseBase/$ArchiveName" -LiteralPath $ArchiveFile -MaxBytes $MaximumArchiveBytes
+        [Console]::Error.WriteLine("[2/3] Downloading $ArchiveName...")
+        Invoke-HttpsDownload -Uri "$ReleaseBase/$ArchiveName" -LiteralPath $ArchiveFile -MaxBytes $MaximumArchiveBytes -Label $ArchiveName
+        [Console]::Error.WriteLine("[3/3] Verifying SHA-256 and installing...")
         $AllowedOuter = @(
             'install.sh',
             'install.ps1',
