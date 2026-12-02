@@ -18,7 +18,7 @@ revision: 2026-12-01
 | **v1.4** | CLI 体验与排版升级 | 1. 无右框开放表格与 East Asian Width 对齐（中文列置尾防非等宽错位）+ TTY/`NO_COLOR` 语义配色<br>2. 全入口分组 `--help`/`-h` 与子命令帮助<br>3. `ipgw-meta` 常用短参数（`-V/-m/-s/-a/-y`）与 `profile default <name>`<br>4. `ipgw mode` / `ipgw mode set <meta\|legacy>` 持久化模式切换<br>5. 网络超时脱敏 TUN/VPN 排障提示与 TUN/自有路由器使用文档 | 严格保持 `--json` 契约零破坏、继续禁止 `meta` `-p` 密码参数、`ipgw` 分发器不触碰网络与凭据、不绕过系统 DNS/路由边界 | 已发布 `v1.4.0` |
 | **v1.5** | `ADR-0030`<br>`MIG-UPDATE-001`<br>精简 `README.md` | 1. 安全自更新：`ipgw-meta update` / `ipgw-legacy update`（`--check` / `-y` / `--json`）<br>2. 精简快速上手版 `README.md`（安装 + 5 条核心命令 + `docs/` 文档导航） | HTTPS-only + 系统 PKI、内外层 `SHA256SUMS` 与 `bundle-manifest.json` 校验、官方安装器与裸目录双布局原子替换及失败回滚 | 已发布 `v1.5.0`–`v1.5.2` |
 | **v1.6** | CLI 交互打磨与通俗 `README` | 1. `ipgw update` / `install.ps1` 实时下载进度条与速率<br>2. 慢网络操作 TTY 轻量进度行、无参智能引导、常见错误下一步提示与通俗化 `README.md` | 仅作用于人类模式 `stderr`/展示层，`--json` 零破坏 | 已发布 `v1.6.0` |
-| **v1.7** | `ADR-0032`<br>智慧东大 QR + 短信登录抽象 | 1. `--qr-provider neu\|wechat`（智慧东大 App 扫码实测通过后设为默认，支持 profile 配置）<br>2. 显式 `--qr-image` 私有临时 PNG（`0600`/ACL，退出自动删除）<br>3. SDK 级 `AuthMethodSMS` 与纯人工图形验证码回调（供 CLI 与 WebUI/GUI 复用） | 严禁自动识别/绕过图形验证码；手机号/验证码/QR payload 严禁落盘；严格遵循 `PROTO-LOGIN-001` | Phase 1 调研与 ADR 已完成，待 Phase 2–3 实现与现网实测 |
+| **v1.7** | `ADR-0032`<br>智慧东大 QR + 短信登录抽象 | 1. `--qr-provider neu\|wechat`（智慧东大 App 扫码已设为 CLI 默认，支持 profile 配置）<br>2. 显式 `--qr-image` 私有临时 PNG（`0600`/ACL，退出自动删除）<br>3. SDK 级 `AuthMethodSMS` 与纯人工图形验证码回调（供 CLI 与 WebUI/GUI 复用） | 严禁自动识别/绕过图形验证码；手机号/验证码/QR payload 严禁落盘；严格遵循 `PROTO-LOGIN-001` | 已发布 `v1.7.0`；智慧东大 App 扫码与网关短信登录均已完成校园网现网实测 |
 
 ## 后续备选（未承诺排期）
 

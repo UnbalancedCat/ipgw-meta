@@ -7,8 +7,10 @@ revision: 2026-12-01
 
 2026-12-02 发布门禁与现网状态对齐：自 2026-11-30 发布流程精简（提交 `79ac51a`）起，历史不可变 Candidate 晋升链与 BHK 辅助门禁文档已归档，现行 CI 与发版步骤以 [发布操作手册](../operations/release.md) 为准。Wi-Fi 能力继续按 SSID 分别记录，且**网关 Terminal QR** 与 **`:8800` 自助服务 QR** 分开记录：
 
-- 已复核范围（2026-12-02 UTC，基于产品代码提交 `09f00d1`，`windows/amd64`）：有线校园网、无线 `NEU`、无线 `NEU-2.4G` 均已完成 `password`、网关 `qr`、`key`、`logout` 及 `:8800` 密码主路径复核（业务成功、最终在线与目标用户名精确匹配，脱敏记录见 [实施状态](../upgrade/status.md)）。
-- 未复核/暂缓范围：`NEU-Mobile` 暂缓；`:8800` 自助服务 QR 轮询待定位，单独标为 `live_unverified`；短信验证码与设备验证仍为 `detected_only`；异账号切换仍为 `live_unverified`。
+- 已复核范围（2026-12-02，`windows/amd64`）：
+  - `v1.3.0`（提交 `09f00d1`）：有线校园网、无线 `NEU`、无线 `NEU-2.4G` 均已完成 `password`、网关 `qr`（`wechat`）、`key`、`logout` 及 `:8800` 密码主路径复核（业务成功、最终在线与目标用户名精确匹配）。
+  - `v1.7.0`（提交 `5b068e6`）：校园网实测完成智慧东大 App 扫码（`--method qr --qr-provider neu --qr-image`，含临时 PNG 自动删除）与官方手机短信登录（`--method sms`，含私有图形验证码自动删除）全链路闭环及 `PROTO-LOGIN-001` 精确身份校验（脱敏记录见 [实施状态](../upgrade/status.md)）。
+- 未复核/暂缓范围：`NEU-Mobile` 暂缓；`:8800` 自助服务 QR / SMS 路径单列为 `live_unverified`；密码/扫码后的被动短信挑战与设备验证仍为 `detected_only`；异账号切换仍为 `live_unverified`。
 
 ## AUTH-STATUS-001：能力状态词汇
 
@@ -101,6 +103,6 @@ revision: 2026-12-01
 - 非 TTY、JSON 模式或无法安全呈现时不显示、不轮询，立即返回 `interaction_required`，CLI 退出码为 7。
 - QR redirect 后仍必须解析最终页面；出现 OTP 或设备验证时继续返回相应挑战，不得宣告成功。
 
-## AUTH-SMS-002：不可实测分支
+## AUTH-SMS-002：密码/扫码后被动短信挑战（不可实测分支）
 
-当前没有可可靠触发手机验证码的测试条件。因此 v1 只实现识别、分类、脱敏错误和安全引导，合成测试不能被记录为真实支持。首次真实触发时只允许生成绑定候选、网络类型、来源认证方法、`interaction_required` 结果和固定能力状态的私有证据；不得增加投递目标、手机号、页面、URL、details 或自由文本。该运行保持 blocked，不能替代 password/QR 成功门禁。
+本节仅针对密码或扫码登录后由 CAS 被动触发的二次短信挑战（主动短信登录 `--method sms` 见 `AUTH-SMS-001`）。当前没有可可靠触发被动二次短信挑战的测试条件，因此该分支只实现识别、分类、脱敏错误和安全引导，合成测试不能被记录为真实支持。首次真实触发时只允许生成绑定候选、网络类型、来源认证方法、`interaction_required` 结果和固定能力状态的私有证据；不得增加投递目标、手机号、页面、URL、details 或自由文本。该运行保持 blocked，不能替代 password/QR 成功门禁。

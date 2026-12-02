@@ -28,16 +28,16 @@ ipgw mode -h | --help
 ```text
 ipgw-meta
   status
-  login [-m|--method password|qr|key] [-s|--switch]
+  login [-m|--method password|qr|sms|key] [--qr-provider neu|wechat] [--qr-image] [-s|--switch]
   logout
   session
-    list [-m|--method password|qr]
-    kick [<id>...] [-a|--all] [-y|--yes] [-m|--method password|qr]
+    list [-m|--method password|qr|sms] [--qr-provider neu|wechat] [--qr-image]
+    kick [<id>...] [-a|--all] [-y|--yes] [-m|--method password|qr|sms] [--qr-provider neu|wechat] [--qr-image]
   account
-    [summary] [-m|--method password|qr]
-    usage [--page N] [-m|--method password|qr]
-    bills [--page N] [-m|--method password|qr]
-    recharges [--page N] [-m|--method password|qr]
+    [summary] [-m|--method password|qr|sms] [--qr-provider neu|wechat] [--qr-image]
+    usage [--page N] [-m|--method password|qr|sms] [--qr-provider neu|wechat] [--qr-image]
+    bills [--page N] [-m|--method password|qr|sms] [--qr-provider neu|wechat] [--qr-image]
+    recharges [--page N] [-m|--method password|qr|sms] [--qr-provider neu|wechat] [--qr-image]
   network
     list
     scan [--scope all|bound]
@@ -107,7 +107,7 @@ ipgw-meta
 
 ## CLI-PROFILE-001：Profile
 
-profile 是应用层概念，保存 username、可选 bind IP、switch policy 与 credential provider 引用，不保存密码。支持的 provider 为 `keyring`、`env`、`file` 和 `prompt`；command provider 不属于 v1。
+profile 是应用层概念，保存 username、可选 bind IP、switch policy、可选默认扫码渠道 `qr_provider`（`neu` 或 `wechat`）与 credential provider 引用，不保存密码。支持的 provider 为 `keyring`、`env`、`file` 和 `prompt`；command provider 不属于 v1。
 
 ### 新建 profile
 

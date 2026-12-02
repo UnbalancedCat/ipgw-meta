@@ -23,7 +23,7 @@
 IPGW-Meta 是原版 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的新一代重制版，适配东北大学最新统一身份认证（CAS）与校园网网关：
 
 - **更安全**：全程 HTTPS 加密，密码由系统凭据库保管（不以明文存进配置文件），登录后精确核对当前在线学号，不会误判。
-- **更全能**：支持 **账号密码 / 终端扫码（企业微信）/ 官方 `ipgw-key` 免密登录**，可查套餐流量、在线设备、远程踢下线、查账单与上网明细，支持多网卡指定出口与一键升级。
+- **更全能**：支持 **账号密码 / 终端扫码（默认智慧东大 App，也支持微信及 `--qr-image` 临时导出）/ 手机短信登录 / 官方 `ipgw-key` 免密登录**，可查套餐流量、在线设备、远程踢下线、查账单与上网明细，支持多网卡指定出口与一键升级。
 - **更省心**：同时提供新版命令 `ipgw-meta` 和老习惯兼容命令 `ipgw-legacy`，升级不破坏原有脚本。
 
 ---
@@ -63,10 +63,11 @@ go build -o ipgw ./cmd/ipgw && go build -o ipgw-meta ./cmd/ipgw-meta && go build
 ipgw-meta profile add campus --username <你的学号> --default
 ```
 
-**2. 登录校园网**（三种方式按需选择）：
+**2. 登录校园网**（四种方式按需选择）：
 ```shell
 ipgw-meta login                 # 使用记住的账号密码登录（切换其他账号加 -s）
-ipgw-meta login -m qr           # 终端直接显示二维码，企业微信扫码登录（SSH 也可用）
+ipgw-meta login -m qr           # 终端直接显示二维码，默认智慧东大 App 扫码（微信加 --qr-provider wechat；终端不便扫加 --qr-image 自动导出并清理临时 PNG）
+ipgw-meta login -m sms          # 官方手机短信登录（自动导出私有图形验证码供人工查看，输完即删）
 ipgw-meta login -m key          # 使用学校官方 Gateway Key 登录（适合 Linux 服务器）
 ```
 
@@ -110,7 +111,7 @@ ipgw mode set legacy            # 让 ipgw 命令默认按老版习惯运行（�
 
 | 对比项 | 原版 `neucn/ipgw` | `ipgw-py-manager` (Python) | **IPGW-Meta** |
 |---|---|---|---|
-| **登录方式** | 旧版密码（现网已失效） | 新版密码 | **新版密码 + 终端扫码 + 官方 `ipgw-key`** |
+| **登录方式** | 旧版密码（现网已失效） | 新版密码 | **新版密码 + 智慧东大/微信终端扫码 + 短信登录 + 官方 `ipgw-key`** |
 | **密码与传输安全** | 明文 HTTP + Base64 存本地 | 明文 HTTP + 明文 JSON 存本地 | **全程 HTTPS + 系统凭据库加密保管** |
 | **套餐、设备与账单** | 支持 | 仅查余额和全踢，无明细账单 | **全部支持**（套餐、设备列表、单踢/全踢、明细/账单/缴费） |
 | **多网卡与脚本调用** | 仅基础接口指定 | 主要面向终端查看 | **支持指定网卡/多口扫描、JSON 输出与一键安全升级** |
