@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
@@ -226,6 +227,10 @@ func (r renderer) failureWithDetails(command string, err error, supplied wireErr
 			r.interactionHelp(details.Interaction)
 		} else if code == string(ipgw.CodeAuthentication) && details.HelpID != "" {
 			r.businessErrorHelp(details.HelpID)
+		} else if code == string(ipgw.CodeSessionConflict) {
+			_, _ = fmt.Fprintln(r.err, "Hint: Another account is currently online. Run 'ipgw-meta login -s' to log it out and switch.")
+		} else if code == string(ipgw.CodeConfig) && strings.Contains(strings.ToLower(err.Error()), "profile") {
+			_, _ = fmt.Fprintln(r.err, "Hint: Run 'ipgw-meta profile add campus --username <ID> --default' to save an account.")
 		} else if code == string(ipgw.CodeNetwork) && isTimeoutFailure(err, message) {
 			r.networkTimeoutHelp()
 		}

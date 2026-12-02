@@ -426,13 +426,25 @@ function Invoke-HttpsDownload {
                         $OutputStream.Write($Buffer, 0, $Read)
                         if ($ShowBar -and ($Stopwatch.ElapsedMilliseconds - $LastReportMs -ge 100)) {
                             $LastReportMs = $Stopwatch.ElapsedMilliseconds
+                            $ElapsedSec = $Stopwatch.Elapsed.TotalSeconds
+                            $SpeedText = ''
+                            if ($ElapsedSec -gt 0.05) {
+                                $Bps = $Total / $ElapsedSec
+                                if ($Bps -ge 1MB) {
+                                    $SpeedText = (' {0:N2} MB/s' -f ($Bps / 1MB))
+                                } elseif ($Bps -ge 1KB) {
+                                    $SpeedText = (' {0:N0} KB/s' -f ($Bps / 1KB))
+                                } else {
+                                    $SpeedText = (' {0:N0} B/s' -f $Bps)
+                                }
+                            }
                             if ($null -ne $DeclaredLength -and [long]$DeclaredLength -gt 0) {
                                 $Pct = [Math]::Min(100, [int]([Math]::Floor(($Total * 100.0) / [long]$DeclaredLength)))
                                 $Filled = [int]([Math]::Floor($Pct / 5))
                                 $Bar = ('#' * $Filled) + ('-' * (20 - $Filled))
-                                [Console]::Error.Write(("`r  {0} [{1}] {2,3}% ({3:N2} / {4:N2} MB)   " -f $Label, $Bar, $Pct, ($Total / 1MB), ([long]$DeclaredLength / 1MB)))
+                                [Console]::Error.Write(("`r  {0} [{1}] {2,3}% ({3:N2} / {4:N2} MB){5}   " -f $Label, $Bar, $Pct, ($Total / 1MB), ([long]$DeclaredLength / 1MB), $SpeedText))
                             } else {
-                                [Console]::Error.Write(("`r  {0} ({1:N2} MB)   " -f $Label, ($Total / 1MB)))
+                                [Console]::Error.Write(("`r  {0} ({1:N2} MB){2}   " -f $Label, ($Total / 1MB), $SpeedText))
                             }
                         }
                     }

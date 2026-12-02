@@ -184,3 +184,21 @@ func renderTable(w io.Writer, p palette, headers []string, rows [][]string, righ
 		writeRow(row, false)
 	}
 }
+
+// ttyProgress prints a transient status line on stderr when running in an
+// interactive human TTY. Call clearTTYProgress before writing final output.
+func (r commandRuntime) ttyProgress(format string, args ...any) {
+	if !r.isTTY || r.render.mode != outputHuman {
+		return
+	}
+	msg := fmt.Sprintf(format, args...)
+	p := r.palette()
+	_, _ = fmt.Fprintf(r.render.err, "\r\x1b[K%s", p.dim(msg))
+}
+
+func (r commandRuntime) clearTTYProgress() {
+	if !r.isTTY || r.render.mode != outputHuman {
+		return
+	}
+	_, _ = fmt.Fprint(r.render.err, "\r\x1b[K")
+}

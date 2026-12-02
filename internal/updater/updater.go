@@ -49,8 +49,9 @@ type Options struct {
 	LatestReleaseURL string
 	ExecutablePath   string
 	HTTPClient       *http.Client
-	AllowCustomHosts bool // for synthetic httptest.NewTLSServer unit tests only
-	FailAfterEntry   int  // 0 disables failpoint; 1..3 injects standalone apply failure for rollback tests
+	Progress         io.Writer // optional stderr writer for human TTY progress; nil disables progress output
+	AllowCustomHosts bool      // for synthetic httptest.NewTLSServer unit tests only
+	FailAfterEntry   int       // 0 disables failpoint; 1..3 injects standalone apply failure for rollback tests
 }
 
 type CheckResult struct {
@@ -253,6 +254,9 @@ func (c *Client) Apply(ctx context.Context, check CheckResult) (ApplyResult, err
 		return ApplyResult{}, ErrAssetNotFound
 	}
 
+	if c.opts.Progress != nil {
+		_, _ = fmt.Fprintln(c.opts.Progress, "[1/3] Downloading SHA256SUMS...")
+	}
 	checksumsData, err := c.downloadBytes(ctx, check.checksumsURL, maxChecksumsBytes)
 	if err != nil {
 		return ApplyResult{}, err
@@ -273,8 +277,11 @@ func (c *Client) Apply(ctx context.Context, check CheckResult) (ApplyResult, err
 	defer func() { _ = os.RemoveAll(tmpDir) }()
 	_ = os.Chmod(tmpDir, 0o700)
 
+	if c.opts.Progress != nil {
+		_, _ = fmt.Fprintf(c.opts.Progress, "[2/3] Downloading %s...\n", check.AssetName)
+	}
 	archivePath := filepath.Join(tmpDir, check.AssetName)
-	actualHash, err := c.downloadFileAndHash(ctx, check.assetURL, archivePath, maxBundleBytes)
+	actualHash, err := c.downloadFileAndHash(ctx, check.assetURL, archivePath, maxBundleBytes, check.AssetName)
 	if err != nil {
 		return ApplyResult{}, err
 	}
@@ -282,6 +289,9 @@ func (c *Client) Apply(ctx context.Context, check CheckResult) (ApplyResult, err
 		return ApplyResult{}, ErrChecksumMismatch
 	}
 
+	if c.opts.Progress != nil {
+		_, _ = fmt.Fprintln(c.opts.Progress, "[3/3] Verifying SHA-256 and applying update...")
+	}
 	stageDir := filepath.Join(tmpDir, "stage")
 	if err := os.Mkdir(stageDir, 0o700); err != nil {
 		return ApplyResult{}, err
@@ -308,7 +318,7 @@ func (c *Client) Apply(ctx context.Context, check CheckResult) (ApplyResult, err
 			return ApplyResult{}, ErrChecksumMismatch
 		}
 		scriptPath := filepath.Join(tmpDir, check.installerName)
-		scriptHash, err := c.downloadFileAndHash(ctx, check.installerURL, scriptPath, maxScriptBytes)
+		scriptHash, err := c.downloadFileAndHash(ctx, check.installerURL, scriptPath, maxScriptBytes, "")
 		if err != nil {
 			return ApplyResult{}, err
 		}
@@ -368,7 +378,7 @@ func (c *Client) downloadBytes(ctx context.Context, rawURL string, limit int64) 
 	return readBounded(resp.Body, limit)
 }
 
-func (c *Client) downloadFileAndHash(ctx context.Context, rawURL, destPath string, limit int64) (string, error) {
+func (c *Client) downloadFileAndHash(ctx context.Context, rawURL, destPath string, limit int64, progressLabel string) (string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return "", ErrInsecureURL
@@ -395,7 +405,23 @@ func (c *Client) downloadFileAndHash(ctx context.Context, rawURL, destPath strin
 	}
 	hasher := sha256.New()
 	limited := io.LimitReader(resp.Body, limit+1)
-	written, copyErr := io.Copy(io.MultiWriter(f, hasher), limited)
+	var written int64
+	var copyErr error
+	if c.opts.Progress != nil && progressLabel != "" {
+		pw := &progressWriter{
+			w:      c.opts.Progress,
+			label:  progressLabel,
+			total:  resp.ContentLength,
+			start:  time.Now(),
+			lastAt: time.Now().Add(-time.Second),
+		}
+		written, copyErr = io.Copy(io.MultiWriter(f, hasher, pw), limited)
+		if copyErr == nil {
+			pw.finish()
+		}
+	} else {
+		written, copyErr = io.Copy(io.MultiWriter(f, hasher), limited)
+	}
 	closeErr := f.Close()
 	if copyErr != nil {
 		return "", copyErr
@@ -407,6 +433,67 @@ func (c *Client) downloadFileAndHash(ctx context.Context, rawURL, destPath strin
 		return "", ErrSizeLimitExceeded
 	}
 	return hex.EncodeToString(hasher.Sum(nil)), nil
+}
+
+type progressWriter struct {
+	w       io.Writer
+	label   string
+	total   int64
+	written int64
+	start   time.Time
+	lastAt  time.Time
+}
+
+func (p *progressWriter) Write(b []byte) (int, error) {
+	n := len(b)
+	p.written += int64(n)
+	now := time.Now()
+	if now.Sub(p.lastAt) >= 100*time.Millisecond {
+		p.lastAt = now
+		p.render(false)
+	}
+	return n, nil
+}
+
+func (p *progressWriter) finish() {
+	p.render(true)
+}
+
+func (p *progressWriter) render(done bool) {
+	elapsed := time.Since(p.start).Seconds()
+	speedStr := formatSpeed(p.written, elapsed)
+	curMB := float64(p.written) / (1024 * 1024)
+	suffix := "\r"
+	if done {
+		suffix = "\n"
+	}
+	if p.total > 0 {
+		pct := int(float64(p.written) * 100.0 / float64(p.total))
+		if pct > 100 || done {
+			pct = 100
+		}
+		filled := pct / 5
+		bar := strings.Repeat("#", filled) + strings.Repeat("-", 20-filled)
+		totMB := float64(p.total) / (1024 * 1024)
+		_, _ = fmt.Fprintf(p.w, "\r  %s [%s] %3d%% (%.2f / %.2f MB) %s   %s", p.label, bar, pct, curMB, totMB, speedStr, suffix)
+	} else {
+		_, _ = fmt.Fprintf(p.w, "\r  %s (%.2f MB) %s   %s", p.label, curMB, speedStr, suffix)
+	}
+}
+
+func formatSpeed(bytes int64, seconds float64) string {
+	if seconds <= 0.05 {
+		return ""
+	}
+	bps := float64(bytes) / seconds
+	switch {
+	case bps >= 1024*1024:
+		return fmt.Sprintf("%.2f MB/s", bps/(1024*1024))
+	case bps >= 1024:
+		return fmt.Sprintf("%.0f KB/s", bps/1024)
+	default:
+		return fmt.Sprintf("%.0f B/s", bps)
+	}
 }
 
 func readBounded(r io.Reader, limit int64) ([]byte, error) {

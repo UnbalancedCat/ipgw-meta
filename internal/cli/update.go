@@ -5,6 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
@@ -37,10 +41,19 @@ func (r commandRuntime) runUpdate(ctx context.Context, args []string) int {
 
 	client := r.updater
 	if client == nil {
-		client = updater.New(updater.Options{CurrentVersion: r.version})
+		var progress io.Writer
+		if r.isTTY && r.render.mode == outputHuman {
+			progress = r.render.err
+		}
+		client = updater.New(updater.Options{
+			CurrentVersion: r.version,
+			Progress:       progress,
+		})
 	}
 
+	r.ttyProgress("Checking latest release...")
 	check, err := client.Check(ctx)
+	r.clearTTYProgress()
 	if err != nil {
 		return r.render.failure("update", mapUpdateError(err))
 	}
@@ -91,8 +104,29 @@ func (r commandRuntime) runUpdate(ctx context.Context, args []string) int {
 			{Label: "Layout", Value: applied.Layout},
 		}
 		renderKV(r.render.out, p, rows)
+		r.warnIfPathShadowed()
 	}
 	return r.render.success("update", applied)
+}
+
+func (r commandRuntime) warnIfPathShadowed() {
+	exePath, err := os.Executable()
+	if err != nil || exePath == "" {
+		return
+	}
+	found, err := exec.LookPath("ipgw")
+	if err != nil || found == "" {
+		return
+	}
+	exeDir := filepath.Clean(filepath.Dir(exePath))
+	foundDir := filepath.Clean(filepath.Dir(found))
+	if !strings.EqualFold(exeDir, foundDir) {
+		// Also allow official installer layout where exe is in versions/<ver> and PATH points to bin/.
+		if strings.EqualFold(filepath.Base(filepath.Dir(exeDir)), "versions") {
+			return
+		}
+		_, _ = fmt.Fprintf(r.render.err, "Note: 'ipgw' on your PATH currently resolves to %s. Remove older copies if 'ipgw -V' still shows an older version.\n", found)
+	}
 }
 
 func (r commandRuntime) confirmUpdate(current, latest string) (bool, error) {

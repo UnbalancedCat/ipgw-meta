@@ -4,22 +4,27 @@
 
 <h1 align="center">IPGW-Meta</h1>
 
-<p align="center">东北大学非官方、跨平台校园网关 Go SDK 与命令行客户端</p>
+<p align="center">东北大学非官方、跨平台校园网命令行客户端与 Go SDK</p>
 
 <p align="center">
   <img src="https://img.shields.io/github/v/release/UnbalancedCat/ipgw-meta" alt="Release"/>
-  <img src="https://img.shields.io/github/license/UnbalancedCat/ipgw-meta" alt="License"/>
+  <img src="https://img.shields.io/license/UnbalancedCat/ipgw-meta" alt="License"/>
   <img src="https://img.shields.io/badge/Go-1.25%2B-00ADD8" alt="Go 1.25+"/>
 </p>
 
 <p align="center">
   <a href="#安装">安装</a> |
   <a href="#快速开始">快速开始</a> |
+  <a href="#版本与同类工具对比">对比</a> |
   <a href="#文档导航">文档导航</a> |
   <a href="https://github.com/UnbalancedCat/ipgw-meta/issues/new">反馈</a>
 </p>
 
-IPGW-Meta 是对 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的安全重构升级：全程 HTTPS-only 与 ticket 截获、强身份校验、系统凭据库托管（禁止明文落盘），支持密码 / 终端扫码 / 官方 `ipgw-key`、`:8800` 设备与账务查询、多网卡绑定，并提供现代入口 `ipgw-meta`、1.x 兼容入口 `ipgw-legacy` 与分发器 `ipgw`。
+IPGW-Meta 是原版 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的新一代重制版，适配东北大学最新统一身份认证（CAS）与校园网网关：
+
+- **更安全**：全程 HTTPS 加密，密码由系统凭据库保管（不以明文存进配置文件），登录后精确核对当前在线学号，不会误判。
+- **更全能**：支持 **账号密码 / 终端扫码（企业微信）/ 官方 `ipgw-key` 免密登录**，可查套餐流量、在线设备、远程踢下线、查账单与上网明细，支持多网卡指定出口与一键升级。
+- **更省心**：同时提供新版命令 `ipgw-meta` 和老习惯兼容命令 `ipgw-legacy`，升级不破坏原有脚本。
 
 ---
 
@@ -27,7 +32,7 @@ IPGW-Meta 是对 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的安全重构�
 
 ### 一键安装（推荐）
 
-脚本会自动从 [GitHub Releases](https://github.com/UnbalancedCat/ipgw-meta/releases/latest) 拉取对应平台归档与 `SHA256SUMS`，完成校验后原子安装 `ipgw`、`ipgw-meta`、`ipgw-legacy` 三入口：
+自动下载当前系统对应的安装包并校验文件完整性（支持 Windows / Linux / macOS 的 `amd64` 与 `arm64`）：
 
 **Windows (PowerShell)：**
 ```powershell
@@ -39,7 +44,7 @@ irm https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.
 curl -fsSL https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.sh | bash
 ```
 
-> 需要无外网离线校验安装或手动部署归档，请参阅 [离线安装规范](docs/operations/offline-install.md)。
+> 无法连接 GitHub 需要离线安装，请参阅 [离线安装手册](docs/operations/offline-install.md)。
 
 ### 从源码编译（Go 1.25+）
 
@@ -53,75 +58,79 @@ go build -o ipgw ./cmd/ipgw && go build -o ipgw-meta ./cmd/ipgw-meta && go build
 
 ## 快速开始
 
-**1. 首次记住账号**（桌面默认写入系统凭据库，密码永不落盘）：
+**1. 记住账号**（只需输入一次密码，自动加密存入系统凭据管理器）：
 ```shell
 ipgw-meta profile add campus --username <你的学号> --default
 ```
 
-**2. 登录校园网**（支持密码、终端二维码扫码、官方 `ipgw-key` 无头登录）：
+**2. 登录校园网**（三种方式按需选择）：
 ```shell
-ipgw-meta login                 # 默认密码登录（异账号切换加 -s）
-ipgw-meta login -m qr           # 终端扫码登录（无 GUI / SSH TTY 可用）
-ipgw-meta login -m key          # 官方 Gateway Key 无头登录
+ipgw-meta login                 # 使用记住的账号密码登录（切换其他账号加 -s）
+ipgw-meta login -m qr           # 终端直接显示二维码，企业微信扫码登录（SSH 也可用）
+ipgw-meta login -m key          # 使用学校官方 Gateway Key 登录（适合 Linux 服务器）
 ```
 
-**3. 查看状态与注销**：
+**3. 查看状态与断开网络**：
 ```shell
-ipgw-meta status                # 无参数执行 ipgw-meta 同样只读查状态
+ipgw-meta status                # 直接运行 ipgw-meta 不带参数也是查状态
 ipgw-meta logout
 ```
 
-**4. 查看套餐、在线设备与历史账单（`:8800` 自助服务）**：
+**4. 查套餐、在线设备、踢下线与账单**：
 ```shell
-ipgw-meta account               # 套餐、流量与余额概览
-ipgw-meta session list          # 查看全部在线设备 SID
-ipgw-meta session kick <SID>    # 精确下线指定设备（批量全踢加 -a）
-ipgw-meta account usage         # 分页查看上网明细（另有 bills / recharges）
+ipgw-meta account               # 查看已用流量、时长与余额
+ipgw-meta session list          # 查看当前在线的所有设备
+ipgw-meta session kick <SID>    # 踢下线指定设备（全踢加 -a）
+ipgw-meta account usage         # 查看上网明细（还可查 bills 账单 / recharges 缴费记录）
 ```
 
-**5. 检查更新与切换默认模式**：
+**5. 一键更新与切换默认模式**：
 ```shell
-ipgw-meta update                # HTTPS + SHA-256 校验并原子更新（仅检查加 --check）
-ipgw mode set legacy            # 将 ipgw 默认切换为兼容旧习惯的 legacy 模式（或切回 meta）
+ipgw-meta update                # 自动校验并升级到最新版（只检查不更新加 --check）
+ipgw mode set legacy            # 让 ipgw 命令默认按老版习惯运行（切回新版用 meta）
 ```
 
-> 更多子命令与参数请直接运行 `ipgw-meta -h`、`ipgw-meta <command> -h` 或 `ipgw-legacy -h` 查看。
+> 更多用法与参数说明，直接在终端运行 `ipgw-meta -h`、`ipgw-meta <子命令> -h` 或 `ipgw-legacy -h` 查看。
 
 ---
 
-## 三入口与方案对比
+## 版本与同类工具对比
 
-| 入口 | 定位 | 无参数行为 |
+### 三个命令的区别
+
+安装后会提供三个命令，按自己习惯选用即可：
+
+| 命令 | 适合谁 | 直接运行（不带参数）会做什么 |
 |---|---|---|
-| `ipgw-meta` | **现代主入口**（推荐） | 只读查询 `status`，不隐式登录/注销 |
-| `ipgw-legacy` | **1.x 兼容入口**（保留旧版 `info`/`kick`/`-p` 习惯） | 直接执行登录（底层仍走 HTTPS 与强校验） |
-| `ipgw` | **分发器**（通过 `ipgw mode set meta\|legacy` 切换默认目标） | 转发到当前默认模式（新装默认 `meta`） |
+| `ipgw-meta` | **大多数用户（推荐）**，功能最全、排版最清晰 | 只查当前在线状态，不会误登录或误断网 |
+| `ipgw-legacy` | **习惯老版 `neucn/ipgw` 的用户**（保留 `info` / `kick` / `-p`） | 直接执行登录（底层同样走新版安全校验） |
+| `ipgw` | **快捷入口**，可用 `ipgw mode set meta\|legacy` 自由切换指向谁 | 按你设定的默认模式运行（全新安装默认指向 `ipgw-meta`） |
 
-与社区常见客户端的核心差异：
+### 与常见校园网客户端对比
 
-| 特性 | 原版 `neucn/ipgw` | `ipgw-py-manager` (Py) | **IPGW-Meta (`meta` / `legacy`)** |
+| 对比项 | 原版 `neucn/ipgw` | `ipgw-py-manager` (Python) | **IPGW-Meta** |
 |---|---|---|---|
-| 登录方式 | 旧版密码 | 新版 RSA 密码 | **动态 RSA 密码 + 终端扫码 QR + 官方 `ipgw-key`** |
-| 传输与凭据安全 | HTTP + Base64 落盘 | HTTP + 明文 JSON 落盘 | **全程 HTTPS-only + ticket 截获 + 系统 keyring/env/ACL** |
-| `:8800` 设备与账单 | 支持 | 仅网关状态 / `logout --all` | **全支持**（套餐、设备列表、精确/批量下线、分页历史） |
-| 多网卡 / 自动化 / 更新 | 基础 | 人类表格为主 | **`--bind-ip` 扫描 + `--json` 稳定退出码 + 安全自更新** |
+| **登录方式** | 旧版密码（现网已失效） | 新版密码 | **新版密码 + 终端扫码 + 官方 `ipgw-key`** |
+| **密码与传输安全** | 明文 HTTP + Base64 存本地 | 明文 HTTP + 明文 JSON 存本地 | **全程 HTTPS + 系统凭据库加密保管** |
+| **套餐、设备与账单** | 支持 | 仅查余额和全踢，无明细账单 | **全部支持**（套餐、设备列表、单踢/全踢、明细/账单/缴费） |
+| **多网卡与脚本调用** | 仅基础接口指定 | 主要面向终端查看 | **支持指定网卡/多口扫描、JSON 输出与一键安全升级** |
 
 ---
 
 ## 文档导航
 
-| 主题 | 文档 |
+| 想了解什么 | 查看文档 |
 |---|---|
-| 完整 CLI 命令、短参数、退出码与 Profile 管理 | [CLI 参考](docs/reference/cli.md) |
-| 自动化 JSON 输出契约（`--json`） | [JSON CLI 参考](docs/reference/json-cli.md) |
-| Go SDK 嵌入与调用参考 | [Go SDK 参考](docs/reference/go-sdk.md) |
-| 无头服务器、Clash/Mihomo TUN 代理超时与宿舍路由器排障 | [无 GUI 与常见网络排障手册](docs/runbooks/headless-auth.md) |
-| 从旧版 `neucn/ipgw` 迁移配置 | [配置迁移手册](docs/operations/config-migration.md) |
-| 离线事务安装、回滚与发布流程 | [离线安装规范](docs/operations/offline-install.md) · [发布手册](docs/operations/release.md) |
-| 安全边界、协议规范、ADR 与认证能力矩阵 | [安全边界](docs/architecture/security.md) · [能力矩阵](docs/compatibility/auth-capabilities.md) · [文档中心](docs/README.md) |
+| 所有命令、短参数、退出码与多账号管理 | [CLI 完整参考](docs/reference/cli.md) |
+| 脚本自动化与 `--json` 输出格式 | [JSON 输出参考](docs/reference/json-cli.md) |
+| 在自己的 Go 程序里调用校园网 SDK | [Go SDK 参考](docs/reference/go-sdk.md) |
+| **排障指南**：开 Clash/Mihomo TUN 超时、宿舍路由器、Linux 服务器无人值守 | [无头服务器与常见网络排障](docs/runbooks/headless-auth.md) |
+| 从旧版 `neucn/ipgw` 平滑迁移已保存的账号 | [配置迁移手册](docs/operations/config-migration.md) |
+| 无外网离线安装与安全更新机制 | [离线安装规范](docs/operations/offline-install.md) · [自更新说明 (ADR-0030)](docs/architecture/decisions/ADR-0030-self-update-trust-and-atomic-apply.md) |
+| 安全设计、协议规范与功能验证状态 | [安全边界](docs/architecture/security.md) · [认证能力矩阵](docs/compatibility/auth-capabilities.md) · [文档总目录](docs/README.md) |
 
 ---
 
 ## 致谢与声明
 
-感谢 [`neucn/ipgw`](https://github.com/neucn/ipgw) 及社区实现提供的早期探索。本项目为非官方客户端，仅用于个人终端接入与协议研究；不代表东北大学，也不应被用于绕过学校网络或账号安全策略。
+感谢 [`neucn/ipgw`](https://github.com/neucn/ipgw) 及社区项目提供的早期探索。本项目为非官方工具，仅用于个人终端接入与协议学习，不代表东北大学，也不应用于绕过学校网络或账号安全策略。
