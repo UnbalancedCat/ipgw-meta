@@ -1,0 +1,234 @@
+name: UI Release (GUI & WebUI)
+
+on:
+  push:
+    tags:
+      - "ui-v*"
+  pull_request:
+    paths:
+      - "desktop/**"
+      - "cmd/ipgw-web/**"
+      - "internal/webui/**"
+      - "web/**"
+      - "assets/logo.png"
+      - "assets/logo-256.png"
+      - "install-ui.sh"
+      - "install-ui.ps1"
+      - ".github/workflows/release-gui.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+      - name: Build shared frontend once
+        working-directory: web
+        run: |
+          npm ci --prefer-offline --no-audit
+          npm run build
+      - name: Upload built frontend dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: webui-dist
+          path: internal/webui/dist
+          retention-days: 1
+
+  build-gui:
+    needs: build-frontend
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            goos: windows
+            goarch: amd64
+            archive: ipgw-gui-windows-amd64.zip
+          - os: macos-latest
+            goos: darwin
+            goarch: arm64
+            archive: ipgw-gui-darwin-arm64.zip
+          - os: ubuntu-latest
+            goos: linux
+            goarch: amd64
+            archive: ipgw-gui-linux-amd64.tar.gz
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download prebuilt frontend dist
+        uses: actions/download-artifact@v4
+        with:
+          name: webui-dist
+          path: internal/webui/dist
+      - name: Install Linux GTK4 & WebKitGTK dependencies
+        if: matrix.goos == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev pkg-config
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/go.mod
+      - name: Embed Windows icon & version metadata
+        if: matrix.goos == 'windows'
+        shell: pwsh
+        run: |
+          go run github.com/tc-hib/go-winres@v0.3.3 make --in desktop/winres/winres.json --out desktop/rsrc --arch amd64
+      - name: Test & package ipgw-gui (Windows)
+        if: matrix.goos == 'windows'
+        shell: pwsh
+        run: |
+          $env:CGO_ENABLED = "0"
+          $ver = "${{ github.ref_name }}"
+          Push-Location desktop
+          go test -v ./...
+          New-Item -ItemType Directory -Force -Path ../dist/pkg-win | Out-Null
+          go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=$ver" -o ../dist/pkg-win/ipgw-gui.exe .
+          Pop-Location
+          Copy-Item LICENSE dist/pkg-win/LICENSE
+          Compress-Archive -Path dist/pkg-win/* -DestinationPath "dist/${{ matrix.archive }}" -Force
+      - name: Test & package ipgw-gui (macOS)
+        if: matrix.goos == 'darwin'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/ui-v* ]]; then
+            VER="${GITHUB_REF_NAME#ui-v}"
+          else
+            VER="0.0.0-dev"
+          fi
+          (cd desktop && go test -v ./... && go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" -o ../dist/ipgw-gui .)
+          mkdir -p dist/IPGW-Meta.app/Contents/MacOS dist/IPGW-Meta.app/Contents/Resources dist/icon.iconset
+          cp dist/ipgw-gui dist/IPGW-Meta.app/Contents/MacOS/ipgw-gui
+          chmod +x dist/IPGW-Meta.app/Contents/MacOS/ipgw-gui
+          sed "s|__VERSION__|${VER}|g" desktop/packaging/macos/Info.plist.tmpl > dist/IPGW-Meta.app/Contents/Info.plist
+          for sz in 16 32 128 256 512; do
+            sips -z "$sz" "$sz" assets/logo.png --out "dist/icon.iconset/icon_${sz}x${sz}.png" >/dev/null
+            sz2=$((sz * 2))
+            sips -z "$sz2" "$sz2" assets/logo.png --out "dist/icon.iconset/icon_${sz}x${sz}@2x.png" >/dev/null
+          done
+          iconutil -c icns dist/icon.iconset -o dist/IPGW-Meta.app/Contents/Resources/icon.icns
+          cp LICENSE dist/LICENSE
+          (cd dist && zip -qr "${{ matrix.archive }}" IPGW-Meta.app LICENSE)
+      - name: Test & package ipgw-gui (Linux)
+        if: matrix.goos == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/pkg-linux
+          (cd desktop && go test -v ./... && go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" -o ../dist/pkg-linux/ipgw-gui .)
+          cp desktop/packaging/linux/ipgw-meta.desktop dist/pkg-linux/ipgw-meta.desktop
+          cp assets/logo-256.png dist/pkg-linux/ipgw-meta.png
+          cp LICENSE dist/pkg-linux/LICENSE
+          tar -czf "dist/${{ matrix.archive }}" -C dist/pkg-linux .
+      - name: Upload GUI package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.archive }}
+          path: dist/${{ matrix.archive }}
+
+  build-web:
+    needs: build-frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download prebuilt frontend dist
+        uses: actions/download-artifact@v4
+        with:
+          name: webui-dist
+          path: internal/webui/dist
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Cross-compile & package ipgw-web
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/web-out
+          go run github.com/tc-hib/go-winres@v0.3.3 make --in cmd/ipgw-web/winres/winres.json --out cmd/ipgw-web/rsrc --arch amd64
+
+          for target in linux/amd64 linux/arm64 darwin/arm64 windows/amd64; do
+            GOOS="${target%/*}"
+            GOARCH="${target#*/}"
+            STAGE="dist/stage-${GOOS}-${GOARCH}"
+            mkdir -p "$STAGE"
+            BIN="ipgw-web"
+            if [[ "$GOOS" == "windows" ]]; then
+              BIN="ipgw-web.exe"
+            fi
+            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
+              -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" \
+              -o "${STAGE}/${BIN}" ./cmd/ipgw-web
+            cp LICENSE "${STAGE}/LICENSE"
+            if [[ "$GOOS" == "windows" ]]; then
+              (cd "$STAGE" && zip -q "../../dist/web-out/ipgw-web-${GOOS}-${GOARCH}.zip" "$BIN" LICENSE)
+            else
+              tar -czf "dist/web-out/ipgw-web-${GOOS}-${GOARCH}.tar.gz" -C "$STAGE" "$BIN" LICENSE
+            fi
+          done
+      - name: Upload WebUI packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipgw-web-packages
+          path: dist/web-out/*
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/ui-v')
+    needs: [build-gui, build-web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ipgw-*
+          path: release-assets
+          merge-multiple: true
+      - name: Copy UI install scripts & generate SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp install-ui.sh release-assets/install-ui.sh
+          cp install-ui.ps1 release-assets/install-ui.ps1
+          (
+            cd release-assets
+            sha256sum ipgw-gui-* ipgw-web-* install-ui.sh install-ui.ps1 > SHA256SUMS
+            sha256sum --check SHA256SUMS
+          )
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER="${GITHUB_REF_NAME#ui-v}"
+          sed -e "s|__TAG__|${GITHUB_REF_NAME}|g" -e "s|__VER__|${VER}|g" \
+            .github/release-notes/ui-release.md.tmpl > release-assets/NOTES.md
+          EXTRA_FLAGS=()
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            EXTRA_FLAGS+=(--prerelease)
+          fi
+          gh release create "${GITHUB_REF_NAME}" \
+            release-assets/ipgw-gui-windows-amd64.zip \
+            release-assets/ipgw-gui-darwin-arm64.zip \
+            release-assets/ipgw-gui-linux-amd64.tar.gz \
+            release-assets/ipgw-web-windows-amd64.zip \
+            release-assets/ipgw-web-darwin-arm64.tar.gz \
+            release-assets/ipgw-web-linux-amd64.tar.gz \
+            release-assets/ipgw-web-linux-arm64.tar.gz \
+            release-assets/install-ui.sh \
+            release-assets/install-ui.ps1 \
+            release-assets/SHA256SUMS \
+            --title "IPGW-Meta UI ${GITHUB_REF_NAME}" \
+            --notes-file release-assets/NOTES.md \
+            "${EXTRA_FLAGS[@]}"

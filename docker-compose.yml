@@ -1,0 +1,21 @@
+services:
+  ipgw-web:
+    # 默认使用 Docker Hub 镜像；也可切换为 GHCR 备用源：
+    # image: ghcr.io/unbalancedcat/ipgw-meta/ipgw-web:${IPGW_IMAGE_TAG:-0.1.0-beta.3}
+    image: unbalancedcat/ipgw-meta:${IPGW_IMAGE_TAG:-0.1.0-beta.3}
+    container_name: ipgw-web
+    restart: unless-stopped
+    # 推荐 host 网络模式：容器可直接枚举宿主机真实网卡并完成校园网认证
+    network_mode: host
+    # 若仅使用 bridge 模式，可注释上方 network_mode 并取消下方 ports 注释：
+    # ports:
+    #   - "${IPGW_WEB_PORT:-19234}:19234"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      IPGW_WEB_LISTEN: "0.0.0.0:${IPGW_WEB_PORT:-19234}"
+      IPGW_WEB_TOKEN: "${IPGW_WEB_TOKEN:?Please set a strong random IPGW_WEB_TOKEN in .env}"
+      # 可选：采用 env 凭据托管模式时取消注释
+      # IPGW_PASSWORD: "${IPGW_PASSWORD:-}"
+    volumes:
+      - ./data:/data
+    command: ["--keepalive"]

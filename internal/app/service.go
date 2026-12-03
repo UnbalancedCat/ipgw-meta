@@ -146,7 +146,15 @@ func (s *Service) Login(ctx context.Context, options LoginOptions) (ipgw.LoginRe
 }
 
 func loginRequiresConfig(options LoginOptions) bool {
-	return !credentialProviderPresent(options.Credentials) || options.ExpectedUsername == ""
+	if options.ExpectedUsername != "" {
+		if options.Method == ipgw.AuthMethodTerminalQR || options.Method == ipgw.AuthMethodSMS {
+			return false
+		}
+		if credentialProviderPresent(options.Credentials) {
+			return false
+		}
+	}
+	return true
 }
 
 // resolveLoginTarget is deliberately pure: it selects profile metadata and a

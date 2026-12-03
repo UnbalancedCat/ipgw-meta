@@ -1,0 +1,104 @@
+---
+plan_id: IPGW-META-1X
+revision: 2026-12-02
+---
+
+# WebUI 与自动重连参考（`ipgw-web`）
+
+`ipgw-web` 是面向本机浏览器、NAS、软路由与 Linux 服务器的无头纯 Go WebUI 服务，内嵌 React/Tailwind 前端，复用现有 `config.yaml` 与凭据托管提供者（`env` / `file` / `keyring`）；桌面客户端 `ipgw-gui` 内嵌同一套服务与界面，并额外提供系统托盘、开机自启与本地目录快捷打开能力。
+
+## 界面一览
+
+| 总览与状态 | 多网卡扫描 |
+|---|---|
+| ![总览](../assets/screenshots/overview.png) | ![网络网卡](../assets/screenshots/network.png) |
+
+| 多网卡自动重连 | 分级脱敏日志 |
+|---|---|
+| ![自动重连](../assets/screenshots/reconnect.png) | ![运行日志](../assets/screenshots/logs.png) |
+
+| 设置、目录与备份 | 系统托盘快控 |
+|---|---|
+| ![设置与安全](../assets/screenshots/settings.png) | <img src="../assets/screenshots/tray.png" width="260" alt="托盘快控面板" /> |
+
+## 一键安装（GUI / WebUI）
+
+UI 与 WebUI 使用独立的 `ui-v*` 版本线，提供独立安装脚本（不影响现有 CLI `install.sh` / `install.ps1`）：
+
+- **Windows (PowerShell)**：
+  ```powershell
+  # 安装桌面客户端（默认 gui；可传 -Component web 或 all）
+  irm https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.ps1 | iex
+  ```
+- **Linux / macOS**：
+  ```bash
+  # 安装桌面客户端（默认 gui；可传 --component web 或 all）
+  curl -fsSL https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.sh | bash
+  ```
+
+## 启动参数与环境变量
+
+| 参数 | 环境变量 | 默认值 | 说明 |
+|---|---|---|---|
+| `--listen` | `IPGW_WEB_LISTEN` | `127.0.0.1:19234` | 监听地址；绑定非回环地址时必须设置 Admin Token |
+| `--config` | `IPGW_CONFIG` | 用户默认配置路径 | `config.yaml` 路径 |
+| `--token-file` | `IPGW_WEB_TOKEN` | 无 | Admin Token 来源（禁止通过命令行参数明文传 Token） |
+| `--trust-proxy-https` | `IPGW_WEB_TRUST_PROXY_HTTPS` | `false` | 置于 HTTPS 反向代理后时信任 `X-Forwarded-Proto: https` |
+| `--keepalive` | — | `false` | 启动时自动开启后台自动重连 |
+| `--keepalive-profile` | — | 默认 Profile | 自动重连目标配置名 |
+| `--keepalive-interval` | — | `60` | 网关 `Status()` 探测间隔（秒，最小 `15`） |
+| `--keepalive-auto-switch` | — | `false` | 异账号在线时是否允许自动注销并切换（默认关闭） |
+| `-V` / `--version` | — | — | 输出版本号并退出 |
+
+## NAS / Docker & Docker Compose 部署
+
+### Docker Compose（推荐）
+
+仓库根目录已提供 [`docker-compose.yml`](../../docker-compose.yml) 与 [`.env.example`](../../.env.example)：
+
+```bash
+cp .env.example .env
+# 编辑 .env 设置强随机 IPGW_WEB_TOKEN（可用 openssl rand -hex 24 生成）
+docker compose up -d
+```
+
+### 单条 `docker run`
+
+镜像同时发布至 Docker Hub（`unbalancedcat/ipgw-meta`）与 GHCR（`ghcr.io/unbalancedcat/ipgw-meta/ipgw-web`）：
+
+```bash
+docker run -d --name ipgw-web \
+  --network host \
+  -e IPGW_WEB_LISTEN=0.0.0.0:19234 \
+  -e IPGW_WEB_TOKEN="replace-with-strong-random-token" \
+  -e IPGW_PASSWORD="your-campus-password" \
+  -v /path/to/ipgw-data:/data \
+  unbalancedcat/ipgw-meta:0.1.0-beta.3 \
+  --keepalive
+```
+
+> [!IMPORTANT]
+> 局域网明文 HTTP 访问时，`ipgw-web` 会自动启用凭据写保护（拒绝通过网页表单提交明文密码）。推荐通过环境变量 `env` 或 `0600` 权限 `file` 托管密码，或通过 HTTPS 反向代理访问。
+
+## HTTP / SSE API 契约（`/api/v1`）
+
+所有 JSON 接口返回统一信封：`{"ok": true, "data": ...}` 或 `{"ok": false, "error": {"code": "...", "message": "...", "retryable": false}}`。
+
+- `GET /api/v1/health`：健康检查（免鉴权）
+- `GET /api/v1/auth/status`、`POST /api/v1/auth/session`、`DELETE /api/v1/auth/session`：WebUI Token 鉴权与 `HttpOnly; SameSite=Strict` 会话管理
+- `GET /api/v1/events`：SSE 实时推送（`status`、`keepalive`、`qr_prompt`、`qr_status`、`sms_captcha`、`sms_status`、`dashboard_data`、`activity`）
+- `GET /api/v1/status`：网关实时状态探测
+- `POST /api/v1/login`（支持 `password` / `qr` + `qr_provider: neu|wechat` / `key`）、`GET /api/v1/login/qr/status`、`DELETE /api/v1/login/qr`、`POST /api/v1/logout`
+- `POST /api/v1/login/sms/start`、`POST /api/v1/login/sms/captcha`、`POST /api/v1/login/sms/code`、`GET /api/v1/login/sms/status`、`DELETE /api/v1/login/sms`：1.7.0 人工交互式 CAS 短信登录（`ADR-0032`，仅回环或 HTTPS）
+- `GET/POST /api/v1/profiles`（回环/HTTPS 下支持可选 `secret` 安全写入 `keyring` 或 `0600` 受限 `file`）、`DELETE /api/v1/profiles/{name}`、`POST /api/v1/profiles/{name}/default`
+- `POST /api/v1/dashboard/qr/start`：通过扫码认证拉取自助服务概况与在线设备（免存 CAS 密码，适配 Gateway Key 用户）
+- `GET/POST /api/v1/sessions`、`POST /api/v1/sessions/kick`
+- `GET/POST /api/v1/account/summary`、`GET/POST /api/v1/account/usage?page=N`、`GET/POST /api/v1/account/bills?page=N`、`GET/POST /api/v1/account/recharges?page=N`
+- `GET /api/v1/network/interfaces`、`POST /api/v1/network/scan`
+- `GET /api/v1/update/check`、`GET /api/v1/update/status`、`POST /api/v1/update/apply`：只读双版本线更新检查（客户端界面 `ui-v*` + 内置协议内核 `v1.x`，HTTPS-only）及桌面/本机 WebUI 应用内 SHA256 校验自更新（Docker 模式自动禁用）
+- `GET/PUT /api/v1/preferences`：读写无秘密本地偏好（`silent_start`、`close_to_tray`、`default_qr_provider`、`log_level`、`auto_check_update`，持久化至 `webui-state.json`）
+- `GET/PUT /api/v1/keepalive`、`POST /api/v1/keepalive/rules`、`DELETE /api/v1/keepalive/rules/{id}`、`POST /api/v1/keepalive/trigger`：多网卡、多/同账号独立自动重连规则调度
+- `GET /api/v1/activities`：最近活动记录
+- `GET /api/v1/system/info`、`GET /api/v1/system/backup`、`POST /api/v1/system/restore`、`GET /api/v1/system/diagnostics`：运行模式识别（`desktop` / `local_web` / `docker`）、目录可写状态、无秘密配置备份/恢复与脱敏诊断摘要
+- `GET /api/v1/logs`、`POST /api/v1/logs/recording`、`PUT /api/v1/logs/level`、`DELETE /api/v1/logs`、`GET /api/v1/logs/download`：分级脱敏日志（内存 500 条环形缓冲 + 手动开启/暂停磁盘 5 MB × 3 轮转记录 + 导出）
+- `POST /api/v1/desktop/open-dashboard`、`POST /api/v1/desktop/open-path`、`GET/PUT /api/v1/desktop/autostart`、`POST /api/v1/desktop/window`：桌面壳专用控制接口（含白名单本地目录/文件打开、原生拖拽与 8 向缩放）

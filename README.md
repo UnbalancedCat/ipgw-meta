@@ -4,7 +4,7 @@
 
 <h1 align="center">IPGW-Meta</h1>
 
-<p align="center">东北大学非官方、跨平台校园网命令行客户端与 Go SDK</p>
+<p align="center">东北大学非官方、跨平台校园网客户端（桌面 GUI / NAS WebUI / 命令行 CLI）与 Go SDK</p>
 
 <p align="center">
   <img src="https://img.shields.io/github/v/release/UnbalancedCat/ipgw-meta" alt="Release"/>
@@ -13,26 +13,115 @@
 </p>
 
 <p align="center">
-  <a href="#安装">安装</a> |
-  <a href="#快速开始">快速开始</a> |
+  <a href="#为什么选择-ipgw-meta">核心优势</a> |
+  <a href="#桌面客户端与-webui--docker">桌面 GUI & WebUI</a> |
+  <a href="#命令行客户端cli">命令行 CLI</a> |
   <a href="#版本与同类工具对比">对比</a> |
   <a href="#文档导航">文档导航</a> |
-  <a href="https://github.com/UnbalancedCat/ipgw-meta/issues/new">反馈</a>
+  <a href="#致谢与声明">致谢与声明</a>
 </p>
 
-IPGW-Meta 是原版 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的新一代重制版，适配东北大学最新统一身份认证（CAS）与校园网网关：
-
-- **更安全**：全程 HTTPS 加密，密码由系统凭据库保管（不以明文存进配置文件），登录后精确核对当前在线学号，不会误判。
-- **更全能**：支持 **账号密码 / 终端扫码（默认智慧东大 App，也支持微信及 `--qr-image` 临时导出）/ 手机短信登录 / 官方 `ipgw-key` 免密登录**，可查套餐流量、在线设备、远程踢下线、查账单与上网明细，支持多网卡指定出口与一键升级。
-- **更省心**：同时提供新版命令 `ipgw-meta` 和老习惯兼容命令 `ipgw-legacy`，升级不破坏原有脚本。
+IPGW-Meta 是原版 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的新一代重制版，全面适配东北大学最新统一身份认证（CAS）与校园网网关，同时提供 **桌面客户端（`ipgw-gui`）**、**NAS / 服务器无头 WebUI（`ipgw-web` & Docker）**、**命令行客户端（`ipgw` / `ipgw-meta` / `ipgw-legacy`）** 与 **Go SDK**，四端共用同一套协议内核与安全凭据托管。
 
 ---
 
-## 安装
+## 为什么选择 IPGW-Meta
 
-### 一键安装（推荐）
+- **更安全**：全程 HTTPS 严格校验证书，密码默认存入操作系统凭据库（钥匙串 / Credential Manager）或 `0600` 权限文件，配置文件零明文密码；登录后精确核对网关返回的实际在线学号，不以“能访问公网”误判登录成功。
+- **全方式认证**：完整支持 **账号密码托管 / 扫码登录（智慧东大 App & 微信 / 企业微信）/ 短信验证码登录 / 官方 `ipgw-key` 免密登录**，以及免建配置的一次性临时登录（支持指定出口网卡）。
+- **全场景覆盖**：
+  - **个人电脑**：轻量桌面客户端（系统托盘状态变色、单击快控面板、双击主界面、开机自启与静默启动）；
+  - **NAS / 软路由 / 服务器**：纯 Go 无头 WebUI 与 `linux/amd64` + `linux/arm64` 多架构 Docker 镜像（支持多网卡自动重连）；
+  - **终端与脚本用户**：零依赖单文件 CLI（保留老版 `ipgw-legacy` 兼容习惯）+ JSON 机器输出 + 公共 Go SDK。
+- **更省心维护**：在线设备查看与远程踢下线、套餐流量余额与账单明细、多网卡状态扫描、分级脱敏日志与轮转、无秘密配置备份恢复，以及内置安全检查更新与一键升级/卸载。
 
-自动下载当前系统对应的安装包并校验文件完整性（支持 Windows / Linux / macOS 的 `amd64` 与 `arm64`）：
+---
+
+## 桌面客户端与 WebUI / Docker
+
+桌面客户端 (`ipgw-gui`) 与无头 WebUI (`ipgw-web`) 使用独立版本线 `ui-v*`，详细功能、API 与反向代理说明请参阅 [**WebUI 与桌面端参考**](docs/reference/webui.md)。
+
+### 界面预览
+
+<table>
+  <tr>
+    <td width="72%" align="center">
+      <img src="./docs/assets/screenshots/overview.png" alt="IPGW-Meta 总览页" />
+      <br /><sub>总览面板（实时网关状态 / 多方式登录 / 自动重连 / 最近活动）</sub>
+    </td>
+    <td width="28%" align="center">
+      <img src="./docs/assets/screenshots/tray.png" alt="IPGW-Meta 托盘快控面板" />
+      <br /><sub>系统托盘快控小面板</sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary>展开查看更多界面截图（多网卡扫描 / 自动重连 / 分级日志 / 设置与备份）</summary>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/assets/screenshots/network.png" alt="多网卡扫描" />
+      <br /><sub>多网卡枚举与校园网状态扫描</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/assets/screenshots/reconnect.png" alt="自动重连规则" />
+      <br /><sub>多网卡 / 多账号独立自动重连</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/assets/screenshots/logs.png" alt="运行日志" />
+      <br /><sub>分级脱敏日志（手动落盘 + 轮转）</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/assets/screenshots/settings.png" alt="设置与安全" />
+      <br /><sub>通用偏好 / 目录备份 / 双通道更新</sub>
+    </td>
+  </tr>
+</table>
+
+</details>
+
+### 1. 一键安装与卸载（自动校验 SHA256，不影响已有 CLI）
+
+**Windows (PowerShell)：**
+```powershell
+# 安装桌面客户端 ipgw-gui（如需安装 WebUI 可加 -Component web 或 -Component all）
+irm https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.ps1 | iex
+
+# 卸载（也可直接在 Windows「设置 → 应用 → 已安装的应用」中卸载，默认保留共享配置与凭据）
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.ps1))) -Uninstall -Component all
+```
+
+**Linux / macOS：**
+```shell
+# 安装桌面客户端 ipgw-gui（如需安装 WebUI 可加 --component web 或 all）
+curl -fsSL https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.sh | bash
+
+# 卸载（默认保留 config.yaml 与系统钥匙串；加 --purge-ui-data 可同时清理 UI 偏好与日志）
+curl -fsSL https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.sh | bash -s -- --uninstall --component all
+```
+
+### 2. NAS / 软路由 Docker Compose 部署（默认端口 `19234`）
+
+仓库根目录已提供 [`docker-compose.yml`](docker-compose.yml) 与 [`.env.example`](.env.example)（镜像同时发布至 Docker Hub `unbalancedcat/ipgw-meta` 与 GHCR `ghcr.io/unbalancedcat/ipgw-meta/ipgw-web`）：
+
+```shell
+cp .env.example .env   # 编辑 .env 设置强随机 IPGW_WEB_TOKEN
+docker compose up -d
+```
+
+> 推荐 `network_mode: host`，容器可直接枚举宿主机真实多网卡并执行自动重连；跨局域网访问建议配合 Caddy / Nginx 启用 HTTPS 反代。详见 [**WebUI 与桌面端参考**](docs/reference/webui.md)。
+
+---
+
+## 命令行客户端（CLI）
+
+命令行客户端使用 `v1.x` 稳定版本线，完整子命令、参数与脚本用法请参阅 [**CLI 参考**](docs/reference/cli.md) 与 [**JSON CLI 参考**](docs/reference/json-cli.md)。
+
+### 一键安装 CLI
 
 **Windows (PowerShell)：**
 ```powershell
@@ -46,75 +135,37 @@ curl -fsSL https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/i
 
 > 无法连接 GitHub 需要离线安装，请参阅 [离线安装手册](docs/operations/offline-install.md)。
 
-### 从源码编译（Go 1.25+）
+### CLI 常用命令速览
 
 ```shell
-git clone https://github.com/UnbalancedCat/ipgw-meta.git
-cd ipgw-meta
-go build -o ipgw ./cmd/ipgw && go build -o ipgw-meta ./cmd/ipgw-meta && go build -o ipgw-legacy ./cmd/ipgw-legacy
+ipgw-meta profile add campus --username <你的学号> --default   # 记住账号（加密存入系统凭据库）
+ipgw-meta login                     # 密码登录（-m qr 终端扫码，-m sms 短信登录，-m key 免密登录）
+ipgw-meta status                    # 查看当前在线状态
+ipgw-meta logout                    # 注销下线
+ipgw-meta account                   # 查看套餐流量、时长与余额（支持 usage / bills / recharges）
+ipgw-meta session list              # 查看全部在线设备（踢下线：ipgw-meta session kick <SID> / -a）
+ipgw-meta update                    # 一键校验并安全升级 CLI
 ```
 
----
-
-## 快速开始
-
-**1. 记住账号**（只需输入一次密码，自动加密存入系统凭据管理器）：
-```shell
-ipgw-meta profile add campus --username <你的学号> --default
-```
-
-**2. 登录校园网**（四种方式按需选择）：
-```shell
-ipgw-meta login                 # 使用记住的账号密码登录（切换其他账号加 -s）
-ipgw-meta login -m qr           # 终端直接显示二维码，默认智慧东大 App 扫码（微信加 --qr-provider wechat；终端不便扫加 --qr-image 自动导出并清理临时 PNG）
-ipgw-meta login -m sms          # 官方手机短信登录（自动导出私有图形验证码供人工查看，输完即删）
-ipgw-meta login -m key          # 使用学校官方 Gateway Key 登录（适合 Linux 服务器）
-```
-
-**3. 查看状态与断开网络**：
-```shell
-ipgw-meta status                # 直接运行 ipgw-meta 不带参数也是查状态
-ipgw-meta logout
-```
-
-**4. 查套餐、在线设备、踢下线与账单**：
-```shell
-ipgw-meta account               # 查看已用流量、时长与余额
-ipgw-meta session list          # 查看当前在线的所有设备
-ipgw-meta session kick <SID>    # 踢下线指定设备（全踢加 -a）
-ipgw-meta account usage         # 查看上网明细（还可查 bills 账单 / recharges 缴费记录）
-```
-
-**5. 一键更新与切换默认模式**：
-```shell
-ipgw-meta update                # 自动校验并升级到最新版（只检查不更新加 --check）
-ipgw mode set legacy            # 让 ipgw 命令默认按老版习惯运行（切回新版用 meta）
-```
-
-> 更多用法与参数说明，直接在终端运行 `ipgw-meta -h`、`ipgw-meta <子命令> -h` 或 `ipgw-legacy -h` 查看。
-
----
-
-## 版本与同类工具对比
-
-### 三个命令的区别
-
-安装后会提供三个命令，按自己习惯选用即可：
+### 三个命令行入口的区别
 
 | 命令 | 适合谁 | 直接运行（不带参数）会做什么 |
 |---|---|---|
 | `ipgw-meta` | **大多数用户（推荐）**，功能最全、排版最清晰 | 只查当前在线状态，不会误登录或误断网 |
 | `ipgw-legacy` | **习惯老版 `neucn/ipgw` 的用户**（保留 `info` / `kick` / `-p`） | 直接执行登录（底层同样走新版安全校验） |
-| `ipgw` | **快捷入口**，可用 `ipgw mode set meta\|legacy` 自由切换指向谁 | 按你设定的默认模式运行（全新安装默认指向 `ipgw-meta`） |
+| `ipgw` | **快捷入口**，可用 `ipgw mode set meta\|legacy` 自由切换指向 | 按设定默认模式运行（全新安装默认指向 `ipgw-meta`） |
 
-### 与常见校园网客户端对比
+---
+
+## 版本与同类工具对比
 
 | 对比项 | 原版 `neucn/ipgw` | `ipgw-py-manager` (Python) | **IPGW-Meta** |
 |---|---|---|---|
-| **登录方式** | 旧版密码（现网已失效） | 新版密码 | **新版密码 + 智慧东大/微信终端扫码 + 短信登录 + 官方 `ipgw-key`** |
-| **密码与传输安全** | 明文 HTTP + Base64 存本地 | 明文 HTTP + 明文 JSON 存本地 | **全程 HTTPS + 系统凭据库加密保管** |
+| **客户端形态** | 仅 CLI | 仅 CLI | **桌面 GUI + NAS WebUI / Docker + CLI + Go SDK** |
+| **登录方式** | 旧版密码（现网已失效） | 新版密码 | **新版密码 + 智慧东大/微信扫码 + 短信登录 + 官方 `ipgw-key`** |
+| **密码与传输安全** | 明文 HTTP + Base64 存本地 | 明文 HTTP + 明文 JSON 存本地 | **全程 HTTPS + 系统凭据库加密保管 + 非回环写保护** |
 | **套餐、设备与账单** | 支持 | 仅查余额和全踢，无明细账单 | **全部支持**（套餐、设备列表、单踢/全踢、明细/账单/缴费） |
-| **多网卡与脚本调用** | 仅基础接口指定 | 主要面向终端查看 | **支持指定网卡/多口扫描、JSON 输出与一键安全升级** |
+| **多网卡与自动重连** | 仅基础接口指定 | 主要面向终端查看 | **多网卡扫描 + 独立多网卡/多账号自动重连 + 分级脱敏日志** |
 
 ---
 
@@ -122,6 +173,7 @@ ipgw mode set legacy            # 让 ipgw 命令默认按老版习惯运行（�
 
 | 想了解什么 | 查看文档 |
 |---|---|
+| 桌面 GUI、无头 WebUI、Docker 部署、自更新与 API | [WebUI 与桌面端参考](docs/reference/webui.md) |
 | 所有命令、短参数、退出码与多账号管理 | [CLI 完整参考](docs/reference/cli.md) |
 | 脚本自动化与 `--json` 输出格式 | [JSON 输出参考](docs/reference/json-cli.md) |
 | 在自己的 Go 程序里调用校园网 SDK | [Go SDK 参考](docs/reference/go-sdk.md) |
@@ -132,6 +184,24 @@ ipgw mode set legacy            # 让 ipgw 命令默认按老版习惯运行（�
 
 ---
 
+## 技术栈
+
+供参与开发或二次构建的开发者参考：
+
+- **协议内核、CLI 与无头 WebUI**：Go 1.25+（纯 Go 零 CGO，内嵌静态资源）
+- **桌面端外壳**：[Wails v3](https://github.com/wailsapp/wails)（Windows / macOS / Linux 原生系统托盘与 WebView）
+- **前端界面**：React 19 + TypeScript + Vite + Tailwind CSS v4 + Radix UI + Lucide Icons
+
+---
+
 ## 致谢与声明
 
-感谢 [`neucn/ipgw`](https://github.com/neucn/ipgw) 及社区项目提供的早期探索。本项目为非官方工具，仅用于个人终端接入与协议学习，不代表东北大学，也不应用于绕过学校网络或账号安全策略。
+感谢 [`neucn/ipgw`](https://github.com/neucn/ipgw) 与 [`Neboer/ipgw-py-manager`](https://github.com/Neboer/ipgw-py-manager) 等社区项目提供的早期探索与实践参考；桌面端与面板交互参考了 [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) 与 [CC Switch](https://github.com/farion1231/cc-switch) 的设计思路。
+
+本项目为非官方工具，仅用于个人终端接入与协议学习，不代表东北大学，也不应用于绕过学校网络或账号安全策略。
+
+---
+
+## 开源协议
+
+本项目基于 [MIT License](LICENSE) 开源。

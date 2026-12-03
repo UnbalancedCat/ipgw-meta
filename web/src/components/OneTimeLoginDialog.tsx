@@ -1,0 +1,198 @@
+import React, { useEffect, useState } from "react";
+import { KeyRound, LogIn, X } from "lucide-react";
+import type { NetworkInterface } from "../lib/api";
+import { Button, Card, Checkbox, Input, Select } from "./ui";
+
+export type OneTimeMode = "password" | "key" | "qr" | "sms";
+
+export function OneTimeLoginDialog({
+  open,
+  mode,
+  bindIP,
+  interfaces = [],
+  allowModeSwitch = false,
+  canSaveSecret,
+  defaultUsername,
+  onSubmit,
+  onCancel,
+}: {
+  open: boolean;
+  mode: OneTimeMode;
+  bindIP?: string;
+  interfaces?: NetworkInterface[];
+  allowModeSwitch?: boolean;
+  canSaveSecret: boolean;
+  defaultUsername?: string;
+  onSubmit: (payload: {
+    mode: OneTimeMode;
+    username: string;
+    secret?: string;
+    bindIP?: string;
+    rememberAsProfile?: boolean;
+    profileName?: string;
+  }) => void;
+  onCancel: () => void;
+}) {
+  const [activeMode, setActiveMode] = useState<OneTimeMode>(mode);
+  const [username, setUsername] = useState("");
+  const [secret, setSecret] = useState("");
+  const [selectedBindIP, setSelectedBindIP] = useState<string>("__default__");
+  const [remember, setRemember] = useState(false);
+  const [profileName, setProfileName] = useState("");
+
+  useEffect(() => {
+    if (open) {
+      setActiveMode(mode);
+      setUsername(defaultUsername || localStorage.getItem("ipgw_last_username") || "");
+      setSecret("");
+      setSelectedBindIP(bindIP || "__default__");
+      setRemember(false);
+      setProfileName("");
+    }
+  }, [open, mode, bindIP, defaultUsername]);
+
+  if (!open) return null;
+
+  const needsSecret = activeMode === "password" || activeMode === "key";
+  const titles: Record<OneTimeMode, string> = {
+    password: "一次性账密登录",
+    key: "一次性 Gateway Key 登录",
+    qr: "一次性扫码登录",
+    sms: "一次性短信登录",
+  };
+
+  const nicOptions = [
+    { value: "__default__", label: "默认路由（不绑定特定网卡）" },
+    ...interfaces.map((iface) => ({
+      value: iface.ip,
+      label: `${iface.name} (${iface.ip})`,
+    })),
+  ];
+  if (bindIP && !interfaces.some((i) => i.ip === bindIP)) {
+    nicOptions.push({ value: bindIP, label: `指定网卡 (${bindIP})` });
+  }
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const u = username.trim();
+    if (!u) return;
+    if (needsSecret && !secret) return;
+    localStorage.setItem("ipgw_last_username", u);
+    const resolvedBindIP = selectedBindIP === "__default__" ? undefined : selectedBindIP;
+    onSubmit({
+      mode: activeMode,
+      username: u,
+      secret: needsSecret ? secret : undefined,
+      bindIP: resolvedBindIP,
+      rememberAsProfile: needsSecret && canSaveSecret && remember,
+      profileName: profileName.trim() || `account-${u}`,
+    });
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+      <Card className="w-full max-w-sm p-5 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 font-semibold text-sm">
+            {activeMode === "key" ? <KeyRound className="h-4 w-4" /> : <LogIn className="h-4 w-4" />}
+            <span>{selectedBindIP !== "__default__" ? "指定网卡临时登录" : titles[activeMode]}</span>
+          </div>
+          <Button variant="ghost" size="icon" onClick={onCancel} title="关闭">
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+
+        {allowModeSwitch && (
+          <div className="grid grid-cols-4 gap-1 rounded-lg bg-muted p-1 text-xs">
+            {(
+              [
+                ["password", "账密"],
+                ["qr", "扫码"],
+                ["sms", "短信"],
+                ["key", "Key"],
+              ] as [OneTimeMode, string][]
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setActiveMode(k)}
+                className={`rounded-md py-1 font-medium transition-colors cursor-pointer ${
+                  activeMode === k
+                    ? "bg-card text-foreground shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          无需提前保存账号配置；请填写目标学号用于核对最终上线账号。
+        </p>
+
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <Input
+            placeholder="目标学号 / 工号"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            autoFocus
+            required
+          />
+
+          {needsSecret && (
+            <Input
+              type="password"
+              placeholder={activeMode === "key" ? "官方 Gateway Key (ipgw-key)" : "校园网密码"}
+              value={secret}
+              onChange={(e) => setSecret(e.target.value)}
+              required
+            />
+          )}
+
+          <div className="space-y-1">
+            <div className="text-[11px] text-muted-foreground">出口网卡（可选）</div>
+            <Select
+              value={selectedBindIP}
+              onValueChange={setSelectedBindIP}
+              options={nicOptions}
+              className="w-full"
+            />
+          </div>
+
+          {needsSecret && canSaveSecret && (
+            <div className="space-y-2 pt-1">
+              <Checkbox
+                id="onetime-remember"
+                checked={remember}
+                onCheckedChange={setRemember}
+                label="记住此账号并保存为配置（写入系统钥匙串）"
+              />
+              {remember && (
+                <Input
+                  placeholder={`配置名（默认 account-${username.trim() || "campus"}）`}
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                />
+              )}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="outline" size="sm" onClick={onCancel}>
+              取消
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={!username.trim() || (needsSecret && !secret)}
+            >
+              继续登录
+            </Button>
+          </div>
+        </form>
+      </Card>
+    </div>
+  );
+}

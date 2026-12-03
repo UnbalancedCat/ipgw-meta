@@ -1,0 +1,584 @@
+export interface Money {
+  currency: string;
+  minor_units: number;
+}
+
+export interface OnlineSummary {
+  traffic_bytes: number;
+  duration_seconds: number;
+  balance?: Money | null;
+}
+
+export interface GatewayStatus {
+  network: "reachable" | "unreachable";
+  session: "online" | "offline" | "unknown";
+  username?: string;
+  online_ip?: string;
+  observed_at: string;
+  summary?: OnlineSummary | null;
+}
+
+export interface AuthStatus {
+  auth_required: boolean;
+  authenticated: boolean;
+  secure_credential_transport: boolean;
+  desktop_mode?: boolean;
+  version: string;
+  core_version?: string;
+}
+
+export type LogLevel = "debug" | "info" | "warn" | "error";
+
+export interface Preferences {
+  silent_start: boolean;
+  close_to_tray: boolean;
+  default_qr_provider: QRProvider;
+  log_level?: LogLevel;
+  auto_check_update?: boolean;
+}
+
+export interface SelfUpdateStatus {
+  state: "idle" | "downloading" | "verifying" | "applying" | "restarting" | "done" | "error";
+  target_version?: string;
+  progress_percent: number;
+  message?: string;
+  error?: string;
+}
+
+export interface SystemInfo {
+  runtime_mode: "desktop" | "docker" | "local_web";
+  version: string;
+  core_version: string;
+  os: string;
+  arch: string;
+  listen_addr: string;
+  config_dir: string;
+  config_file: string;
+  state_file: string;
+  log_dir: string;
+  data_writable: boolean;
+  auth_required: boolean;
+  secure_credential_transport: boolean;
+  can_open_paths: boolean;
+}
+
+export interface LogEntry {
+  id: number;
+  timestamp: string;
+  level: LogLevel;
+  source: string;
+  message: string;
+}
+
+export interface LogSnapshot {
+  recording: boolean;
+  level: LogLevel;
+  log_dir: string;
+  log_file: string;
+  file_size_bytes: number;
+  entries: LogEntry[];
+}
+
+export interface ConfigBackup {
+  schema_version: number;
+  exported_at: string;
+  app_version: string;
+  default_profile?: string;
+  profiles: ProfileItem[];
+  preferences: Preferences;
+  keepalive_rules?: KeepAliveRule[];
+}
+
+export interface ProfileItem {
+  name: string;
+  username: string;
+  credential: {
+    provider: "keyring" | "env" | "file" | "prompt";
+    reference?: string;
+  };
+  bind_ip?: string;
+  switch?: "refuse" | "logout-current" | "";
+  qr_provider?: QRProvider | "";
+  is_default: boolean;
+}
+
+export interface ProfilesResponse {
+  default_profile: string;
+  profiles: ProfileItem[];
+}
+
+export interface OnlineSession {
+  id: string;
+  ip: string;
+  started_at: string;
+  location: string;
+}
+
+export interface AccountSummary {
+  identity: {
+    username: string;
+    name: string;
+  };
+  package: {
+    used_traffic_bytes: number;
+    used_duration_seconds: number;
+    package_cost?: Money | null;
+    balance?: Money | null;
+    overdue: boolean;
+  };
+  online_session_count: number;
+  observed_at: string;
+}
+
+export interface KeepAliveConfig {
+  enabled: boolean;
+  profile?: string;
+  bind_ip?: string;
+  interval_seconds: number;
+  max_backoff_seconds: number;
+  auto_switch: boolean;
+}
+
+export interface KeepAliveRule {
+  id: string;
+  name?: string;
+  enabled: boolean;
+  profile?: string;
+  bind_ip?: string;
+  interval_seconds: number;
+  max_backoff_seconds: number;
+  auto_switch: boolean;
+}
+
+export type KeepAliveState =
+  | "stopped"
+  | "online"
+  | "reconnecting"
+  | "paused_conflict"
+  | "paused_auth_error"
+  | "paused_interaction"
+  | "error";
+
+export interface KeepAliveRuleStatus {
+  rule: KeepAliveRule;
+  state: KeepAliveState;
+  username?: string;
+  online_ip?: string;
+  last_check_at?: string;
+  next_check_at?: string;
+  last_error_code?: string;
+  last_message?: string;
+  consecutive_failures: number;
+}
+
+export interface KeepAliveSnapshot {
+  enabled_count: number;
+  online_count: number;
+  alert_count: number;
+  state: KeepAliveState;
+  last_message?: string;
+  rules: KeepAliveRuleStatus[];
+  config: KeepAliveConfig;
+}
+
+export type QRProvider = "neu" | "wechat";
+
+export interface QRPromptPayload {
+  provider?: QRProvider;
+  payload: string;
+  expires_at: string;
+  poll_interval_ms: number;
+}
+
+export interface QRLoginStatus {
+  state: "idle" | "starting" | "waiting_scan" | "succeeded" | "failed" | "canceled";
+  provider?: QRProvider;
+  outcome?: string;
+  expires_at?: string;
+  error_code?: string;
+  message?: string;
+}
+
+export interface ActivityEntry {
+  id: number;
+  timestamp: string;
+  action: string;
+  outcome: string;
+  error_code?: string;
+  message?: string;
+}
+
+export interface SMSCaptchaPayload {
+  image_data_url: string;
+}
+
+export interface SMSLoginStatus {
+  state:
+    | "idle"
+    | "starting"
+    | "waiting_captcha"
+    | "sending_sms"
+    | "waiting_code"
+    | "verifying"
+    | "succeeded"
+    | "failed"
+    | "canceled";
+  outcome?: string;
+  error_code?: string;
+  message?: string;
+}
+
+export interface UsageRecord {
+  started_at: string;
+  ended_at: string;
+  ip: string;
+  traffic_bytes: number;
+  duration_seconds: number;
+}
+
+export interface BillRecord {
+  id: string;
+  cost?: Money | null;
+  traffic_bytes: number;
+  duration_seconds: number;
+  date: string;
+}
+
+export interface RechargeRecord {
+  id: string;
+  amount?: Money | null;
+  paid_at: string;
+}
+
+export interface NetworkInterface {
+  name: string;
+  index: number;
+  ip: string;
+}
+
+export interface NetworkScanItem {
+  interface: NetworkInterface;
+  status?: GatewayStatus;
+  error?: {
+    code: string;
+    message: string;
+    retryable?: boolean;
+  };
+}
+
+export interface UpdateChannelResult {
+  current_version: string;
+  latest_version?: string;
+  update_available: boolean;
+  platform: string;
+  release_url?: string;
+  error?: string;
+}
+
+export interface DualUpdateCheckResult {
+  ui: UpdateChannelResult;
+  core: UpdateChannelResult;
+}
+
+interface ApiEnvelope<T> {
+  ok: boolean;
+  data?: T;
+  error?: {
+    code: string;
+    message: string;
+    retryable?: boolean;
+  };
+}
+
+export class ApiError extends Error {
+  code: string;
+  status: number;
+  retryable: boolean;
+
+  constructor(code: string, message: string, status: number, retryable = false) {
+    super(message);
+    this.code = code;
+    this.status = status;
+    this.retryable = retryable;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+    ...init,
+  });
+
+  const body = (await res.json().catch(() => null)) as ApiEnvelope<T> | null;
+  if (!res.ok || !body?.ok) {
+    throw new ApiError(
+      body?.error?.code ?? "http_error",
+      body?.error?.message ?? `HTTP ${res.status}`,
+      res.status,
+      Boolean(body?.error?.retryable)
+    );
+  }
+  return body.data as T;
+}
+
+export const api = {
+  authStatus: () => request<AuthStatus>("/api/v1/auth/status"),
+  loginSession: (token: string) =>
+    request<{ authenticated: boolean }>("/api/v1/auth/session", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
+  logoutSession: () =>
+    request<{ authenticated: boolean }>("/api/v1/auth/session", {
+      method: "DELETE",
+    }),
+
+  status: (profile?: string) => {
+    const q = profile ? `?profile=${encodeURIComponent(profile)}` : "";
+    return request<GatewayStatus>(`/api/v1/status${q}`);
+  },
+  login: (params: {
+    profile?: string;
+    expected_username?: string;
+    bind_ip?: string;
+    method?: "password" | "qr" | "key";
+    qr_provider?: QRProvider;
+    force_refresh?: boolean;
+    switch?: boolean;
+    password?: string;
+  }) =>
+    request<{ outcome?: string; status?: GatewayStatus; state?: string }>("/api/v1/login", {
+      method: "POST",
+      body: JSON.stringify(params),
+    }),
+  cancelQR: () =>
+    request<QRLoginStatus>("/api/v1/login/qr", {
+      method: "DELETE",
+    }),
+  logout: (profile?: string) =>
+    request<{ outcome: string; status: GatewayStatus }>("/api/v1/logout", {
+      method: "POST",
+      body: JSON.stringify({ profile: profile ?? "" }),
+    }),
+
+  listProfiles: () => request<ProfilesResponse>("/api/v1/profiles"),
+  upsertProfile: (payload: {
+    name: string;
+    username: string;
+    provider: "keyring" | "env" | "file" | "prompt";
+    reference: string;
+    secret?: string;
+    bind_ip?: string;
+    switch?: "refuse" | "logout-current" | "";
+    qr_provider?: QRProvider | "";
+    set_default?: boolean;
+  }) =>
+    request<{ name: string; reference?: string }>("/api/v1/profiles", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  deleteProfile: (name: string) =>
+    request<{ deleted: string }>(`/api/v1/profiles/${encodeURIComponent(name)}`, {
+      method: "DELETE",
+    }),
+  setDefaultProfile: (name: string) =>
+    request<{ default_profile: string }>(`/api/v1/profiles/${encodeURIComponent(name)}/default`, {
+      method: "POST",
+    }),
+
+  listSessions: (profile?: string, password?: string) => {
+    if (password) {
+      return request<{ sessions: OnlineSession[] }>("/api/v1/sessions", {
+        method: "POST",
+        body: JSON.stringify({ profile: profile ?? "", password }),
+      });
+    }
+    const q = profile ? `?profile=${encodeURIComponent(profile)}` : "";
+    return request<{ sessions: OnlineSession[] }>(`/api/v1/sessions${q}`);
+  },
+  kickSessions: (params: {
+    profile?: string;
+    ids?: string[];
+    all?: boolean;
+    confirm?: boolean;
+    password?: string;
+  }) =>
+    request<{ succeeded: number; failed: number }>("/api/v1/sessions/kick", {
+      method: "POST",
+      body: JSON.stringify(params),
+    }),
+
+  accountSummary: (profile?: string, password?: string) => {
+    if (password) {
+      return request<AccountSummary>("/api/v1/account/summary", {
+        method: "POST",
+        body: JSON.stringify({ profile: profile ?? "", password }),
+      });
+    }
+    const q = profile ? `?profile=${encodeURIComponent(profile)}` : "";
+    return request<AccountSummary>(`/api/v1/account/summary${q}`);
+  },
+
+  getPreferences: () => request<Preferences>("/api/v1/preferences"),
+  updatePreferences: (prefs: Preferences) =>
+    request<Preferences>("/api/v1/preferences", {
+      method: "PUT",
+      body: JSON.stringify(prefs),
+    }),
+
+  getKeepAlive: () => request<KeepAliveSnapshot>("/api/v1/keepalive"),
+  updateKeepAlive: (cfg: KeepAliveConfig) =>
+    request<KeepAliveSnapshot>("/api/v1/keepalive", {
+      method: "PUT",
+      body: JSON.stringify(cfg),
+    }),
+  upsertKeepAliveRule: (rule: KeepAliveRule) =>
+    request<KeepAliveSnapshot>("/api/v1/keepalive/rules", {
+      method: "POST",
+      body: JSON.stringify(rule),
+    }),
+  deleteKeepAliveRule: (id: string) =>
+    request<KeepAliveSnapshot>(`/api/v1/keepalive/rules/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+  triggerKeepAlive: (rule_id?: string) =>
+    request<KeepAliveSnapshot>("/api/v1/keepalive/trigger", {
+      method: "POST",
+      body: JSON.stringify({ rule_id: rule_id ?? "" }),
+    }),
+
+  listActivities: () => request<{ activities: ActivityEntry[] }>("/api/v1/activities"),
+
+  getAutostart: () => request<{ available: boolean; enabled: boolean }>("/api/v1/desktop/autostart"),
+  setAutostart: (enabled: boolean) =>
+    request<{ available: boolean; enabled: boolean }>("/api/v1/desktop/autostart", {
+      method: "PUT",
+      body: JSON.stringify({ enabled }),
+    }),
+  windowAction: (
+    action: "minimize" | "maximize" | "close" | "drag" | "resize",
+    edge?: "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw"
+  ) =>
+    request<{ ok: boolean }>("/api/v1/desktop/window", {
+      method: "POST",
+      body: JSON.stringify({ action, edge }),
+    }),
+
+  startSMSLogin: (params: {
+    profile?: string;
+    expected_username?: string;
+    bind_ip?: string;
+    switch?: boolean;
+  }) =>
+    request<SMSLoginStatus>("/api/v1/login/sms/start", {
+      method: "POST",
+      body: JSON.stringify(params),
+    }),
+  submitSMSCaptcha: (phone: string, captcha_code: string) =>
+    request<SMSLoginStatus>("/api/v1/login/sms/captcha", {
+      method: "POST",
+      body: JSON.stringify({ phone, captcha_code }),
+    }),
+  submitSMSCode: (code: string) =>
+    request<SMSLoginStatus>("/api/v1/login/sms/code", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+  cancelSMSLogin: () =>
+    request<SMSLoginStatus>("/api/v1/login/sms", {
+      method: "DELETE",
+    }),
+
+  startDashboardQR: (params: {
+    profile?: string;
+    expected_username?: string;
+    qr_provider?: QRProvider;
+  }) =>
+    request<QRLoginStatus>("/api/v1/dashboard/qr/start", {
+      method: "POST",
+      body: JSON.stringify(params),
+    }),
+
+  accountUsage: (page: number, profile?: string, password?: string) => {
+    const q = `?page=${page}${profile ? `&profile=${encodeURIComponent(profile)}` : ""}`;
+    if (password) {
+      return request<{ page: number; records: UsageRecord[] }>(`/api/v1/account/usage${q}`, {
+        method: "POST",
+        body: JSON.stringify({ profile: profile ?? "", password }),
+      });
+    }
+    return request<{ page: number; records: UsageRecord[] }>(`/api/v1/account/usage${q}`);
+  },
+  accountBills: (page: number, profile?: string, password?: string) => {
+    const q = `?page=${page}${profile ? `&profile=${encodeURIComponent(profile)}` : ""}`;
+    if (password) {
+      return request<{ page: number; records: BillRecord[] }>(`/api/v1/account/bills${q}`, {
+        method: "POST",
+        body: JSON.stringify({ profile: profile ?? "", password }),
+      });
+    }
+    return request<{ page: number; records: BillRecord[] }>(`/api/v1/account/bills${q}`);
+  },
+  accountRecharges: (page: number, profile?: string, password?: string) => {
+    const q = `?page=${page}${profile ? `&profile=${encodeURIComponent(profile)}` : ""}`;
+    if (password) {
+      return request<{ page: number; records: RechargeRecord[] }>(`/api/v1/account/recharges${q}`, {
+        method: "POST",
+        body: JSON.stringify({ profile: profile ?? "", password }),
+      });
+    }
+    return request<{ page: number; records: RechargeRecord[] }>(`/api/v1/account/recharges${q}`);
+  },
+
+  listInterfaces: () => request<{ interfaces: NetworkInterface[] }>("/api/v1/network/interfaces"),
+  scanNetwork: (scope: "all" | "bound" = "all", bind_ip?: string) =>
+    request<{ results: NetworkScanItem[] }>("/api/v1/network/scan", {
+      method: "POST",
+      body: JSON.stringify({ scope, bind_ip }),
+    }),
+
+  checkUpdate: () => request<DualUpdateCheckResult>("/api/v1/update/check"),
+  getUpdateStatus: () => request<SelfUpdateStatus>("/api/v1/update/status"),
+  applyUpdate: (version: string) =>
+    request<SelfUpdateStatus>("/api/v1/update/apply", {
+      method: "POST",
+      body: JSON.stringify({ version }),
+    }),
+
+  getSystemInfo: () => request<SystemInfo>("/api/v1/system/info"),
+  openDesktopPath: (target: "config_dir" | "config_file" | "state_file" | "log_dir") =>
+    request<{ opened: string }>("/api/v1/desktop/open-path", {
+      method: "POST",
+      body: JSON.stringify({ target }),
+    }),
+  exportBackup: () => request<ConfigBackup>("/api/v1/system/backup"),
+  restoreBackup: (payload: ConfigBackup) =>
+    request<{ profiles_restored: number; rules_restored: number; preferences: Preferences }>(
+      "/api/v1/system/restore",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
+  getDiagnostics: () => request<{ text: string }>("/api/v1/system/diagnostics"),
+
+  getLogs: () => request<LogSnapshot>("/api/v1/logs"),
+  setLogRecording: (enabled: boolean) =>
+    request<LogSnapshot>("/api/v1/logs/recording", {
+      method: "POST",
+      body: JSON.stringify({ enabled }),
+    }),
+  setLogLevel: (level: LogLevel) =>
+    request<LogSnapshot>("/api/v1/logs/level", {
+      method: "PUT",
+      body: JSON.stringify({ level }),
+    }),
+  clearLogs: () =>
+    request<LogSnapshot>("/api/v1/logs", {
+      method: "DELETE",
+    }),
+};

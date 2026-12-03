@@ -35,7 +35,7 @@ SDK 是无配置文件、无 profile、无 keyring 决策的状态无关协议�
 - 三入口兼容与退出码；
 - launcher 和协议缓存的持久化位置。
 
-协议内部边界为 CAS、Srun 和 Dashboard。v1 不引入通用插件框架、daemon、多语言 RPC 或 GUI。未来同进程 Go GUI 直接嵌入 SDK，非 Go 客户端优先使用稳定 JSON CLI。
+协议内部边界为 CAS、Srun 和 Dashboard。v1 CLI 原子包继续保持纯 Go、零 CGO、无图形依赖；1.x 扩展依据 [`ADR-0031`](decisions/ADR-0031-webui-desktop-and-keepalive.md) 在同仓提供独立的无头 WebUI 入口（`cmd/ipgw-web` + `internal/webui`）及后续独立子模块的 Wails v3 桌面壳，复用同一应用层与 SDK。非 Go 客户端优先使用稳定 JSON CLI 或 `ipgw-web` HTTP/SSE API。
 
 ## ARCH-CONCURRENCY-001：生命周期
 

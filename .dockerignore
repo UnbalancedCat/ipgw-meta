@@ -1,0 +1,14 @@
+.git
+.github
+build/
+release/
+desktop/
+docs/
+scripts/
+web/node_modules/
+internal/webui/dist/*
+!internal/webui/dist/.gitkeep
+*.exe
+**/rsrc_windows_*.syso
+.env
+data/

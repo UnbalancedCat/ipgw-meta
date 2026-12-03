@@ -1,0 +1,152 @@
+package webui
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"github.com/UnbalancedCat/ipgw-meta/internal/config"
+)
+
+// Preferences stores strictly non-secret UI and desktop startup settings.
+type Preferences struct {
+	SilentStart       bool   `json:"silent_start"`
+	CloseToTray       bool   `json:"close_to_tray"`
+	DefaultQRProvider string `json:"default_qr_provider"` // "neu" | "wechat"
+	LogLevel          string `json:"log_level"`           // "debug" | "info" | "warn" | "error"
+	AutoCheckUpdate   *bool  `json:"auto_check_update,omitempty"`
+}
+
+func boolPtr(v bool) *bool { return &v }
+
+func DefaultPreferences() Preferences {
+	return Preferences{
+		SilentStart:       false,
+		CloseToTray:       true,
+		DefaultQRProvider: "neu",
+		LogLevel:          "info",
+		AutoCheckUpdate:   boolPtr(true),
+	}
+}
+
+func (p Preferences) normalized() Preferences {
+	if p.DefaultQRProvider != "wechat" {
+		p.DefaultQRProvider = "neu"
+	}
+	switch p.LogLevel {
+	case "debug", "info", "warn", "error":
+	default:
+		p.LogLevel = "info"
+	}
+	if p.AutoCheckUpdate == nil {
+		p.AutoCheckUpdate = boolPtr(true)
+	}
+	return p
+}
+
+// UIState is persisted as webui-state.json alongside config.yaml.
+// It MUST NEVER contain passwords, Gateway Keys, phone numbers, cookies, or tickets.
+type UIState struct {
+	Preferences    Preferences     `json:"preferences"`
+	KeepAliveRules []KeepAliveRule `json:"keepalive_rules,omitempty"`
+}
+
+func DefaultUIState() UIState {
+	return UIState{
+		Preferences:    DefaultPreferences(),
+		KeepAliveRules: nil,
+	}
+}
+
+type StateStore struct {
+	path string
+
+	mu    sync.RWMutex
+	state UIState
+}
+
+func NewStateStore(baseDir string) *StateStore {
+	s := &StateStore{
+		state: DefaultUIState(),
+	}
+	if baseDir != "" {
+		s.path = filepath.Join(baseDir, "webui-state.json")
+		_ = s.loadFromDisk()
+	}
+	return s
+}
+
+func (s *StateStore) loadFromDisk() error {
+	if s.path == "" {
+		return nil
+	}
+	data, err := os.ReadFile(s.path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	var loaded UIState
+	// Default CloseToTray to true before unmarshalling in case an older file lacks it.
+	loaded.Preferences = DefaultPreferences()
+	if err := json.Unmarshal(data, &loaded); err != nil {
+		return err
+	}
+	loaded.Preferences = loaded.Preferences.normalized()
+	for i := range loaded.KeepAliveRules {
+		loaded.KeepAliveRules[i] = loaded.KeepAliveRules[i].normalized()
+	}
+	s.mu.Lock()
+	s.state = loaded
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *StateStore) saveLocked() error {
+	if s.path == "" {
+		return nil
+	}
+	data, err := json.MarshalIndent(s.state, "", "  ")
+	if err != nil {
+		return err
+	}
+	return config.WritePrivateFile(s.path, data)
+}
+
+func (s *StateStore) Preferences() Preferences {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.state.Preferences
+}
+
+func (s *StateStore) SetPreferences(p Preferences) (Preferences, error) {
+	p = p.normalized()
+	s.mu.Lock()
+	s.state.Preferences = p
+	err := s.saveLocked()
+	s.mu.Unlock()
+	return p, err
+}
+
+func (s *StateStore) KeepAliveRules() []KeepAliveRule {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]KeepAliveRule, len(s.state.KeepAliveRules))
+	copy(out, s.state.KeepAliveRules)
+	return out
+}
+
+func (s *StateStore) SetKeepAliveRules(rules []KeepAliveRule) error {
+	cp := make([]KeepAliveRule, len(rules))
+	for i, r := range rules {
+		cp[i] = r.normalized()
+	}
+	s.mu.Lock()
+	s.state.KeepAliveRules = cp
+	err := s.saveLocked()
+	s.mu.Unlock()
+	return err
+}
