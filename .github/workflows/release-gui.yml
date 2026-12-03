@@ -101,12 +101,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VER="${GITHUB_REF_NAME#ui-v}"
+          if [[ "${GITHUB_REF}" == refs/tags/ui-v* ]]; then
+            VER="${GITHUB_REF_NAME#ui-v}"
+          else
+            VER="0.0.0-dev"
+          fi
           (cd desktop && go test -v ./... && go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" -o ../dist/ipgw-gui .)
           mkdir -p dist/IPGW-Meta.app/Contents/MacOS dist/IPGW-Meta.app/Contents/Resources dist/icon.iconset
           cp dist/ipgw-gui dist/IPGW-Meta.app/Contents/MacOS/ipgw-gui
           chmod +x dist/IPGW-Meta.app/Contents/MacOS/ipgw-gui
-          sed "s/__VERSION__/${VER}/g" desktop/packaging/macos/Info.plist.tmpl > dist/IPGW-Meta.app/Contents/Info.plist
+          sed "s|__VERSION__|${VER}|g" desktop/packaging/macos/Info.plist.tmpl > dist/IPGW-Meta.app/Contents/Info.plist
           for sz in 16 32 128 256 512; do
             sips -z "$sz" "$sz" assets/logo.png --out "dist/icon.iconset/icon_${sz}x${sz}.png" >/dev/null
             sz2=$((sz * 2))
