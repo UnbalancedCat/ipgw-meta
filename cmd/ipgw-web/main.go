@@ -83,6 +83,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		Version:         version,
 		CoreVersion:     coreVersion,
 		ConfigBaseDir:   paths.BaseDir,
+		ConfigFilePath:  paths.ConfigFile,
 		KeepAlive:       kaCfg,
 		Gateway:         svc,
 		Store:           svc.Store,

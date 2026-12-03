@@ -207,6 +207,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          VER="${GITHUB_REF_NAME#ui-v}"
+          sed -e "s|__TAG__|${GITHUB_REF_NAME}|g" -e "s|__VER__|${VER}|g" \
+            .github/release-notes/ui-release.md.tmpl > release-assets/NOTES.md
           EXTRA_FLAGS=()
           if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
             EXTRA_FLAGS+=(--prerelease)
@@ -223,5 +226,5 @@ jobs:
             release-assets/install-ui.ps1 \
             release-assets/SHA256SUMS \
             --title "IPGW-Meta UI ${GITHUB_REF_NAME}" \
-            --generate-notes \
+            --notes-file release-assets/NOTES.md \
             "${EXTRA_FLAGS[@]}"

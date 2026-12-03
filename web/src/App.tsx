@@ -6,8 +6,10 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Cpu,
   Download,
+  FolderOpen,
   HelpCircle,
   KeyRound,
   Laptop,
@@ -22,12 +24,14 @@ import {
   Plus,
   QrCode,
   RefreshCw,
+  ScrollText,
   Settings,
   ShieldAlert,
   ShieldCheck,
   Square,
   Sun,
   Trash2,
+  Upload,
   UserCheck,
   Users,
   Wallet,
@@ -41,10 +45,14 @@ import {
   type ActivityEntry,
   type AuthStatus,
   type BillRecord,
+  type ConfigBackup,
   type DualUpdateCheckResult,
   type GatewayStatus,
   type KeepAliveRule,
   type KeepAliveSnapshot,
+  type LogEntry,
+  type LogLevel,
+  type LogSnapshot,
   type NetworkInterface,
   type NetworkScanItem,
   type OnlineSession,
@@ -56,6 +64,7 @@ import {
   type RechargeRecord,
   type SMSCaptchaPayload,
   type SMSLoginStatus,
+  type SystemInfo,
   type UsageRecord,
 } from "./lib/api";
 import { formatBytes, formatDuration, formatMoney } from "./lib/utils";
@@ -75,9 +84,10 @@ import {
 import { QrModal } from "./components/QrModal";
 import { SmsModal } from "./components/SmsModal";
 import { OneTimeLoginDialog, type OneTimeMode } from "./components/OneTimeLoginDialog";
+import { LogsView } from "./components/LogsView";
 import { TrayView } from "./tray/TrayView";
 
-type TabKey = "overview" | "profiles" | "sessions" | "account" | "network" | "settings";
+type TabKey = "overview" | "profiles" | "sessions" | "account" | "network" | "reconnect" | "logs" | "settings";
 type AccountSubTab = "summary" | "usage" | "bills" | "recharges";
 type ThemeMode = "system" | "light" | "dark";
 
@@ -130,7 +140,10 @@ export default function App() {
     silent_start: false,
     close_to_tray: true,
     default_qr_provider: "neu",
+    log_level: "info",
   });
+  const [systemInfo, setSystemInfo] = useState<SystemInfo | null>(null);
+  const [logs, setLogs] = useState<LogSnapshot | null>(null);
 
   const [sessions, setSessions] = useState<OnlineSession[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
@@ -236,7 +249,7 @@ export default function App() {
 
   const loadCoreData = useCallback(async () => {
     try {
-      const [profRes, kaRes, actRes, autoRes, prefRes, ifaceRes] = await Promise.all([
+      const [profRes, kaRes, actRes, autoRes, prefRes, ifaceRes, sysRes, logRes] = await Promise.all([
         api.listProfiles(),
         api.getKeepAlive(),
         api.listActivities(),
@@ -245,8 +258,11 @@ export default function App() {
           silent_start: false,
           close_to_tray: true,
           default_qr_provider: "neu" as QRProvider,
+          log_level: "info" as LogLevel,
         })),
         api.listInterfaces().catch(() => ({ interfaces: [] as NetworkInterface[] })),
+        api.getSystemInfo().catch(() => null),
+        api.getLogs().catch(() => null),
       ]);
       setProfiles(profRes.profiles);
       setSelectedProfile((cur) => {
@@ -260,6 +276,8 @@ export default function App() {
       setPrefs(prefRes);
       setQrProvider(prefRes.default_qr_provider || "neu");
       setInterfaces(ifaceRes.interfaces ?? []);
+      if (sysRes) setSystemInfo(sysRes);
+      if (logRes) setLogs(logRes);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         setAuth((cur) => (cur ? { ...cur, authenticated: false } : cur));
@@ -386,6 +404,26 @@ export default function App() {
         const parsed = JSON.parse((ev as MessageEvent).data);
         if (parsed?.data) {
           setActivities((prev) => [parsed.data, ...prev].slice(0, 50));
+        }
+      } catch {}
+    });
+    es.addEventListener("log", (ev) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data);
+        const entry = parsed?.data as LogEntry | undefined;
+        if (entry && typeof entry.id === "number") {
+          setLogs((prev) =>
+            prev
+              ? { ...prev, entries: [...prev.entries, entry].slice(-500) }
+              : {
+                  recording: false,
+                  level: "info",
+                  log_dir: "",
+                  log_file: "",
+                  file_size_bytes: 0,
+                  entries: [entry],
+                }
+          );
         }
       } catch {}
     });
@@ -895,6 +933,92 @@ export default function App() {
     }
   };
 
+  const handleOpenPath = async (target: "config_dir" | "config_file" | "state_file" | "log_dir") => {
+    try {
+      await api.openDesktopPath(target);
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "打开本地路径失败");
+    }
+  };
+
+  const copyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify("info", `已复制${label}`);
+    } catch {
+      notify("error", `复制${label}失败，请检查剪贴板权限`);
+    }
+  };
+
+  const handleExportBackup = async () => {
+    try {
+      const data = await api.exportBackup();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `ipgw-meta-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      notify("info", "已导出无秘密配置备份（不含密码/Token）");
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "导出配置备份失败");
+    }
+  };
+
+  const handleImportBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const raw = await file.text();
+      const parsed = JSON.parse(raw) as ConfigBackup;
+      const res = await api.restoreBackup(parsed);
+      await loadCoreData();
+      notify("info", `已恢复 ${res.profiles_restored} 个配置与 ${res.rules_restored} 条自动重连规则`);
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "导入配置备份失败");
+    }
+  };
+
+  const handleCopyDiagnostics = async () => {
+    try {
+      const res = await api.getDiagnostics();
+      await copyText(res.text, "脱敏诊断信息");
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "获取诊断信息失败");
+    }
+  };
+
+  const handleToggleLogRecording = async (enabled: boolean) => {
+    try {
+      const snap = await api.setLogRecording(enabled);
+      setLogs(snap);
+      notify("info", enabled ? "已开启磁盘日志记录（5 MB × 3 自动轮转）" : "已暂停磁盘日志记录");
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "切换日志记录状态失败");
+    }
+  };
+
+  const handleChangeLogLevel = async (level: LogLevel) => {
+    try {
+      const snap = await api.setLogLevel(level);
+      setLogs(snap);
+      setPrefs((prev) => ({ ...prev, log_level: level }));
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "更新日志等级失败");
+    }
+  };
+
+  const handleClearLogs = async () => {
+    try {
+      const snap = await api.clearLogs();
+      setLogs(snap);
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "清空日志失败");
+    }
+  };
+
   // Auth Gate
   if (!auth) {
     return (
@@ -1001,10 +1125,13 @@ export default function App() {
     { key: "sessions", label: "在线设备", icon: <Laptop className="h-4 w-4" /> },
     { key: "account", label: "套餐与账单", icon: <Wallet className="h-4 w-4" /> },
     { key: "network", label: "网络网卡", icon: <Network className="h-4 w-4" /> },
+    { key: "reconnect", label: "自动重连", icon: <ShieldCheck className="h-4 w-4" /> },
+    { key: "logs", label: "日志", icon: <ScrollText className="h-4 w-4" /> },
     { key: "settings", label: "设置与安全", icon: <Settings className="h-4 w-4" /> },
   ];
 
   const isCompactSidebar = sidebarCollapsed || narrowViewport;
+  const isBetaVersion = /beta/i.test(auth.version || "");
 
   const toggleSidebar = () => {
     setSidebarCollapsed((prev) => {
@@ -1012,10 +1139,6 @@ export default function App() {
       localStorage.setItem("ipgw_sidebar_collapsed", next ? "1" : "0");
       return next;
     });
-  };
-
-  const cycleTheme = () => {
-    setTheme((prev) => (prev === "system" ? "light" : prev === "light" ? "dark" : "system"));
   };
 
   const handleTopBarMouseDown = (e: React.MouseEvent) => {
@@ -1064,8 +1187,10 @@ export default function App() {
                 <span className="font-semibold text-sm tracking-tight truncate">IPGW-Meta</span>
               )}
             </div>
-            {!isCompactSidebar && (
-              <span className="text-[10px] font-mono text-muted-foreground shrink-0">{auth.version}</span>
+            {!isCompactSidebar && isBetaVersion && (
+              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-amber-600 dark:text-amber-400 shrink-0">
+                BETA
+              </span>
             )}
           </div>
 
@@ -1093,52 +1218,9 @@ export default function App() {
 
         <div
           className={`flex items-center border-t border-border pt-3 px-0.5 shrink-0 ${
-            isCompactSidebar ? "flex-col gap-1.5" : "justify-between"
+            isCompactSidebar ? "justify-center" : "justify-end"
           }`}
         >
-          {isCompactSidebar ? (
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={cycleTheme}
-              title={`切换主题（当前：${theme === "light" ? "浅色" : theme === "dark" ? "深色" : "跟随系统"}）`}
-            >
-              {theme === "light" ? (
-                <Sun className="h-3.5 w-3.5" />
-              ) : theme === "dark" ? (
-                <Moon className="h-3.5 w-3.5" />
-              ) : (
-                <Cpu className="h-3.5 w-3.5" />
-              )}
-            </Button>
-          ) : (
-            <div className="flex items-center gap-1">
-              <Button
-                variant={theme === "light" ? "secondary" : "ghost"}
-                size="icon"
-                onClick={() => setTheme("light")}
-                title="浅色主题"
-              >
-                <Sun className="h-3.5 w-3.5" />
-              </Button>
-              <Button
-                variant={theme === "dark" ? "secondary" : "ghost"}
-                size="icon"
-                onClick={() => setTheme("dark")}
-                title="深色主题"
-              >
-                <Moon className="h-3.5 w-3.5" />
-              </Button>
-              <Button
-                variant={theme === "system" ? "secondary" : "ghost"}
-                size="icon"
-                onClick={() => setTheme("system")}
-                title="跟随系统"
-              >
-                <Cpu className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          )}
           <div className="flex items-center gap-1">
             {!narrowViewport && (
               <Button
@@ -1380,7 +1462,7 @@ export default function App() {
                     <Button
                       size="sm"
                       variant="ghost"
-                      onClick={() => setTab("settings")}
+                      onClick={() => setTab("reconnect")}
                     >
                       管理规则
                     </Button>
@@ -2037,8 +2119,8 @@ export default function App() {
                     <tr className="border-b border-border text-left text-muted-foreground">
                       <th className="py-2 pr-3">网卡名称</th>
                       <th className="py-2 pr-3">IPv4 地址</th>
-                      <th className="py-2 pr-3">网关状态</th>
-                      <th className="py-2 text-right">快捷操作</th>
+                      <th className="py-2 px-3 text-center">网关状态</th>
+                      <th className="py-2 pl-3 text-center">快捷操作</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -2049,7 +2131,7 @@ export default function App() {
                       <tr key={`${item.interface.index}-${item.interface.ip}`} className="border-b border-border/60">
                         <td className="py-2.5 pr-3 font-medium">{item.interface.name}</td>
                         <td className="py-2.5 pr-3 font-mono">{item.interface.ip}</td>
-                        <td className="py-2.5 pr-3">
+                        <td className="py-2.5 px-3 text-center">
                           {item.error ? (
                             <Badge tone="danger">{item.error.code}</Badge>
                           ) : item.status ? (
@@ -2062,8 +2144,8 @@ export default function App() {
                             <span className="text-muted-foreground">未扫描</span>
                           )}
                         </td>
-                        <td className="py-2.5 text-right">
-                          <div className="inline-flex items-center gap-1.5">
+                        <td className="py-2.5 pl-3 text-center">
+                          <div className="inline-flex items-center justify-center gap-1.5">
                             <Button
                               size="sm"
                               onClick={() =>
@@ -2097,6 +2179,163 @@ export default function App() {
               </div>
             )}
           </Card>
+        )}
+
+        {tab === "reconnect" && (
+          <Card className="p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold">自动重连规则（多网卡 / 多账号）</h2>
+                <p className="text-xs text-muted-foreground">
+                  可为不同网卡分别勾选自动重连，不同网卡可共用同一 Profile 或绑定不同 Profile，状态彼此独立
+                </p>
+              </div>
+              <Button size="sm" variant="outline" onClick={() => void loadNetworkInterfaces()}>
+                刷新本地网卡
+              </Button>
+            </div>
+
+            {keepAlive && keepAlive.rules.length > 0 && (
+              <div className="space-y-2">
+                {keepAlive.rules.map((item) => (
+                  <div
+                    key={item.rule.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 text-xs"
+                  >
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold">
+                          {item.rule.name || item.rule.bind_ip || "默认网卡"}
+                        </span>
+                        <Badge
+                          tone={
+                            !item.rule.enabled
+                              ? "neutral"
+                              : item.state === "online"
+                              ? "success"
+                              : item.state.startsWith("paused_")
+                              ? "danger"
+                              : "warning"
+                          }
+                        >
+                          {item.rule.enabled ? item.state : "已关闭"}
+                        </Badge>
+                      </div>
+                      <div className="text-muted-foreground font-mono text-[11px]">
+                        网卡：{item.rule.bind_ip || "默认路由"} · Profile：{item.rule.profile || "默认"} · 间隔 {item.rule.interval_seconds}s · 自动切号：{item.rule.auto_switch ? "开" : "关"}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Switch
+                        checked={item.rule.enabled}
+                        onCheckedChange={(v) => void handleToggleRule(item.rule, v)}
+                        ariaLabel="切换规则自动重连"
+                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!item.rule.enabled || triggeringRule === item.rule.id}
+                        onClick={async () => {
+                          setTriggeringRule(item.rule.id);
+                          try {
+                            const snap = await api.triggerKeepAlive(item.rule.id);
+                            setKeepAlive(snap);
+                            notify("info", "已触发立即探测");
+                          } catch (err) {
+                            notify("error", err instanceof Error ? err.message : "触发失败");
+                          } finally {
+                            window.setTimeout(
+                              () => setTriggeringRule((cur) => (cur === item.rule.id ? null : cur)),
+                              500
+                            );
+                          }
+                        }}
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${triggeringRule === item.rule.id ? "animate-spin" : ""}`} />
+                        探测
+                      </Button>
+                      {keepAlive.rules.length > 1 && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={async () => {
+                            try {
+                              const snap = await api.deleteKeepAliveRule(item.rule.id);
+                              setKeepAlive(snap);
+                              notify("info", "已删除规则");
+                            } catch (err) {
+                              notify("error", err instanceof Error ? err.message : "删除失败");
+                            }
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <form onSubmit={handleAddRule} className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-border text-xs">
+              <Input
+                placeholder="规则备注（如 宿舍有线 / 实验室 Wi-Fi）"
+                value={newRuleName}
+                onChange={(e) => setNewRuleName(e.target.value)}
+              />
+              <Select
+                value={newRuleBindIP || "__default__"}
+                onValueChange={setNewRuleBindIP}
+                options={[
+                  { value: "__default__", label: "默认路由（不绑定特定网卡）" },
+                  ...interfaces.map((iface) => ({
+                    value: iface.ip,
+                    label: `${iface.name} (${iface.ip})`,
+                  })),
+                ]}
+                className="w-full"
+              />
+              <Select
+                value={newRuleProfile || selectedProfile}
+                onValueChange={setNewRuleProfile}
+                options={profileSelectOptions}
+                placeholder="选择目标 Profile"
+                disabled={profiles.length === 0}
+                className="w-full"
+              />
+              <NumberStepper
+                value={newRuleInterval}
+                min={15}
+                max={3600}
+                step={15}
+                unit="秒"
+                onChange={setNewRuleInterval}
+              />
+              <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-2 pt-1">
+                <Checkbox
+                  id="new-rule-autoswitch"
+                  checked={newRuleAutoSwitch}
+                  onCheckedChange={setNewRuleAutoSwitch}
+                  label="异账号在线时自动注销并切换（默认关闭以防误踢）"
+                />
+                <Button type="submit" size="sm">
+                  <Plus className="h-3.5 w-3.5" />
+                  添加自动重连规则
+                </Button>
+              </div>
+            </form>
+          </Card>
+        )}
+
+        {tab === "logs" && (
+          <LogsView
+            snapshot={logs}
+            canOpenPaths={Boolean(systemInfo?.can_open_paths)}
+            onToggleRecording={(enabled) => void handleToggleLogRecording(enabled)}
+            onChangeLevel={(level) => void handleChangeLogLevel(level)}
+            onClear={() => void handleClearLogs()}
+            onOpenLogDir={() => void handleOpenPath("log_dir")}
+          />
         )}
 
         {tab === "settings" && (
@@ -2154,12 +2393,59 @@ export default function App() {
               </Card>
             )}
 
-            {/* General Preferences Card (Default QR Provider lives here) */}
+            {/* General Preferences Card (Theme, Default QR Provider, Log Level) */}
             <Card className="overflow-hidden">
               <div className="px-5 py-3.5 border-b border-border">
                 <h2 className="text-sm font-semibold">通用偏好</h2>
               </div>
               <div className="divide-y divide-border text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-medium">外观主题</span>
+                    <span title="切换应用界面浅色、深色或跟随系统外观" className="text-muted-foreground cursor-help">
+                      <HelpCircle className="h-3.5 w-3.5" />
+                    </span>
+                  </div>
+                  <div className="inline-flex rounded-lg bg-muted p-1 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setTheme("light")}
+                      className={`inline-flex items-center gap-1 rounded-md px-3 py-1 font-medium transition-colors cursor-pointer ${
+                        theme === "light"
+                          ? "bg-card text-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <Sun className="h-3.5 w-3.5" />
+                      浅色
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTheme("dark")}
+                      className={`inline-flex items-center gap-1 rounded-md px-3 py-1 font-medium transition-colors cursor-pointer ${
+                        theme === "dark"
+                          ? "bg-card text-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <Moon className="h-3.5 w-3.5" />
+                      深色
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTheme("system")}
+                      className={`inline-flex items-center gap-1 rounded-md px-3 py-1 font-medium transition-colors cursor-pointer ${
+                        theme === "system"
+                          ? "bg-card text-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <Cpu className="h-3.5 w-3.5" />
+                      跟随系统
+                    </button>
+                  </div>
+                </div>
+
                 <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
                   <div className="flex items-center gap-1.5">
                     <span className="font-medium">默认扫码方式</span>
@@ -2192,152 +2478,177 @@ export default function App() {
                     </button>
                   </div>
                 </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-medium">日志等级</span>
+                    <span title="控制内存缓冲与手动磁盘日志记录的最低采集级别，不含任何敏感凭据" className="text-muted-foreground cursor-help">
+                      <HelpCircle className="h-3.5 w-3.5" />
+                    </span>
+                  </div>
+                  <div className="w-44 ml-auto">
+                    <Select
+                      value={logs?.level ?? prefs.log_level ?? "info"}
+                      onValueChange={(v) => void handleChangeLogLevel(v as LogLevel)}
+                      className="w-full"
+                      options={[
+                        { value: "debug", label: "Debug" },
+                        { value: "info", label: "Info" },
+                        { value: "warn", label: "Warn" },
+                        { value: "error", label: "Error" },
+                      ]}
+                    />
+                  </div>
+                </div>
               </div>
             </Card>
 
-            {/* Multi-NIC & Multi-Account Auto-Reconnect Rules Card */}
-            <Card className="p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold">自动重连规则（多网卡 / 多账号）</h2>
-                  <p className="text-xs text-muted-foreground">
-                    可为不同网卡分别勾选自动重连，不同网卡可共用同一 Profile 或绑定不同 Profile，状态彼此独立
-                  </p>
+            {/* Clash Verge Style Directory, Runtime & Backup Card */}
+            <Card className="overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-border flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <FolderOpen className="h-4 w-4 text-muted-foreground" />
+                  <h2 className="text-sm font-semibold">目录、运行环境与备份</h2>
                 </div>
-                <Button size="sm" variant="outline" onClick={() => void loadNetworkInterfaces()}>
-                  刷新本地网卡
-                </Button>
+                {systemInfo && (
+                  <div className="flex items-center gap-1.5">
+                    <Badge tone="neutral">
+                      {systemInfo.runtime_mode === "desktop"
+                        ? "Desktop GUI"
+                        : systemInfo.runtime_mode === "docker"
+                        ? "Docker 容器"
+                        : "本机 WebUI"}
+                    </Badge>
+                    <Badge tone={systemInfo.data_writable ? "success" : "danger"}>
+                      {systemInfo.data_writable ? "配置目录可写" : "目录不可写"}
+                    </Badge>
+                  </div>
+                )}
               </div>
 
-              {keepAlive && keepAlive.rules.length > 0 && (
-                <div className="space-y-2">
-                  {keepAlive.rules.map((item) => (
-                    <div
-                      key={item.rule.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 text-xs"
+              <div className="divide-y divide-border text-xs">
+                {systemInfo?.can_open_paths ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenPath("config_dir")}
+                      className="w-full flex items-center justify-between px-5 py-3.5 hover:bg-muted/50 transition-colors cursor-pointer text-left"
                     >
-                      <div className="space-y-0.5 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold">
-                            {item.rule.name || item.rule.bind_ip || "默认网卡"}
-                          </span>
-                          <Badge
-                            tone={
-                              !item.rule.enabled
-                                ? "neutral"
-                                : item.state === "online"
-                                ? "success"
-                                : item.state.startsWith("paused_")
-                                ? "danger"
-                                : "warning"
-                            }
-                          >
-                            {item.rule.enabled ? item.state : "已关闭"}
-                          </Badge>
-                        </div>
-                        <div className="text-muted-foreground font-mono text-[11px]">
-                          网卡：{item.rule.bind_ip || "默认路由"} · Profile：{item.rule.profile || "默认"} · 间隔 {item.rule.interval_seconds}s · 自动切号：{item.rule.auto_switch ? "开" : "关"}
+                      <div className="min-w-0 pr-3">
+                        <div className="font-medium">配置目录</div>
+                        <div className="text-[11px] font-mono text-muted-foreground truncate">
+                          {systemInfo.config_dir || "--"}
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <Switch
-                          checked={item.rule.enabled}
-                          onCheckedChange={(v) => void handleToggleRule(item.rule, v)}
-                          ariaLabel="切换规则自动重连"
-                        />
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={!item.rule.enabled || triggeringRule === item.rule.id}
-                          onClick={async () => {
-                            setTriggeringRule(item.rule.id);
-                            try {
-                              const snap = await api.triggerKeepAlive(item.rule.id);
-                              setKeepAlive(snap);
-                              notify("info", "已触发立即探测");
-                            } catch (err) {
-                              notify("error", err instanceof Error ? err.message : "触发失败");
-                            } finally {
-                              window.setTimeout(
-                                () => setTriggeringRule((cur) => (cur === item.rule.id ? null : cur)),
-                                500
-                              );
-                            }
-                          }}
-                        >
-                          <RefreshCw className={`h-3.5 w-3.5 ${triggeringRule === item.rule.id ? "animate-spin" : ""}`} />
-                          探测
-                        </Button>
-                        {keepAlive.rules.length > 1 && (
+                      <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenPath("config_file")}
+                      className="w-full flex items-center justify-between px-5 py-3.5 hover:bg-muted/50 transition-colors cursor-pointer text-left"
+                    >
+                      <div className="min-w-0 pr-3">
+                        <div className="font-medium">当前配置（config.yaml）</div>
+                        <div className="text-[11px] font-mono text-muted-foreground truncate">
+                          {systemInfo.config_file || "--"}
+                        </div>
+                      </div>
+                      <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenPath("log_dir")}
+                      className="w-full flex items-center justify-between px-5 py-3.5 hover:bg-muted/50 transition-colors cursor-pointer text-left"
+                    >
+                      <div className="min-w-0 pr-3">
+                        <div className="font-medium">日志目录</div>
+                        <div className="text-[11px] font-mono text-muted-foreground truncate">
+                          {systemInfo.log_dir || "--"}
+                        </div>
+                      </div>
+                      <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                    </button>
+                  </>
+                ) : (
+                  <div className="px-5 py-3.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground shrink-0">配置目录</span>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-mono truncate">{systemInfo?.config_dir || "--"}</span>
+                        {systemInfo?.config_dir && (
                           <Button
-                            size="sm"
+                            size="icon"
                             variant="ghost"
-                            onClick={async () => {
-                              try {
-                                const snap = await api.deleteKeepAliveRule(item.rule.id);
-                                setKeepAlive(snap);
-                                notify("info", "已删除规则");
-                              } catch (err) {
-                                notify("error", err instanceof Error ? err.message : "删除失败");
-                              }
-                            }}
+                            onClick={() => void copyText(systemInfo.config_dir, "配置目录路径")}
+                            title="复制路径"
                           >
-                            <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                            <Copy className="h-3.5 w-3.5" />
                           </Button>
                         )}
                       </div>
                     </div>
-                  ))}
-                </div>
-              )}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground shrink-0">日志目录</span>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-mono truncate">{systemInfo?.log_dir || "--"}</span>
+                        {systemInfo?.log_dir && (
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            onClick={() => void copyText(systemInfo.log_dir, "日志目录路径")}
+                            title="复制路径"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                    {systemInfo?.runtime_mode === "docker" && (
+                      <p className="text-[11px] text-muted-foreground">
+                        容器模式已将配置、UI 偏好、自动重连规则与日志统一持久化至挂载卷 <span className="font-mono">/data</span>。
+                      </p>
+                    )}
+                  </div>
+                )}
 
-              <form onSubmit={handleAddRule} className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-border text-xs">
-                <Input
-                  placeholder="规则备注（如 宿舍有线 / 实验室 Wi-Fi）"
-                  value={newRuleName}
-                  onChange={(e) => setNewRuleName(e.target.value)}
-                />
-                <Select
-                  value={newRuleBindIP || "__default__"}
-                  onValueChange={setNewRuleBindIP}
-                  options={[
-                    { value: "__default__", label: "默认路由（不绑定特定网卡）" },
-                    ...interfaces.map((iface) => ({
-                      value: iface.ip,
-                      label: `${iface.name} (${iface.ip})`,
-                    })),
-                  ]}
-                  className="w-full"
-                />
-                <Select
-                  value={newRuleProfile || selectedProfile}
-                  onValueChange={setNewRuleProfile}
-                  options={profileSelectOptions}
-                  placeholder="选择目标 Profile"
-                  disabled={profiles.length === 0}
-                  className="w-full"
-                />
-                <NumberStepper
-                  value={newRuleInterval}
-                  min={15}
-                  max={3600}
-                  step={15}
-                  unit="秒"
-                  onChange={setNewRuleInterval}
-                />
-                <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <Checkbox
-                    id="new-rule-autoswitch"
-                    checked={newRuleAutoSwitch}
-                    onCheckedChange={setNewRuleAutoSwitch}
-                    label="异账号在线时自动注销并切换（默认关闭以防误踢）"
-                  />
-                  <Button type="submit" size="sm">
-                    <Plus className="h-3.5 w-3.5" />
-                    添加自动重连规则
+                <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5">
+                  <div>
+                    <div className="font-medium">配置备份与恢复（无秘密）</div>
+                    <div className="text-[11px] text-muted-foreground">
+                      仅包含 Profile 引用、偏好设置与自动重连规则，绝不含密码、Key 或 Token
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button size="sm" variant="outline" onClick={() => void handleExportBackup()}>
+                      <Download className="h-3.5 w-3.5" />
+                      导出备份
+                    </Button>
+                    <label className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer">
+                      <Upload className="h-3.5 w-3.5" />
+                      导入备份
+                      <input
+                        type="file"
+                        accept="application/json,.json"
+                        className="hidden"
+                        onChange={(e) => void handleImportBackupFile(e)}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5">
+                  <div>
+                    <div className="font-medium">导出脱敏诊断信息</div>
+                    <div className="text-[11px] text-muted-foreground">
+                      一键复制版本、运行环境、自动重连状态与最近 30 条脱敏日志用于反馈问题
+                    </div>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => void handleCopyDiagnostics()}>
+                    <Copy className="h-3.5 w-3.5" />
+                    复制诊断信息
                   </Button>
                 </div>
-              </form>
+              </div>
             </Card>
 
             {/* Dual-Channel Version & Update Card (UI ui-v* + Core v*) */}

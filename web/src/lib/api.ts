@@ -27,10 +27,57 @@ export interface AuthStatus {
   core_version?: string;
 }
 
+export type LogLevel = "debug" | "info" | "warn" | "error";
+
 export interface Preferences {
   silent_start: boolean;
   close_to_tray: boolean;
   default_qr_provider: QRProvider;
+  log_level?: LogLevel;
+}
+
+export interface SystemInfo {
+  runtime_mode: "desktop" | "docker" | "local_web";
+  version: string;
+  core_version: string;
+  os: string;
+  arch: string;
+  listen_addr: string;
+  config_dir: string;
+  config_file: string;
+  state_file: string;
+  log_dir: string;
+  data_writable: boolean;
+  auth_required: boolean;
+  secure_credential_transport: boolean;
+  can_open_paths: boolean;
+}
+
+export interface LogEntry {
+  id: number;
+  timestamp: string;
+  level: LogLevel;
+  source: string;
+  message: string;
+}
+
+export interface LogSnapshot {
+  recording: boolean;
+  level: LogLevel;
+  log_dir: string;
+  log_file: string;
+  file_size_bytes: number;
+  entries: LogEntry[];
+}
+
+export interface ConfigBackup {
+  schema_version: number;
+  exported_at: string;
+  app_version: string;
+  default_profile?: string;
+  profiles: ProfileItem[];
+  preferences: Preferences;
+  keepalive_rules?: KeepAliveRule[];
 }
 
 export interface ProfileItem {
@@ -486,4 +533,37 @@ export const api = {
     }),
 
   checkUpdate: () => request<DualUpdateCheckResult>("/api/v1/update/check"),
+
+  getSystemInfo: () => request<SystemInfo>("/api/v1/system/info"),
+  openDesktopPath: (target: "config_dir" | "config_file" | "state_file" | "log_dir") =>
+    request<{ opened: string }>("/api/v1/desktop/open-path", {
+      method: "POST",
+      body: JSON.stringify({ target }),
+    }),
+  exportBackup: () => request<ConfigBackup>("/api/v1/system/backup"),
+  restoreBackup: (payload: ConfigBackup) =>
+    request<{ profiles_restored: number; rules_restored: number; preferences: Preferences }>(
+      "/api/v1/system/restore",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
+  getDiagnostics: () => request<{ text: string }>("/api/v1/system/diagnostics"),
+
+  getLogs: () => request<LogSnapshot>("/api/v1/logs"),
+  setLogRecording: (enabled: boolean) =>
+    request<LogSnapshot>("/api/v1/logs/recording", {
+      method: "POST",
+      body: JSON.stringify({ enabled }),
+    }),
+  setLogLevel: (level: LogLevel) =>
+    request<LogSnapshot>("/api/v1/logs/level", {
+      method: "PUT",
+      body: JSON.stringify({ level }),
+    }),
+  clearLogs: () =>
+    request<LogSnapshot>("/api/v1/logs", {
+      method: "DELETE",
+    }),
 };

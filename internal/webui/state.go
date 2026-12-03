@@ -15,6 +15,7 @@ type Preferences struct {
 	SilentStart       bool   `json:"silent_start"`
 	CloseToTray       bool   `json:"close_to_tray"`
 	DefaultQRProvider string `json:"default_qr_provider"` // "neu" | "wechat"
+	LogLevel          string `json:"log_level"`           // "debug" | "info" | "warn" | "error"
 }
 
 func DefaultPreferences() Preferences {
@@ -22,12 +23,18 @@ func DefaultPreferences() Preferences {
 		SilentStart:       false,
 		CloseToTray:       true,
 		DefaultQRProvider: "neu",
+		LogLevel:          "info",
 	}
 }
 
 func (p Preferences) normalized() Preferences {
 	if p.DefaultQRProvider != "wechat" {
 		p.DefaultQRProvider = "neu"
+	}
+	switch p.LogLevel {
+	case "debug", "info", "warn", "error":
+	default:
+		p.LogLevel = "info"
 	}
 	return p
 }

@@ -37,12 +37,13 @@ type ActivityEntry struct {
 }
 
 type EventBroker struct {
-	mu          sync.RWMutex
-	subscribers map[chan Event]struct{}
-	closed      bool
-	activities  []ActivityEntry
-	nextID      int64
-	maxHistory  int
+	mu           sync.RWMutex
+	subscribers  map[chan Event]struct{}
+	closed       bool
+	activities   []ActivityEntry
+	nextID       int64
+	maxHistory   int
+	activityHook func(ActivityEntry)
 }
 
 func NewEventBroker(maxHistory int) *EventBroker {
@@ -53,6 +54,12 @@ func NewEventBroker(maxHistory int) *EventBroker {
 		subscribers: make(map[chan Event]struct{}),
 		maxHistory:  maxHistory,
 	}
+}
+
+func (b *EventBroker) SetActivityHook(fn func(ActivityEntry)) {
+	b.mu.Lock()
+	b.activityHook = fn
+	b.mu.Unlock()
 }
 
 func (b *EventBroker) Subscribe() (<-chan Event, func()) {
@@ -126,8 +133,12 @@ func (b *EventBroker) RecordActivity(action, outcome, errorCode, message string)
 	if len(b.activities) > b.maxHistory {
 		b.activities = b.activities[len(b.activities)-b.maxHistory:]
 	}
+	hook := b.activityHook
 	b.mu.Unlock()
 
+	if hook != nil {
+		hook(entry)
+	}
 	b.Publish(EventActivity, entry)
 	return entry
 }

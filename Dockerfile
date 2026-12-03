@@ -17,6 +17,11 @@ COPY --from=web-builder /src/internal/webui/dist ./internal/webui/dist
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/ipgw-web ./cmd/ipgw-web
 
 FROM alpine:3.21
+LABEL org.opencontainers.image.title="IPGW-Meta WebUI" \
+      org.opencontainers.image.description="NEU Campus Network Authentication Headless WebUI & Multi-NIC Auto-Reconnect" \
+      org.opencontainers.image.source="https://github.com/UnbalancedCat/ipgw-meta" \
+      org.opencontainers.image.documentation="https://github.com/UnbalancedCat/ipgw-meta/blob/ui-beta/docs/reference/webui.md" \
+      org.opencontainers.image.licenses="MIT"
 RUN apk add --no-cache ca-certificates tzdata \
     && addgroup -S ipgw && adduser -S -G ipgw ipgw \
     && mkdir -p /data && chown ipgw:ipgw /data
@@ -24,7 +29,8 @@ COPY --from=go-builder /out/ipgw-web /usr/local/bin/ipgw-web
 
 USER ipgw
 WORKDIR /data
-ENV IPGW_CONFIG=/data/config.yaml \
+ENV IPGW_RUNTIME=docker \
+    IPGW_CONFIG=/data/config.yaml \
     IPGW_WEB_LISTEN=0.0.0.0:19234
 
 EXPOSE 19234

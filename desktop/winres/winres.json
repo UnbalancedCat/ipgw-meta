@@ -43,12 +43,12 @@
             "Comments": "NEU Campus Network Authentication Desktop Client",
             "CompanyName": "IPGW-Meta",
             "FileDescription": "IPGW-Meta Desktop Client",
-            "FileVersion": "0.1.0-beta.1",
+            "FileVersion": "0.1.0-beta.2",
             "InternalName": "ipgw-gui",
             "LegalCopyright": "MIT License",
             "OriginalFilename": "ipgw-gui.exe",
             "ProductName": "IPGW-Meta",
-            "ProductVersion": "0.1.0-beta.1"
+            "ProductVersion": "0.1.0-beta.2"
           }
         }
       }

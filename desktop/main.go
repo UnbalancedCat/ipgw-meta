@@ -124,10 +124,12 @@ func run(args []string) int {
 		Version:         version,
 		CoreVersion:     coreVersion,
 		ConfigBaseDir:   paths.BaseDir,
+		ConfigFilePath:  paths.ConfigFile,
 		KeepAlive:       kaCfg,
 		Gateway:         svc,
 		Store:           svc.Store,
 		OnOpenDashboard: showMainWindow,
+		OpenPath:        openLocalPath,
 		Autostart:       autostartCtrl,
 		Window:          winCtrl,
 	})

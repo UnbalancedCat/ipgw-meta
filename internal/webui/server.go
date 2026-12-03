@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/UnbalancedCat/ipgw-meta/internal/config"
@@ -36,7 +37,9 @@ type Options struct {
 	Version         string
 	CoreVersion     string
 	ConfigBaseDir   string
+	ConfigFilePath  string
 	StateStore      *StateStore
+	Logger          *LogManager
 	KeepAlive       KeepAliveConfig
 	Gateway         Gateway
 	Store           ProfileStore
@@ -44,6 +47,7 @@ type Options struct {
 	Updater         *updater.Client
 	UIReleasesURL   string
 	OnOpenDashboard func()
+	OpenPath        func(path string) error
 	Autostart       AutostartController
 	Window          WindowController
 }
@@ -53,6 +57,7 @@ type Server struct {
 	auth       *authManager
 	broker     *EventBroker
 	stateStore *StateStore
+	logger     *LogManager
 	keepAlive  *KeepAliveManager
 	qr         *QRLoginCoordinator
 	sms        *SMSLoginCoordinator
@@ -86,17 +91,57 @@ func NewServer(opts Options) (*Server, error) {
 	}
 
 	broker := NewEventBroker(50)
+	logger := opts.Logger
+	if logger == nil {
+		lvl, _ := ParseLogLevel(stateStore.Preferences().LogLevel)
+		logger = NewLogManager(opts.ConfigBaseDir, broker, lvl)
+	}
+	broker.SetActivityHook(func(entry ActivityEntry) {
+		level := LogInfo
+		if entry.ErrorCode != "" {
+			level = LogError
+		} else if strings.Contains(entry.Outcome, "paused") || strings.Contains(entry.Outcome, "conflict") {
+			level = LogWarn
+		}
+		source := "webui"
+		switch {
+		case strings.HasPrefix(entry.Action, "keepalive"):
+			source = "reconnect"
+		case strings.HasPrefix(entry.Action, "login") || entry.Action == "logout" || entry.Action == "status":
+			source = "core"
+		case strings.HasPrefix(entry.Action, "desktop"):
+			source = "desktop"
+		}
+		msg := entry.Action
+		if entry.Outcome != "" {
+			msg += " (" + entry.Outcome + ")"
+		}
+		if entry.ErrorCode != "" {
+			msg += " [" + entry.ErrorCode + "]"
+		}
+		if entry.Message != "" {
+			msg += ": " + entry.Message
+		}
+		logger.Log(level, source, msg)
+	})
+
 	s := &Server{
 		opts:       opts,
 		auth:       newAuthManager(opts.AdminToken),
 		broker:     broker,
 		stateStore: stateStore,
+		logger:     logger,
 		keepAlive:  NewKeepAliveManager(opts.Gateway, opts.Store, broker, opts.KeepAlive, stateStore),
 		qr:         NewQRLoginCoordinator(opts.Gateway, broker),
 		sms:        NewSMSLoginCoordinator(opts.Gateway, broker),
 	}
+	s.logger.Logf(LogInfo, "webui", "server initialized (version=%s, core=%s, listen=%s)", opts.Version, opts.CoreVersion, opts.ListenAddr)
 	s.handler = s.buildHandler()
 	return s, nil
+}
+
+func (s *Server) Logger() *LogManager {
+	return s.logger
 }
 
 func (s *Server) StateStore() *StateStore {
@@ -211,9 +256,21 @@ func (s *Server) buildHandler() http.Handler {
 	mux.Handle("DELETE /api/v1/keepalive/rules/{id}", s.requireAuth(http.HandlerFunc(s.handleKeepAliveRuleDelete)))
 	mux.Handle("POST /api/v1/keepalive/trigger", s.requireAuth(http.HandlerFunc(s.handleKeepAliveTrigger)))
 	mux.Handle("POST /api/v1/desktop/open-dashboard", s.requireAuth(http.HandlerFunc(s.handleDesktopOpenDashboard)))
+	mux.Handle("POST /api/v1/desktop/open-path", s.requireAuth(http.HandlerFunc(s.handleDesktopOpenPath)))
 	mux.Handle("GET /api/v1/desktop/autostart", s.requireAuth(http.HandlerFunc(s.handleDesktopAutostartGet)))
 	mux.Handle("PUT /api/v1/desktop/autostart", s.requireAuth(http.HandlerFunc(s.handleDesktopAutostartPut)))
 	mux.Handle("POST /api/v1/desktop/window", s.requireAuth(http.HandlerFunc(s.handleDesktopWindow)))
+
+	mux.Handle("GET /api/v1/system/info", s.requireAuth(http.HandlerFunc(s.handleSystemInfo)))
+	mux.Handle("GET /api/v1/system/backup", s.requireAuth(http.HandlerFunc(s.handleSystemBackup)))
+	mux.Handle("POST /api/v1/system/restore", s.requireAuth(http.HandlerFunc(s.handleSystemRestore)))
+	mux.Handle("GET /api/v1/system/diagnostics", s.requireAuth(http.HandlerFunc(s.handleSystemDiagnostics)))
+
+	mux.Handle("GET /api/v1/logs", s.requireAuth(http.HandlerFunc(s.handleLogsGet)))
+	mux.Handle("POST /api/v1/logs/recording", s.requireAuth(http.HandlerFunc(s.handleLogsRecording)))
+	mux.Handle("PUT /api/v1/logs/level", s.requireAuth(http.HandlerFunc(s.handleLogsLevel)))
+	mux.Handle("DELETE /api/v1/logs", s.requireAuth(http.HandlerFunc(s.handleLogsClear)))
+	mux.Handle("GET /api/v1/logs/download", s.requireAuth(http.HandlerFunc(s.handleLogsDownload)))
 
 	// SPA static assets fallback
 	mux.Handle("/", spaFileHandler())

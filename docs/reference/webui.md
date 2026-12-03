@@ -80,7 +80,9 @@ docker run -d --name ipgw-web \
 - `GET/POST /api/v1/account/summary`、`GET/POST /api/v1/account/usage?page=N`、`GET/POST /api/v1/account/bills?page=N`、`GET/POST /api/v1/account/recharges?page=N`
 - `GET /api/v1/network/interfaces`、`POST /api/v1/network/scan`
 - `GET /api/v1/update/check`：只读双版本线更新检查（客户端界面 `ui-v*` + 内置协议内核 `v1.x`，HTTPS-only）
-- `GET/PUT /api/v1/preferences`：读写无秘密本地偏好（`silent_start`、`close_to_tray`、`default_qr_provider`，持久化至 `webui-state.json`）
+- `GET/PUT /api/v1/preferences`：读写无秘密本地偏好（`silent_start`、`close_to_tray`、`default_qr_provider`、`log_level`，持久化至 `webui-state.json`）
 - `GET/PUT /api/v1/keepalive`、`POST /api/v1/keepalive/rules`、`DELETE /api/v1/keepalive/rules/{id}`、`POST /api/v1/keepalive/trigger`：多网卡、多/同账号独立自动重连规则调度
 - `GET /api/v1/activities`：最近活动记录
-- `POST /api/v1/desktop/open-dashboard`、`GET/PUT /api/v1/desktop/autostart`、`POST /api/v1/desktop/window`：桌面壳专用控制接口（含原生拖拽与 8 向缩放）
+- `GET /api/v1/system/info`、`GET /api/v1/system/backup`、`POST /api/v1/system/restore`、`GET /api/v1/system/diagnostics`：运行模式识别（`desktop` / `local_web` / `docker`）、目录可写状态、无秘密配置备份/恢复与脱敏诊断摘要
+- `GET /api/v1/logs`、`POST /api/v1/logs/recording`、`PUT /api/v1/logs/level`、`DELETE /api/v1/logs`、`GET /api/v1/logs/download`：分级脱敏日志（内存 500 条环形缓冲 + 手动开启/暂停磁盘 5 MB × 3 轮转记录 + 导出）
+- `POST /api/v1/desktop/open-dashboard`、`POST /api/v1/desktop/open-path`、`GET/PUT /api/v1/desktop/autostart`、`POST /api/v1/desktop/window`：桌面壳专用控制接口（含白名单本地目录/文件打开、原生拖拽与 8 向缩放）
