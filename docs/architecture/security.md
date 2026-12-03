@@ -52,3 +52,7 @@ v1.5 起依据 [`ADR-0030`](decisions/ADR-0030-self-update-trust-and-atomic-appl
 ## SEC-REPORT-001：安全失败语义
 
 协议不确定、身份不匹配、人工挑战或 TLS 失败必须 fail closed，返回稳定 typed error；不得退化为密码错误、离线或成功。取消必须保留 context 错误并映射退出码 130。
+
+## SEC-WEBUI-001：WebUI 与保活安全边界
+
+依据 [`ADR-0031`](decisions/ADR-0031-webui-desktop-and-keepalive.md)，`ipgw-web` 默认仅监听 `127.0.0.1`；非回环监听强制要求通过 `IPGW_WEB_TOKEN` 或 `--token-file` 提供 Admin Token（禁止 CLI 明文参数），缺失则 fail closed 拒绝启动。非回环明文 HTTP 通道禁止通过网页提交明文密码；QR payload 仅经瞬态 SSE 推送，绝不进入状态接口、历史记录或日志；保活仅以网关 `Status()` 为判据，遇到异账号冲突（默认）或认证/人工挑战错误立即暂停停试。

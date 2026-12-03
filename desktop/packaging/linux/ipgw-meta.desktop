@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=IPGW-Meta
+Comment=NEU Campus Network Authentication Client
+Exec=ipgw-gui
+Icon=ipgw-meta
+Terminal=false
+Categories=Network;Utility;
+StartupWMClass=ipgw-gui

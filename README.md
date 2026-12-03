@@ -46,6 +46,30 @@ curl -fsSL https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/i
 
 > 无法连接 GitHub 需要离线安装，请参阅 [离线安装手册](docs/operations/offline-install.md)。
 
+### 桌面客户端（GUI）与 WebUI / Docker（Beta）
+
+桌面端 (`ipgw-gui`) 与无头 WebUI (`ipgw-web`) 使用独立版本线 `ui-v*`，与 CLI 共享配置和协议内核：
+
+**Windows (PowerShell) 一键安装 GUI / WebUI：**
+```powershell
+# 默认安装桌面客户端 ipgw-gui（如需安装 WebUI 可追加 -Component web 或 -Component all）
+irm https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/ui-beta/install-ui.ps1 | iex
+```
+
+**Linux / macOS 一键安装 GUI / WebUI：**
+```shell
+# 默认安装桌面客户端 ipgw-gui（如需安装 WebUI 可加 --component web 或 all）
+curl -fsSL https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/ui-beta/install-ui.sh | bash
+```
+
+**NAS / 软路由 Docker Compose 部署 WebUI（默认端口 `19234`）：**
+```shell
+cp .env.example .env   # 设置强随机 IPGW_WEB_TOKEN
+docker compose up -d
+```
+
+> 详细参数、反代 HTTPS 配置与 API 说明请参阅 [WebUI 与自动重连参考](docs/reference/webui.md)。
+
 ### 从源码编译（Go 1.25+）
 
 ```shell

@@ -1,0 +1,2548 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Activity,
+  AlertTriangle,
+  ArrowUpRight,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Cpu,
+  Download,
+  HelpCircle,
+  KeyRound,
+  Laptop,
+  LogIn,
+  LogOut,
+  MessageSquareText,
+  Minus,
+  Moon,
+  Network,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  QrCode,
+  RefreshCw,
+  Settings,
+  ShieldAlert,
+  ShieldCheck,
+  Square,
+  Sun,
+  Trash2,
+  UserCheck,
+  Users,
+  Wallet,
+  Wifi,
+  X,
+} from "lucide-react";
+import {
+  api,
+  ApiError,
+  type AccountSummary,
+  type ActivityEntry,
+  type AuthStatus,
+  type BillRecord,
+  type DualUpdateCheckResult,
+  type GatewayStatus,
+  type KeepAliveRule,
+  type KeepAliveSnapshot,
+  type NetworkInterface,
+  type NetworkScanItem,
+  type OnlineSession,
+  type Preferences,
+  type ProfileItem,
+  type QRLoginStatus,
+  type QRPromptPayload,
+  type QRProvider,
+  type RechargeRecord,
+  type SMSCaptchaPayload,
+  type SMSLoginStatus,
+  type UsageRecord,
+} from "./lib/api";
+import { formatBytes, formatDuration, formatMoney } from "./lib/utils";
+import {
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  ConfirmDialog,
+  Input,
+  NumberStepper,
+  PasswordPromptDialog,
+  Select,
+  Switch,
+  ToastBanner,
+} from "./components/ui";
+import { QrModal } from "./components/QrModal";
+import { SmsModal } from "./components/SmsModal";
+import { OneTimeLoginDialog, type OneTimeMode } from "./components/OneTimeLoginDialog";
+import { TrayView } from "./tray/TrayView";
+
+type TabKey = "overview" | "profiles" | "sessions" | "account" | "network" | "settings";
+type AccountSubTab = "summary" | "usage" | "bills" | "recharges";
+type ThemeMode = "system" | "light" | "dark";
+
+interface PendingPromptAction {
+  purpose: string;
+  run: (password: string) => Promise<void>;
+}
+
+interface PendingConfirm {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  destructive?: boolean;
+  run: () => Promise<void>;
+}
+
+function applyTheme(mode: ThemeMode) {
+  const root = document.documentElement;
+  const dark =
+    mode === "dark" ||
+    (mode === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  root.classList.toggle("dark", dark);
+}
+
+export default function App() {
+  const isTrayRoute = window.location.pathname === "/tray";
+
+  const [theme, setTheme] = useState<ThemeMode>(
+    () => (localStorage.getItem("ipgw_theme") as ThemeMode) || "system"
+  );
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
+    () => localStorage.getItem("ipgw_sidebar_collapsed") === "1"
+  );
+  const [narrowViewport, setNarrowViewport] = useState<boolean>(
+    () => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches
+  );
+  const [auth, setAuth] = useState<AuthStatus | null>(null);
+  const [tokenInput, setTokenInput] = useState("");
+  const [authError, setAuthError] = useState("");
+
+  const [tab, setTab] = useState<TabKey>("overview");
+  const [status, setStatus] = useState<GatewayStatus | null>(null);
+  const [statusError, setStatusError] = useState<string>("");
+  const [profiles, setProfiles] = useState<ProfileItem[]>([]);
+  const [selectedProfile, setSelectedProfile] = useState("");
+  const [keepAlive, setKeepAlive] = useState<KeepAliveSnapshot | null>(null);
+  const [activities, setActivities] = useState<ActivityEntry[]>([]);
+  const [autostart, setAutostart] = useState<{ available: boolean; enabled: boolean } | null>(null);
+  const [prefs, setPrefs] = useState<Preferences>({
+    silent_start: false,
+    close_to_tray: true,
+    default_qr_provider: "neu",
+  });
+
+  const [sessions, setSessions] = useState<OnlineSession[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [account, setAccount] = useState<AccountSummary | null>(null);
+  const [accountLoading, setAccountLoading] = useState(false);
+  const [accountSubTab, setAccountSubTab] = useState<AccountSubTab>("summary");
+  const [usagePage, setUsagePage] = useState(1);
+  const [usageRecords, setUsageRecords] = useState<UsageRecord[]>([]);
+  const [billsPage, setBillsPage] = useState(1);
+  const [billRecords, setBillRecords] = useState<BillRecord[]>([]);
+  const [rechargesPage, setRechargesPage] = useState(1);
+  const [rechargeRecords, setRechargeRecords] = useState<RechargeRecord[]>([]);
+
+  const [interfaces, setInterfaces] = useState<NetworkInterface[]>([]);
+  const [scanResults, setScanResults] = useState<NetworkScanItem[]>([]);
+  const [networkLoading, setNetworkLoading] = useState(false);
+
+  const [updateInfo, setUpdateInfo] = useState<DualUpdateCheckResult | null>(null);
+  const [updateChecking, setUpdateChecking] = useState(false);
+
+  const [busy, setBusy] = useState(false);
+  const [triggeringRule, setTriggeringRule] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ tone: "info" | "error"; text: string } | null>(null);
+
+  // Dialogs
+  const [qrOpen, setQrOpen] = useState(false);
+  const [qrMode, setQrMode] = useState<"login" | "dashboard">("login");
+  const [qrProvider, setQrProvider] = useState<QRProvider>("neu");
+  const [qrTargetUser, setQrTargetUser] = useState<string>("");
+  const [qrBindIP, setQrBindIP] = useState<string | undefined>(undefined);
+  const [qrStatus, setQrStatus] = useState<QRLoginStatus | null>(null);
+  const [qrPrompt, setQrPrompt] = useState<QRPromptPayload | null>(null);
+
+  const [smsOpen, setSmsOpen] = useState(false);
+  const [smsTargetUser, setSmsTargetUser] = useState<string>("");
+  const [smsBindIP, setSmsBindIP] = useState<string | undefined>(undefined);
+  const [smsStatus, setSmsStatus] = useState<SMSLoginStatus | null>(null);
+  const [smsCaptcha, setSmsCaptcha] = useState<SMSCaptchaPayload | null>(null);
+  const [oneTimeDialog, setOneTimeDialog] = useState<{
+    mode: OneTimeMode;
+    bindIP?: string;
+    allowModeSwitch?: boolean;
+  } | null>(null);
+
+  const [pendingPrompt, setPendingPrompt] = useState<PendingPromptAction | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
+
+  // New Profile form state
+  const [newName, setNewName] = useState("");
+  const [newUser, setNewUser] = useState("");
+  const [newProvider, setNewProvider] = useState<"env" | "file" | "keyring">("keyring");
+  const [newRef, setNewRef] = useState("");
+  const [newSecret, setNewSecret] = useState("");
+  const [newBindIP, setNewBindIP] = useState("");
+  const [newDefault, setNewDefault] = useState(true);
+
+  // New Auto-Reconnect Rule form state
+  const [newRuleName, setNewRuleName] = useState("");
+  const [newRuleBindIP, setNewRuleBindIP] = useState("");
+  const [newRuleProfile, setNewRuleProfile] = useState("");
+  const [newRuleInterval, setNewRuleInterval] = useState(60);
+  const [newRuleAutoSwitch, setNewRuleAutoSwitch] = useState(false);
+
+  const currentProfile = useMemo(
+    () => profiles.find((p) => p.name === selectedProfile) ?? null,
+    [profiles, selectedProfile]
+  );
+
+  const profileSelectOptions = useMemo(
+    () =>
+      profiles.map((p) => ({
+        value: p.name,
+        label: `${p.name} (${p.username})`,
+        description: `${p.credential.provider}${p.bind_ip ? ` · ${p.bind_ip}` : ""}${
+          p.is_default ? " · 默认" : ""
+        }`,
+      })),
+    [profiles]
+  );
+
+  const notify = useCallback((tone: "info" | "error", text: string) => {
+    setToast({ tone, text });
+    window.setTimeout(() => setToast((cur) => (cur?.text === text ? null : cur)), 5500);
+  }, []);
+
+  useEffect(() => {
+    applyTheme(theme);
+    localStorage.setItem("ipgw_theme", theme);
+    if (theme !== "system") return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const listener = () => applyTheme("system");
+    mq.addEventListener("change", listener);
+    return () => mq.removeEventListener("change", listener);
+  }, [theme]);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767px)");
+    const update = () => setNarrowViewport(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  const loadCoreData = useCallback(async () => {
+    try {
+      const [profRes, kaRes, actRes, autoRes, prefRes, ifaceRes] = await Promise.all([
+        api.listProfiles(),
+        api.getKeepAlive(),
+        api.listActivities(),
+        api.getAutostart().catch(() => ({ available: false, enabled: false })),
+        api.getPreferences().catch(() => ({
+          silent_start: false,
+          close_to_tray: true,
+          default_qr_provider: "neu" as QRProvider,
+        })),
+        api.listInterfaces().catch(() => ({ interfaces: [] as NetworkInterface[] })),
+      ]);
+      setProfiles(profRes.profiles);
+      setSelectedProfile((cur) => {
+        if (cur && profRes.profiles.some((p) => p.name === cur)) return cur;
+        return profRes.default_profile || profRes.profiles[0]?.name || "";
+      });
+      setNewRuleProfile((cur) => cur || profRes.default_profile || profRes.profiles[0]?.name || "");
+      setKeepAlive(kaRes);
+      setActivities(actRes.activities.slice().reverse());
+      setAutostart(autoRes);
+      setPrefs(prefRes);
+      setQrProvider(prefRes.default_qr_provider || "neu");
+      setInterfaces(ifaceRes.interfaces ?? []);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        setAuth((cur) => (cur ? { ...cur, authenticated: false } : cur));
+      } else {
+        notify("error", e instanceof Error ? e.message : "加载配置失败");
+      }
+    }
+  }, [notify]);
+
+  const refreshStatus = useCallback(
+    async (profileOverride?: string) => {
+      setBusy(true);
+      setStatusError("");
+      try {
+        const target = profileOverride ?? (selectedProfile || undefined);
+        const st = await api.status(target);
+        setStatus(st);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : "状态查询失败";
+        setStatusError(msg);
+        notify("error", `状态探测失败：${msg}`);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [selectedProfile, notify]
+  );
+
+  // Helper: if active profile uses provider="prompt", ask for a one-time password on loopback/HTTPS.
+  const runWithPromptIfNeeded = useCallback(
+    (purpose: string, action: (password?: string) => Promise<void>) => {
+      if (currentProfile?.credential.provider === "prompt") {
+        if (!auth?.secure_credential_transport) {
+          notify(
+            "error",
+            "当前为局域网明文 HTTP 连接，禁止网页输入密码；请切换为 env/file 托管配置、使用扫码登录或通过 HTTPS 访问"
+          );
+          return;
+        }
+        setPendingPrompt({
+          purpose,
+          run: async (password: string) => {
+            await action(password);
+          },
+        });
+        return;
+      }
+      void action(undefined);
+    },
+    [currentProfile, auth?.secure_credential_transport, notify]
+  );
+
+  // Initial auth check
+  useEffect(() => {
+    api
+      .authStatus()
+      .then((res) => setAuth(res))
+      .catch(() => setAuthError("无法连接到 ipgw-web 服务"));
+  }, []);
+
+  // Load data & open SSE once authenticated
+  useEffect(() => {
+    if (!auth?.authenticated) return;
+    void loadCoreData();
+    api
+      .status()
+      .then((st) => {
+        setStatus(st);
+        setStatusError("");
+      })
+      .catch((e) => {
+        setStatusError(e instanceof Error ? e.message : "状态探测失败");
+      });
+
+    const es = new EventSource("/api/v1/events");
+    es.addEventListener("status", (ev) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data);
+        if (parsed?.data) {
+          setStatus(parsed.data);
+          setStatusError("");
+        }
+      } catch {}
+    });
+    es.addEventListener("keepalive", (ev) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data);
+        if (parsed?.data) setKeepAlive(parsed.data);
+      } catch {}
+    });
+    es.addEventListener("qr_prompt", (ev) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data);
+        if (parsed?.data) setQrPrompt(parsed.data);
+      } catch {}
+    });
+    es.addEventListener("qr_status", (ev) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data);
+        if (parsed?.data) setQrStatus(parsed.data);
+      } catch {}
+    });
+    es.addEventListener("sms_captcha", (ev) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data);
+        if (parsed?.data) setSmsCaptcha(parsed.data);
+      } catch {}
+    });
+    es.addEventListener("sms_status", (ev) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data);
+        if (parsed?.data) setSmsStatus(parsed.data);
+      } catch {}
+    });
+    es.addEventListener("dashboard_data", (ev) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data);
+        if (parsed?.data?.summary) setAccount(parsed.data.summary);
+        if (Array.isArray(parsed?.data?.sessions)) setSessions(parsed.data.sessions);
+      } catch {}
+    });
+    es.addEventListener("activity", (ev) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data);
+        if (parsed?.data) {
+          setActivities((prev) => [parsed.data, ...prev].slice(0, 50));
+        }
+      } catch {}
+    });
+    return () => es.close();
+  }, [auth?.authenticated, loadCoreData]);
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError("");
+    try {
+      await api.loginSession(tokenInput);
+      setTokenInput("");
+      const st = await api.authStatus();
+      setAuth(st);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "Token 验证失败");
+    }
+  };
+
+  const executeLogin = async (
+    method: "password" | "key" | "qr",
+    forceSwitch = false,
+    password?: string,
+    providerOverride?: QRProvider,
+    expectedUsernameOverride?: string,
+    bindIPOverride?: string,
+    forceRefresh = false
+  ) => {
+    setBusy(true);
+    try {
+      const activeQRProvider = providerOverride ?? qrProvider;
+      if (method === "qr") {
+        const nextTargetUser = expectedUsernameOverride || currentProfile?.username || "";
+        const canReuseLocal =
+          !forceRefresh &&
+          qrMode === "login" &&
+          qrStatus?.state === "waiting_scan" &&
+          qrPrompt !== null &&
+          qrPrompt.provider === activeQRProvider &&
+          qrTargetUser === nextTargetUser &&
+          qrBindIP === bindIPOverride &&
+          (!qrPrompt.expires_at || new Date(qrPrompt.expires_at).getTime() > Date.now() + 2000);
+
+        setQrMode("login");
+        setQrTargetUser(nextTargetUser);
+        setQrBindIP(bindIPOverride);
+        if (!canReuseLocal) {
+          setQrPrompt(null);
+          setQrStatus({
+            state: "starting",
+            provider: activeQRProvider,
+            message: "正在初始化扫码登录…",
+          });
+        }
+        setQrOpen(true);
+      }
+      const res = await api.login({
+        profile: expectedUsernameOverride ? undefined : selectedProfile || undefined,
+        expected_username: expectedUsernameOverride,
+        bind_ip: bindIPOverride,
+        method,
+        qr_provider: method === "qr" ? activeQRProvider : undefined,
+        force_refresh: method === "qr" && forceRefresh ? true : undefined,
+        switch: forceSwitch,
+        password,
+      });
+      if (method !== "qr") {
+        if (res.status) {
+          setStatus(res.status);
+          setStatusError("");
+        }
+        notify("info", `登录成功 (${res.outcome || "ok"})`);
+      }
+    } catch (e) {
+      if (method === "qr") setQrOpen(false);
+      notify("error", e instanceof Error ? e.message : "登录失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startDashboardQRFetch = async (providerOverride?: QRProvider) => {
+    const activeQRProvider = providerOverride ?? qrProvider;
+    setQrMode("dashboard");
+    setQrTargetUser(currentProfile?.username || "");
+    setQrBindIP(undefined);
+    setQrPrompt(null);
+    setQrStatus({
+      state: "starting",
+      provider: activeQRProvider,
+      message: "正在初始化自助服务扫码认证…",
+    });
+    setQrOpen(true);
+    try {
+      await api.startDashboardQR({
+        profile: selectedProfile || undefined,
+        qr_provider: activeQRProvider,
+      });
+    } catch (e) {
+      setQrOpen(false);
+      notify("error", e instanceof Error ? e.message : "启动自助服务扫码失败");
+    }
+  };
+
+  const handleChangeQRProvider = (next: QRProvider) => {
+    setQrProvider(next);
+    localStorage.setItem("ipgw_qr_provider", next);
+    if (qrMode === "dashboard") {
+      void startDashboardQRFetch(next);
+    } else {
+      const overrideUser = selectedProfile ? undefined : qrTargetUser || undefined;
+      void executeLogin("qr", false, undefined, next, overrideUser, qrBindIP, true);
+    }
+  };
+
+  const handleRefreshQR = () => {
+    if (qrMode === "dashboard") {
+      void startDashboardQRFetch(qrProvider);
+    } else {
+      const overrideUser = selectedProfile ? undefined : qrTargetUser || undefined;
+      void executeLogin("qr", false, undefined, qrProvider, overrideUser, qrBindIP, true);
+    }
+  };
+
+  const handleStartSMSLogin = async (expectedUsernameOverride?: string, bindIPOverride?: string) => {
+    if (!auth?.secure_credential_transport) {
+      notify("error", "局域网明文 HTTP 禁止短信登录，请通过本机回环或 HTTPS 访问");
+      return;
+    }
+    let resolvedOverride = expectedUsernameOverride;
+    if (!resolvedOverride && !selectedProfile) {
+      const remembered = localStorage.getItem("ipgw_last_username") || status?.username || "";
+      if (remembered) {
+        resolvedOverride = remembered;
+      } else {
+        setOneTimeDialog({ mode: "sms", bindIP: bindIPOverride });
+        return;
+      }
+    }
+    setSmsTargetUser(resolvedOverride || currentProfile?.username || "");
+    setSmsBindIP(bindIPOverride);
+    setSmsCaptcha(null);
+    setSmsStatus({ state: "starting", message: "正在获取官方图形验证码…" });
+    setSmsOpen(true);
+    try {
+      await api.startSMSLogin({
+        profile: resolvedOverride ? undefined : selectedProfile || undefined,
+        expected_username: resolvedOverride,
+        bind_ip: bindIPOverride,
+      });
+    } catch (e) {
+      setSmsOpen(false);
+      notify("error", e instanceof Error ? e.message : "启动短信登录失败");
+    }
+  };
+
+  // Best-effort sync of traffic & balance from self-service dashboard when
+  // gateway Status() does not include Summary and the active profile has managed credentials.
+  useEffect(() => {
+    if (
+      !auth?.authenticated ||
+      status?.session !== "online" ||
+      status.summary ||
+      account ||
+      !currentProfile ||
+      currentProfile.credential.provider === "prompt"
+    ) {
+      return;
+    }
+    let canceled = false;
+    api
+      .accountSummary(currentProfile.name)
+      .then((res) => {
+        if (!canceled) setAccount(res);
+      })
+      .catch(() => {});
+    return () => {
+      canceled = true;
+    };
+  }, [auth?.authenticated, status?.session, status?.summary, account, currentProfile]);
+
+  const handleLoginClick = (method: "password" | "key" | "qr") => {
+    if (!selectedProfile) {
+      if ((method === "password" || method === "key") && !auth?.secure_credential_transport) {
+        notify("error", "局域网明文 HTTP 禁止网页输入密码，请先在 CLI 配置 Profile 或使用扫码登录");
+        return;
+      }
+      if (method === "qr") {
+        const remembered = localStorage.getItem("ipgw_last_username") || status?.username || "";
+        if (remembered) {
+          if (status?.session === "online" && status.username === remembered) {
+            notify("info", `账号 ${remembered} 当前已在线，无需重复扫码`);
+            return;
+          }
+          void executeLogin("qr", false, undefined, undefined, remembered);
+          return;
+        }
+      }
+      setOneTimeDialog({ mode: method });
+      return;
+    }
+    if (method === "qr") {
+      if (
+        status?.session === "online" &&
+        currentProfile?.username &&
+        status.username === currentProfile.username
+      ) {
+        notify("info", `账号 ${status.username} 当前已在线，无需重复扫码`);
+        return;
+      }
+      void executeLogin("qr");
+      return;
+    }
+    runWithPromptIfNeeded(method === "key" ? "Key 登录" : "校园网登录", (pw) =>
+      executeLogin(method, false, pw)
+    );
+  };
+
+  const handleOneTimeSubmit = async (payload: {
+    mode: OneTimeMode;
+    username: string;
+    secret?: string;
+    bindIP?: string;
+    rememberAsProfile?: boolean;
+    profileName?: string;
+  }) => {
+    setOneTimeDialog(null);
+    if (payload.username.trim()) {
+      localStorage.setItem("ipgw_last_username", payload.username.trim());
+    }
+
+    if (payload.mode === "sms") {
+      await handleStartSMSLogin(payload.username, payload.bindIP);
+      return;
+    }
+    if (payload.mode === "qr") {
+      if (!payload.bindIP && status?.session === "online" && status.username === payload.username) {
+        notify("info", `账号 ${payload.username} 当前已在线，无需重复扫码`);
+        return;
+      }
+      await executeLogin("qr", false, undefined, undefined, payload.username, payload.bindIP);
+      return;
+    }
+
+    await executeLogin(payload.mode, false, payload.secret, undefined, payload.username, payload.bindIP);
+    if (payload.rememberAsProfile && payload.secret && payload.profileName) {
+      try {
+        await api.upsertProfile({
+          name: payload.profileName,
+          username: payload.username,
+          provider: auth?.desktop_mode ? "keyring" : "file",
+          reference: "",
+          secret: payload.secret,
+          bind_ip: payload.bindIP,
+          set_default: profiles.length === 0,
+        });
+        await loadCoreData();
+        notify("info", `已将账号记住并保存为 Profile: ${payload.profileName}`);
+      } catch (e) {
+        notify("error", `登录已完成，但保存 Profile 失败：${e instanceof Error ? e.message : "未知错误"}`);
+      }
+    }
+  };
+
+  const handleLogout = async () => {
+    setBusy(true);
+    try {
+      const res = await api.logout(selectedProfile || undefined);
+      setStatus(res.status);
+      setStatusError("");
+      notify("info", `已注销 (${res.outcome})`);
+    } catch (e) {
+      notify("error", e instanceof Error ? e.message : "注销失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleKeepAlive = async (enabled: boolean) => {
+    const base = keepAlive?.config ?? {
+      enabled: false,
+      profile: selectedProfile,
+      interval_seconds: 60,
+      max_backoff_seconds: 300,
+      auto_switch: false,
+    };
+    try {
+      const snap = await api.updateKeepAlive({
+        ...base,
+        enabled,
+        profile: base.profile || selectedProfile,
+      });
+      setKeepAlive(snap);
+      notify("info", enabled ? "自动重连已开启" : "自动重连已关闭");
+    } catch (e) {
+      notify("error", e instanceof Error ? e.message : "更新自动重连设置失败");
+    }
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api.upsertProfile({
+        name: newName,
+        username: newUser,
+        provider: newProvider,
+        reference: newRef,
+        secret: newSecret || undefined,
+        bind_ip: newBindIP || undefined,
+        set_default: newDefault,
+      });
+      setNewName("");
+      setNewUser("");
+      setNewRef("");
+      setNewSecret("");
+      setNewBindIP("");
+      await loadCoreData();
+      notify("info", newSecret ? "Profile 与凭据已安全保存" : "Profile 已保存");
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "保存失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSavePrefs = async (next: Preferences) => {
+    try {
+      const saved = await api.updatePreferences(next);
+      setPrefs(saved);
+      setQrProvider(saved.default_qr_provider);
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "保存偏好设置失败");
+    }
+  };
+
+  const handleToggleRule = async (rule: KeepAliveRule, enabled: boolean) => {
+    try {
+      const snap = await api.upsertKeepAliveRule({ ...rule, enabled });
+      setKeepAlive(snap);
+      notify("info", enabled ? `已开启自动重连：${rule.name || rule.bind_ip || "默认网卡"}` : "已关闭该规则自动重连");
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "更新自动重连规则失败");
+    }
+  };
+
+  const handleAddRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const snap = await api.upsertKeepAliveRule({
+        id: "",
+        name: newRuleName.trim() || (newRuleBindIP ? `网卡 ${newRuleBindIP}` : "默认网卡"),
+        enabled: true,
+        profile: newRuleProfile || selectedProfile,
+        bind_ip: newRuleBindIP === "__default__" ? "" : newRuleBindIP,
+        interval_seconds: newRuleInterval,
+        max_backoff_seconds: Math.max(300, newRuleInterval * 4),
+        auto_switch: newRuleAutoSwitch,
+      });
+      setKeepAlive(snap);
+      setNewRuleName("");
+      setNewRuleBindIP("");
+      notify("info", "已添加自动重连规则");
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "添加规则失败");
+    }
+  };
+
+  const executeLoadSessions = async (password?: string) => {
+    setSessionsLoading(true);
+    try {
+      const res = await api.listSessions(selectedProfile || undefined, password);
+      setSessions(res.sessions ?? []);
+      notify("info", `已拉取 ${(res.sessions ?? []).length} 台在线设备`);
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "加载在线设备失败");
+    } finally {
+      setSessionsLoading(false);
+    }
+  };
+
+  const handleLoadSessionsClick = () => {
+    runWithPromptIfNeeded("查询在线设备", executeLoadSessions);
+  };
+
+  const executeKick = async (ids?: string[], all = false, password?: string) => {
+    setSessionsLoading(true);
+    try {
+      const res = await api.kickSessions({
+        profile: selectedProfile || undefined,
+        ids,
+        all,
+        confirm: all,
+        password,
+      });
+      notify("info", `下线完成：成功 ${res.succeeded}，失败 ${res.failed}`);
+      await executeLoadSessions(password);
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "踢下线失败");
+    } finally {
+      setSessionsLoading(false);
+    }
+  };
+
+  const handleKickClick = (ids?: string[], all = false) => {
+    const startKick = () =>
+      runWithPromptIfNeeded(all ? "全部设备下线" : "下线指定设备", (pw) =>
+        executeKick(ids, all, pw)
+      );
+
+    if (all) {
+      setPendingConfirm({
+        title: "确认全部下线？",
+        description: "将向校园网自助服务发送指令，强制下线当前账号下的全部在线终端。",
+        confirmLabel: "确认全部下线",
+        destructive: true,
+        run: async () => startKick(),
+      });
+      return;
+    }
+    startKick();
+  };
+
+  const executeLoadAccount = async (password?: string) => {
+    setAccountLoading(true);
+    try {
+      const res = await api.accountSummary(selectedProfile || undefined, password);
+      setAccount(res);
+      notify("info", "账户信息已更新");
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "加载账户信息失败");
+    } finally {
+      setAccountLoading(false);
+    }
+  };
+
+  const handleLoadAccountClick = () => {
+    runWithPromptIfNeeded("查询账户套餐与余额", executeLoadAccount);
+  };
+
+  const loadAccountHistory = (kind: "usage" | "bills" | "recharges", page: number) => {
+    const label = kind === "usage" ? "查询上网明细" : kind === "bills" ? "查询结算账单" : "查询缴费记录";
+    runWithPromptIfNeeded(label, async (password) => {
+      setAccountLoading(true);
+      try {
+        if (kind === "usage") {
+          const res = await api.accountUsage(page, selectedProfile || undefined, password);
+          setUsagePage(res.page);
+          setUsageRecords(res.records ?? []);
+        } else if (kind === "bills") {
+          const res = await api.accountBills(page, selectedProfile || undefined, password);
+          setBillsPage(res.page);
+          setBillRecords(res.records ?? []);
+        } else {
+          const res = await api.accountRecharges(page, selectedProfile || undefined, password);
+          setRechargesPage(res.page);
+          setRechargeRecords(res.records ?? []);
+        }
+      } catch (err) {
+        notify("error", err instanceof Error ? err.message : `${label}失败`);
+      } finally {
+        setAccountLoading(false);
+      }
+    });
+  };
+
+  const loadNetworkInterfaces = async () => {
+    setNetworkLoading(true);
+    try {
+      const res = await api.listInterfaces();
+      setInterfaces(res.interfaces ?? []);
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "获取网卡列表失败");
+    } finally {
+      setNetworkLoading(false);
+    }
+  };
+
+  const handleScanNetwork = async () => {
+    setNetworkLoading(true);
+    try {
+      const res = await api.scanNetwork("all");
+      setScanResults(res.results ?? []);
+      setInterfaces((res.results ?? []).map((r) => r.interface));
+      notify("info", `已扫描 ${(res.results ?? []).length} 张本地网卡`);
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "网卡扫描失败");
+    } finally {
+      setNetworkLoading(false);
+    }
+  };
+
+  const handleCheckUpdate = async () => {
+    setUpdateChecking(true);
+    try {
+      const res = await api.checkUpdate();
+      setUpdateInfo(res);
+      if (res.ui.update_available || res.core.update_available) {
+        notify("info", "发现可用新版本，请在设置页查看详情");
+      } else {
+        notify("info", "客户端界面与内置协议内核均已是最新状态");
+      }
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "检查更新失败");
+    } finally {
+      setUpdateChecking(false);
+    }
+  };
+
+  // Auth Gate
+  if (!auth) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6 text-sm text-muted-foreground">
+        {authError || "正在连接 IPGW-Meta…"}
+      </div>
+    );
+  }
+
+  if (auth.auth_required && !auth.authenticated) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <Card className="w-full max-w-sm p-6 space-y-4">
+          <div className="flex items-center gap-2.5">
+            <div className="h-9 w-9 rounded-lg bg-primary text-primary-foreground flex items-center justify-center">
+              <KeyRound className="h-4 w-4" />
+            </div>
+            <div>
+              <h1 className="text-base font-semibold">IPGW-Meta WebUI</h1>
+              <p className="text-xs text-muted-foreground">请输入 Admin Token 解锁控制面板</p>
+            </div>
+          </div>
+          <form onSubmit={handleAuthSubmit} className="space-y-3">
+            <Input
+              type="password"
+              placeholder="Admin Token (IPGW_WEB_TOKEN)"
+              value={tokenInput}
+              onChange={(e) => setTokenInput(e.target.value)}
+              autoFocus
+            />
+            {authError && <p className="text-xs text-destructive">{authError}</p>}
+            <Button type="submit" className="w-full justify-center">
+              登录控制台
+            </Button>
+          </form>
+        </Card>
+      </div>
+    );
+  }
+
+  // Tray Compact Mode (/tray)
+  if (isTrayRoute) {
+    return (
+      <>
+        <TrayView
+          status={status}
+          profiles={profiles}
+          selectedProfile={selectedProfile}
+          onSelectProfile={setSelectedProfile}
+          keepAlive={keepAlive}
+          busy={busy}
+          onRefresh={() => void refreshStatus()}
+          onLogin={() => handleLoginClick("password")}
+          onQRLogin={() => handleLoginClick("qr")}
+          onLogout={() => void handleLogout()}
+          onToggleKeepAlive={(enabled) => void handleToggleKeepAlive(enabled)}
+        />
+        <QrModal
+          open={qrOpen}
+          provider={qrProvider}
+          targetUsername={qrMode === "login" ? qrTargetUser || currentProfile?.username : undefined}
+          onChangeProvider={handleChangeQRProvider}
+          onRefreshQR={handleRefreshQR}
+          status={qrStatus}
+          prompt={qrPrompt}
+          onCancel={() => {
+            void api.cancelQR();
+            setQrPrompt(null);
+            setQrStatus(null);
+            setQrOpen(false);
+          }}
+          onClose={() => setQrOpen(false)}
+        />
+        <PasswordPromptDialog
+          open={Boolean(pendingPrompt)}
+          profileName={currentProfile?.name ?? selectedProfile}
+          username={currentProfile?.username}
+          purpose={pendingPrompt?.purpose ?? ""}
+          onCancel={() => setPendingPrompt(null)}
+          onSubmit={(pw) => {
+            const action = pendingPrompt;
+            setPendingPrompt(null);
+            if (action) void action.run(pw);
+          }}
+        />
+        <ToastBanner toast={toast} onClose={() => setToast(null)} />
+      </>
+    );
+  }
+
+  const online = status?.session === "online";
+  const kaTone =
+    keepAlive?.state === "online"
+      ? "success"
+      : keepAlive?.state?.startsWith("paused_")
+      ? "danger"
+      : keepAlive?.config.enabled
+      ? "warning"
+      : "neutral";
+
+  const navItems: { key: TabKey; label: string; icon: React.ReactNode }[] = [
+    { key: "overview", label: "总览", icon: <Wifi className="h-4 w-4" /> },
+    { key: "profiles", label: "账号配置", icon: <Users className="h-4 w-4" /> },
+    { key: "sessions", label: "在线设备", icon: <Laptop className="h-4 w-4" /> },
+    { key: "account", label: "套餐与账单", icon: <Wallet className="h-4 w-4" /> },
+    { key: "network", label: "网络网卡", icon: <Network className="h-4 w-4" /> },
+    { key: "settings", label: "设置与安全", icon: <Settings className="h-4 w-4" /> },
+  ];
+
+  const isCompactSidebar = sidebarCollapsed || narrowViewport;
+
+  const toggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      localStorage.setItem("ipgw_sidebar_collapsed", next ? "1" : "0");
+      return next;
+    });
+  };
+
+  const cycleTheme = () => {
+    setTheme((prev) => (prev === "system" ? "light" : prev === "light" ? "dark" : "system"));
+  };
+
+  const handleTopBarMouseDown = (e: React.MouseEvent) => {
+    if (!auth.desktop_mode || e.button !== 0) return;
+    if ((e.target as HTMLElement).closest("button, a, input, select")) return;
+    void api.windowAction("drag");
+  };
+
+  return (
+    <div className="h-screen w-screen overflow-hidden flex flex-row relative">
+      {/* Native 8-directional resize handles for frameless desktop window */}
+      {auth.desktop_mode && (
+        <>
+          <div onMouseDown={() => void api.windowAction("resize", "n")} className="fixed top-0 left-2 right-2 h-1.5 z-40 cursor-ns-resize" />
+          <div onMouseDown={() => void api.windowAction("resize", "s")} className="fixed bottom-0 left-2 right-2 h-1.5 z-40 cursor-ns-resize" />
+          <div onMouseDown={() => void api.windowAction("resize", "w")} className="fixed left-0 top-2 bottom-2 w-1.5 z-40 cursor-ew-resize" />
+          <div onMouseDown={() => void api.windowAction("resize", "e")} className="fixed right-0 top-2 bottom-2 w-1.5 z-40 cursor-ew-resize" />
+          <div onMouseDown={() => void api.windowAction("resize", "nw")} className="fixed top-0 left-0 h-3 w-3 z-50 cursor-nwse-resize" />
+          <div onMouseDown={() => void api.windowAction("resize", "ne")} className="fixed top-0 right-0 h-3 w-3 z-50 cursor-nesw-resize" />
+          <div onMouseDown={() => void api.windowAction("resize", "sw")} className="fixed bottom-0 left-0 h-3 w-3 z-50 cursor-nesw-resize" />
+          <div onMouseDown={() => void api.windowAction("resize", "se")} className="fixed bottom-0 right-0 h-3 w-3 z-50 cursor-nwse-resize" />
+        </>
+      )}
+
+      {/* Permanent Left Sidebar (viewport-locked, auto-collapses on narrow width, fixed colorful IPGW-Meta logo) */}
+      <aside
+        className={`h-full shrink-0 border-r border-border bg-card/70 p-2.5 flex flex-col justify-between gap-2 transition-[width] duration-150 ${
+          isCompactSidebar ? "w-16" : "w-56"
+        }`}
+      >
+        <div className="flex flex-col gap-2 w-full min-h-0 overflow-y-auto">
+          <div
+            onMouseDown={handleTopBarMouseDown}
+            onDoubleClick={() => auth.desktop_mode && void api.windowAction("maximize")}
+            className={`flex items-center px-1.5 py-2 select-none shrink-0 ${
+              isCompactSidebar ? "justify-center" : "justify-between"
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <img
+                src="/logo.png"
+                alt="IPGW-Meta"
+                className="h-6 w-6 shrink-0 object-contain"
+              />
+              {!isCompactSidebar && (
+                <span className="font-semibold text-sm tracking-tight truncate">IPGW-Meta</span>
+              )}
+            </div>
+            {!isCompactSidebar && (
+              <span className="text-[10px] font-mono text-muted-foreground shrink-0">{auth.version}</span>
+            )}
+          </div>
+
+          <nav className="flex flex-col gap-1">
+            {navItems.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                title={item.label}
+                onClick={() => setTab(item.key)}
+                className={`flex items-center rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  isCompactSidebar ? "justify-center px-2" : "gap-2.5 px-3"
+                } ${
+                  tab === item.key
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
+              >
+                {item.icon}
+                {!isCompactSidebar && <span>{item.label}</span>}
+              </button>
+            ))}
+          </nav>
+        </div>
+
+        <div
+          className={`flex items-center border-t border-border pt-3 px-0.5 shrink-0 ${
+            isCompactSidebar ? "flex-col gap-1.5" : "justify-between"
+          }`}
+        >
+          {isCompactSidebar ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={cycleTheme}
+              title={`切换主题（当前：${theme === "light" ? "浅色" : theme === "dark" ? "深色" : "跟随系统"}）`}
+            >
+              {theme === "light" ? (
+                <Sun className="h-3.5 w-3.5" />
+              ) : theme === "dark" ? (
+                <Moon className="h-3.5 w-3.5" />
+              ) : (
+                <Cpu className="h-3.5 w-3.5" />
+              )}
+            </Button>
+          ) : (
+            <div className="flex items-center gap-1">
+              <Button
+                variant={theme === "light" ? "secondary" : "ghost"}
+                size="icon"
+                onClick={() => setTheme("light")}
+                title="浅色主题"
+              >
+                <Sun className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                variant={theme === "dark" ? "secondary" : "ghost"}
+                size="icon"
+                onClick={() => setTheme("dark")}
+                title="深色主题"
+              >
+                <Moon className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                variant={theme === "system" ? "secondary" : "ghost"}
+                size="icon"
+                onClick={() => setTheme("system")}
+                title="跟随系统"
+              >
+                <Cpu className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          )}
+          <div className="flex items-center gap-1">
+            {!narrowViewport && (
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={toggleSidebar}
+                title={sidebarCollapsed ? "展开侧边栏" : "折叠侧边栏"}
+              >
+                {sidebarCollapsed ? (
+                  <PanelLeftOpen className="h-3.5 w-3.5" />
+                ) : (
+                  <PanelLeftClose className="h-3.5 w-3.5" />
+                )}
+              </Button>
+            )}
+            {!isCompactSidebar && auth.auth_required && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={async () => {
+                  try {
+                    await api.logoutSession();
+                    setAuth({ ...auth, authenticated: false });
+                  } catch (err) {
+                    notify("error", err instanceof Error ? err.message : "退出失败");
+                  }
+                }}
+              >
+                退出
+              </Button>
+            )}
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Column (independent viewport-locked scroll container; outer window has no scrollbar) */}
+      <div className="flex-1 h-full flex flex-col min-w-0 overflow-hidden">
+        {auth.desktop_mode && (
+          <header
+            onMouseDown={handleTopBarMouseDown}
+            onDoubleClick={() => void api.windowAction("maximize")}
+            className="h-9 shrink-0 flex items-center justify-end px-2 select-none"
+          >
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => void api.windowAction("minimize")}
+                title="最小化"
+                className="flex h-7 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => void api.windowAction("maximize")}
+                title="最大化 / 还原"
+                className="flex h-7 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+              >
+                <Square className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => void api.windowAction("close")}
+                title={prefs.close_to_tray ? "隐藏到托盘" : "退出应用"}
+                className="flex h-7 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive hover:text-destructive-foreground transition-colors cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </header>
+        )}
+
+        <main
+          className={`flex-1 overflow-y-auto px-5 md:px-6 pb-6 ${
+            auth.desktop_mode ? "pt-1" : "pt-5"
+          }`}
+        >
+        <div className="max-w-5xl w-full mx-auto space-y-5">
+        {tab === "overview" && (
+          <div className="space-y-4">
+            {/* Hero Status Card */}
+            <Card className="p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-base font-semibold">校园网连接状态</h2>
+                    <Badge tone={online ? "success" : statusError ? "danger" : "neutral"}>
+                      {online
+                        ? "已在线"
+                        : status?.session === "offline"
+                        ? "离线"
+                        : statusError
+                        ? "探测异常"
+                        : "未知"}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    依据网关实时探测（PROTO-LOGIN-001），不以公网连通性替代认证状态
+                  </p>
+                </div>
+                <Button variant="outline" size="sm" onClick={() => void refreshStatus()} disabled={busy}>
+                  <RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin" : ""}`} />
+                  刷新状态
+                </Button>
+              </div>
+
+              {statusError && (
+                <div className="flex items-start gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{statusError}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <div className="rounded-lg bg-muted/50 p-3">
+                  <div className="text-[11px] text-muted-foreground">当前账号</div>
+                  <div className="mt-1 text-sm font-semibold font-mono">
+                    {status?.username || "--"}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-muted/50 p-3">
+                  <div className="text-[11px] text-muted-foreground">在线 IPv4</div>
+                  <div className="mt-1 text-sm font-semibold font-mono">
+                    {status?.online_ip || "--"}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-muted/50 p-3">
+                  <div className="text-[11px] text-muted-foreground">已用流量</div>
+                  <div className="mt-1 text-sm font-semibold">
+                    {status?.summary ? (
+                      formatBytes(status.summary.traffic_bytes)
+                    ) : account ? (
+                      formatBytes(account.package.used_traffic_bytes)
+                    ) : online ? (
+                      <button
+                        type="button"
+                        onClick={handleLoadAccountClick}
+                        disabled={accountLoading}
+                        className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer disabled:opacity-50"
+                      >
+                        {accountLoading ? "拉取中…" : "从自助服务拉取"}
+                      </button>
+                    ) : (
+                      "--"
+                    )}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-muted/50 p-3">
+                  <div className="text-[11px] text-muted-foreground">余额 / 时长</div>
+                  <div className="mt-1 text-sm font-semibold">
+                    {status?.summary?.balance ? (
+                      formatMoney(status.summary.balance)
+                    ) : account?.package.balance ? (
+                      formatMoney(account.package.balance)
+                    ) : status?.summary ? (
+                      formatDuration(status.summary.duration_seconds)
+                    ) : account ? (
+                      formatDuration(account.package.used_duration_seconds)
+                    ) : online ? (
+                      <button
+                        type="button"
+                        onClick={handleLoadAccountClick}
+                        disabled={accountLoading}
+                        className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer disabled:opacity-50"
+                      >
+                        {accountLoading ? "拉取中…" : "从自助服务拉取"}
+                      </button>
+                    ) : (
+                      "--"
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border">
+                <div className="flex items-center gap-2 min-w-56">
+                  <span className="text-xs text-muted-foreground shrink-0">目标配置：</span>
+                  <Select
+                    value={selectedProfile}
+                    onValueChange={(val) => {
+                      setSelectedProfile(val);
+                      void refreshStatus(val);
+                    }}
+                    options={profileSelectOptions}
+                    placeholder="请先配置 Profile"
+                    disabled={profiles.length === 0}
+                    className="min-w-48"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" onClick={() => handleLoginClick("password")} disabled={busy}>
+                    <LogIn className="h-3.5 w-3.5" />
+                    {currentProfile?.credential.provider === "prompt" ? "输入密码登录" : "托管登录"}
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => handleLoginClick("qr")} disabled={busy}>
+                    <QrCode className="h-3.5 w-3.5" />
+                    扫码登录
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => void handleStartSMSLogin()} disabled={busy}>
+                    <MessageSquareText className="h-3.5 w-3.5" />
+                    短信登录
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => handleLoginClick("key")} disabled={busy}>
+                    <KeyRound className="h-3.5 w-3.5" />
+                    Key 登录
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setOneTimeDialog({ mode: "password", allowModeSwitch: true })}
+                    disabled={busy}
+                  >
+                    <LogIn className="h-3.5 w-3.5" />
+                    临时登录
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={() => void handleLogout()} disabled={busy}>
+                    <LogOut className="h-3.5 w-3.5" />
+                    注销
+                  </Button>
+                </div>
+              </div>
+            </Card>
+
+            {/* Auto-Reconnect & Activity Grid (fixed equal height h-64) */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <Card className="p-5 h-64 flex flex-col gap-3">
+                <div className="flex items-center justify-between shrink-0">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                    <h3 className="text-sm font-semibold">自动重连</h3>
+                    <Badge tone={kaTone}>
+                      {keepAlive && keepAlive.enabled_count > 0
+                        ? `运行中 ${keepAlive.online_count}/${keepAlive.enabled_count}`
+                        : "已关闭"}
+                    </Badge>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setTab("settings")}
+                    >
+                      管理规则
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!keepAlive || keepAlive.enabled_count === 0 || busy || triggeringRule === "__all__"}
+                      onClick={async () => {
+                        setTriggeringRule("__all__");
+                        try {
+                          const snap = await api.triggerKeepAlive();
+                          setKeepAlive(snap);
+                          notify("info", "已触发全部启用规则立即探测");
+                        } catch (err) {
+                          notify("error", err instanceof Error ? err.message : "触发失败");
+                        } finally {
+                          window.setTimeout(() => setTriggeringRule((cur) => (cur === "__all__" ? null : cur)), 500);
+                        }
+                      }}
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${triggeringRule === "__all__" ? "animate-spin" : ""}`} />
+                      立即探测
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="flex-1 overflow-y-auto space-y-1.5 pr-1 text-xs">
+                  {!keepAlive || keepAlive.rules.length === 0 ? (
+                    <p className="text-muted-foreground py-4 text-center">
+                      暂无自动重连规则，点击右上角「管理规则」添加
+                    </p>
+                  ) : (
+                    keepAlive.rules.map((item) => {
+                      const dotColor = !item.rule.enabled
+                        ? "bg-zinc-400"
+                        : item.state === "online"
+                        ? "bg-emerald-500"
+                        : item.state.startsWith("paused_")
+                        ? "bg-amber-500"
+                        : "bg-sky-500 animate-pulse";
+                      return (
+                        <div
+                          key={item.rule.id}
+                          className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-2.5 py-2"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className={`h-2 w-2 rounded-full shrink-0 ${dotColor}`} />
+                            <div className="min-w-0">
+                              <div className="font-medium truncate">
+                                {item.rule.name || item.rule.bind_ip || "默认网卡"}
+                                {item.rule.bind_ip && (
+                                  <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">
+                                    {item.rule.bind_ip}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-muted-foreground truncate">
+                                {item.rule.profile || "默认配置"} · {item.last_message || item.state}
+                              </div>
+                            </div>
+                          </div>
+                          <Switch
+                            checked={item.rule.enabled}
+                            onCheckedChange={(v) => void handleToggleRule(item.rule, v)}
+                            ariaLabel={`切换 ${item.rule.name || item.rule.id} 自动重连`}
+                          />
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </Card>
+
+              <Card className="p-5 h-64 flex flex-col gap-3">
+                <div className="flex items-center gap-2 shrink-0">
+                  <Activity className="h-4 w-4 text-muted-foreground" />
+                  <h3 className="text-sm font-semibold">最近活动</h3>
+                </div>
+                <div className="flex-1 overflow-y-auto space-y-1.5 pr-1 text-xs">
+                  {activities.length === 0 ? (
+                    <p className="text-muted-foreground py-4 text-center">暂无操作记录</p>
+                  ) : (
+                    activities.slice(0, 20).map((a) => (
+                      <div
+                        key={a.id}
+                        className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5"
+                      >
+                        <span className="truncate">
+                          <span className="font-mono font-medium">{a.action}</span> ·{" "}
+                          {a.message || a.outcome}
+                        </span>
+                        <span className="text-[10px] text-muted-foreground shrink-0">
+                          {new Date(a.timestamp).toLocaleTimeString()}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </Card>
+            </div>
+          </div>
+        )}
+
+        {tab === "profiles" && (
+          <div className="space-y-4">
+            <Card className="p-5 space-y-3">
+              <h2 className="text-sm font-semibold">已保存的账号配置（不含明文密码）</h2>
+              <div className="space-y-2">
+                {profiles.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    暂无配置。请在下方添加引用（env / file / keyring）或使用 `ipgw-meta profile add`。
+                  </p>
+                ) : (
+                  profiles.map((p) => (
+                    <div
+                      key={p.name}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 text-xs"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold">{p.name}</span>
+                          <span className="font-mono text-muted-foreground">{p.username}</span>
+                          {p.is_default && <Badge tone="success">默认</Badge>}
+                        </div>
+                        <div className="text-muted-foreground">
+                          凭据托管：{p.credential.provider}
+                          {p.credential.reference ? ` (${p.credential.reference})` : ""}
+                          {p.bind_ip ? ` · 绑定 IP: ${p.bind_ip}` : ""}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {!p.is_default && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={busy}
+                            onClick={async () => {
+                              setBusy(true);
+                              try {
+                                await api.setDefaultProfile(p.name);
+                                await loadCoreData();
+                                notify("info", `已将 ${p.name} 设为默认`);
+                              } catch (err) {
+                                notify("error", err instanceof Error ? err.message : "设置默认失败");
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                          >
+                            <UserCheck className="h-3.5 w-3.5" />
+                            设为默认
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={busy}
+                          onClick={() =>
+                            setPendingConfirm({
+                              title: `删除配置 ${p.name}？`,
+                              description: "仅移除 config.yaml 中的引用，不会删除系统钥匙串或本地密钥文件。",
+                              confirmLabel: "确认删除",
+                              destructive: true,
+                              run: async () => {
+                                setBusy(true);
+                                try {
+                                  await api.deleteProfile(p.name);
+                                  await loadCoreData();
+                                  notify("info", `已删除 ${p.name}`);
+                                } catch (err) {
+                                  notify("error", err instanceof Error ? err.message : "删除失败");
+                                } finally {
+                                  setBusy(false);
+                                }
+                              },
+                            })
+                          }
+                        >
+                          <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </Card>
+
+            <Card className="p-5 space-y-3">
+              <div className="flex items-center gap-2">
+                <Plus className="h-4 w-4" />
+                <h3 className="text-sm font-semibold">新增 / 更新 Profile 引用</h3>
+              </div>
+              <form onSubmit={handleSaveProfile} className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <Input
+                  placeholder="配置名（如 campus）"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  required
+                />
+                <Input
+                  placeholder="学号 / 工号"
+                  value={newUser}
+                  onChange={(e) => setNewUser(e.target.value)}
+                  required
+                />
+                <Select
+                  value={newProvider}
+                  onValueChange={(v) => setNewProvider(v as "env" | "file" | "keyring")}
+                  options={[
+                    {
+                      value: "env",
+                      label: "env（环境变量名）",
+                      description: "推荐 NAS / Docker 容器场景",
+                    },
+                    {
+                      value: "file",
+                      label: "file（0600 权限密钥文件）",
+                      description: "相对 config.yaml 所在目录",
+                    },
+                    {
+                      value: "keyring",
+                      label: "keyring（系统钥匙串引用）",
+                      description: "推荐个人桌面电脑",
+                    },
+                  ]}
+                  className="w-full"
+                />
+                <Input
+                  placeholder={
+                    newProvider === "env"
+                      ? "环境变量名，如 IPGW_PASSWORD"
+                      : newProvider === "keyring"
+                      ? "钥匙串引用名（填密码时可留空自动生成）"
+                      : "相对路径（填密码时可留空自动生成 secrets/<名>.secret）"
+                  }
+                  value={newRef}
+                  onChange={(e) => setNewRef(e.target.value)}
+                  required={newProvider === "env" || !newSecret}
+                />
+                {newProvider !== "env" && (
+                  <Input
+                    type="password"
+                    placeholder={
+                      auth.secure_credential_transport
+                        ? newProvider === "keyring"
+                          ? "可选：直接录入密码写入系统钥匙串（config.yaml 零明文）"
+                          : "可选：直接录入密码写入 0600 权限受限文件"
+                        : "局域网明文 HTTP 下禁止网页录入密码，请改用 HTTPS 或 CLI"
+                    }
+                    value={newSecret}
+                    onChange={(e) => setNewSecret(e.target.value)}
+                    disabled={!auth.secure_credential_transport}
+                  />
+                )}
+                <Input
+                  placeholder="可选：绑定出站 IPv4（如 10.x.x.x）"
+                  value={newBindIP}
+                  onChange={(e) => setNewBindIP(e.target.value)}
+                />
+                <div className="flex items-center justify-between px-1">
+                  <Checkbox
+                    id="new-profile-default"
+                    checked={newDefault}
+                    onCheckedChange={setNewDefault}
+                    label="设为默认 Profile"
+                  />
+                  <Button type="submit" size="sm" disabled={busy}>
+                    保存配置
+                  </Button>
+                </div>
+              </form>
+            </Card>
+          </div>
+        )}
+
+        {tab === "sessions" && (
+          <Card className="p-5 space-y-4 min-h-[240px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold">在线设备管理（自助服务）</h2>
+                <p className="text-xs text-muted-foreground">
+                  当前目标：{selectedProfile || "未选择"} · 查询并管理已登录终端
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Select
+                  value={selectedProfile}
+                  onValueChange={setSelectedProfile}
+                  options={profileSelectOptions}
+                  placeholder="选择配置"
+                  disabled={profiles.length === 0}
+                  className="min-w-44"
+                />
+                <Button size="sm" variant="outline" onClick={handleLoadSessionsClick} disabled={sessionsLoading}>
+                  <RefreshCw className={`h-3.5 w-3.5 ${sessionsLoading ? "animate-spin" : ""}`} />
+                  查询在线设备
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => void startDashboardQRFetch()} disabled={sessionsLoading}>
+                  <QrCode className="h-3.5 w-3.5" />
+                  扫码拉取
+                </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => handleKickClick(undefined, true)}
+                  disabled={sessionsLoading || sessions.length === 0}
+                >
+                  全部下线
+                </Button>
+              </div>
+            </div>
+
+            {sessions.length === 0 ? (
+              <p className="text-xs text-muted-foreground py-6 text-center">
+                点击「查询在线设备」从校园网自助服务拉取列表
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-border text-left text-muted-foreground">
+                      <th className="py-2 pr-3">Session ID</th>
+                      <th className="py-2 pr-3">IP 地址</th>
+                      <th className="py-2 pr-3">上线时间</th>
+                      <th className="py-2 pr-3">位置</th>
+                      <th className="py-2 text-right">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sessions.map((s) => (
+                      <tr key={s.id} className="border-b border-border/60">
+                        <td className="py-2.5 pr-3 font-mono">{s.id}</td>
+                        <td className="py-2.5 pr-3 font-mono">{s.ip}</td>
+                        <td className="py-2.5 pr-3">
+                          {s.started_at ? new Date(s.started_at).toLocaleString() : "--"}
+                        </td>
+                        <td className="py-2.5 pr-3">{s.location || "--"}</td>
+                        <td className="py-2.5 text-right">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleKickClick([s.id], false)}
+                            disabled={sessionsLoading}
+                          >
+                            下线
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+        )}
+
+        {tab === "account" && (
+          <Card className="p-5 space-y-4 min-h-[240px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold">账户套餐与账单明细</h2>
+                <p className="text-xs text-muted-foreground">
+                  自助服务仅支持 CAS 密码或扫码认证（Gateway Key 用户请点「扫码拉取」）
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Select
+                  value={selectedProfile}
+                  onValueChange={setSelectedProfile}
+                  options={profileSelectOptions}
+                  placeholder="选择配置"
+                  disabled={profiles.length === 0}
+                  className="min-w-44"
+                />
+                <Button size="sm" variant="outline" onClick={() => void startDashboardQRFetch()} disabled={accountLoading}>
+                  <QrCode className="h-3.5 w-3.5" />
+                  扫码拉取
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    if (accountSubTab === "summary") handleLoadAccountClick();
+                    else if (accountSubTab === "usage") loadAccountHistory("usage", usagePage);
+                    else if (accountSubTab === "bills") loadAccountHistory("bills", billsPage);
+                    else loadAccountHistory("recharges", rechargesPage);
+                  }}
+                  disabled={accountLoading}
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${accountLoading ? "animate-spin" : ""}`} />
+                  刷新当前页
+                </Button>
+              </div>
+            </div>
+
+            {/* Account Sub-tabs */}
+            <div className="inline-flex rounded-lg bg-muted p-1 text-xs gap-1">
+              {(
+                [
+                  ["summary", "套餐总览"],
+                  ["usage", "上网明细"],
+                  ["bills", "结算账单"],
+                  ["recharges", "缴费记录"],
+                ] as [AccountSubTab, string][]
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setAccountSubTab(k)}
+                  className={`rounded-md px-3 py-1.5 font-medium transition-colors cursor-pointer ${
+                    accountSubTab === k
+                      ? "bg-card text-foreground shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {accountSubTab === "summary" &&
+              (!account ? (
+                <p className="text-xs text-muted-foreground py-6 text-center">
+                  点击「刷新当前页」或「扫码拉取」查询当前套餐、流量与余额
+                </p>
+              ) : (
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                  <div className="rounded-lg bg-muted/50 p-3">
+                    <div className="text-[11px] text-muted-foreground">账号 / 姓名</div>
+                    <div className="mt-1 text-sm font-semibold">
+                      {account.identity.username} {account.identity.name}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-muted/50 p-3">
+                    <div className="text-[11px] text-muted-foreground">套餐已用流量</div>
+                    <div className="mt-1 text-sm font-semibold">
+                      {formatBytes(account.package.used_traffic_bytes)}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-muted/50 p-3">
+                    <div className="text-[11px] text-muted-foreground">账户余额</div>
+                    <div className="mt-1 text-sm font-semibold">
+                      {formatMoney(account.package.balance)}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-muted/50 p-3">
+                    <div className="text-[11px] text-muted-foreground">在线设备数</div>
+                    <div className="mt-1 text-sm font-semibold">
+                      {account.online_session_count} 台
+                      {account.package.overdue && (
+                        <Badge tone="danger" className="ml-2">
+                          欠费
+                        </Badge>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+
+            {accountSubTab === "usage" && (
+              <div className="space-y-3">
+                {usageRecords.length === 0 ? (
+                  <p className="text-xs text-muted-foreground py-6 text-center">
+                    点击「刷新当前页」拉取第 {usagePage} 页上网明细
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-border text-left text-muted-foreground">
+                          <th className="py-2 pr-3">上线时间</th>
+                          <th className="py-2 pr-3">下线时间</th>
+                          <th className="py-2 pr-3">IP 地址</th>
+                          <th className="py-2 pr-3">流量</th>
+                          <th className="py-2">时长</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {usageRecords.map((r, idx) => (
+                          <tr key={idx} className="border-b border-border/60">
+                            <td className="py-2 pr-3">{r.started_at ? new Date(r.started_at).toLocaleString() : "--"}</td>
+                            <td className="py-2 pr-3">{r.ended_at ? new Date(r.ended_at).toLocaleString() : "--"}</td>
+                            <td className="py-2 pr-3 font-mono">{r.ip}</td>
+                            <td className="py-2 pr-3">{formatBytes(r.traffic_bytes)}</td>
+                            <td className="py-2">{formatDuration(r.duration_seconds)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <div className="flex items-center justify-end gap-2 text-xs">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={accountLoading || usagePage <= 1}
+                    onClick={() => loadAccountHistory("usage", usagePage - 1)}
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    上一页
+                  </Button>
+                  <span className="font-mono text-muted-foreground">第 {usagePage} 页</span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={accountLoading}
+                    onClick={() => loadAccountHistory("usage", usagePage + 1)}
+                  >
+                    下一页
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {accountSubTab === "bills" && (
+              <div className="space-y-3">
+                {billRecords.length === 0 ? (
+                  <p className="text-xs text-muted-foreground py-6 text-center">
+                    点击「刷新当前页」拉取第 {billsPage} 页结算账单
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-border text-left text-muted-foreground">
+                          <th className="py-2 pr-3">账单号</th>
+                          <th className="py-2 pr-3">结算日期</th>
+                          <th className="py-2 pr-3">费用</th>
+                          <th className="py-2 pr-3">流量</th>
+                          <th className="py-2">时长</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {billRecords.map((b) => (
+                          <tr key={b.id} className="border-b border-border/60">
+                            <td className="py-2 pr-3 font-mono">{b.id}</td>
+                            <td className="py-2 pr-3">{b.date}</td>
+                            <td className="py-2 pr-3 font-medium">{formatMoney(b.cost)}</td>
+                            <td className="py-2 pr-3">{formatBytes(b.traffic_bytes)}</td>
+                            <td className="py-2">{formatDuration(b.duration_seconds)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <div className="flex items-center justify-end gap-2 text-xs">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={accountLoading || billsPage <= 1}
+                    onClick={() => loadAccountHistory("bills", billsPage - 1)}
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    上一页
+                  </Button>
+                  <span className="font-mono text-muted-foreground">第 {billsPage} 页</span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={accountLoading}
+                    onClick={() => loadAccountHistory("bills", billsPage + 1)}
+                  >
+                    下一页
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {accountSubTab === "recharges" && (
+              <div className="space-y-3">
+                {rechargeRecords.length === 0 ? (
+                  <p className="text-xs text-muted-foreground py-6 text-center">
+                    点击「刷新当前页」拉取第 {rechargesPage} 页只读缴费记录
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-border text-left text-muted-foreground">
+                          <th className="py-2 pr-3">流水号</th>
+                          <th className="py-2 pr-3">金额</th>
+                          <th className="py-2">缴费时间</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rechargeRecords.map((r) => (
+                          <tr key={r.id} className="border-b border-border/60">
+                            <td className="py-2 pr-3 font-mono">{r.id}</td>
+                            <td className="py-2 pr-3 font-medium">{formatMoney(r.amount)}</td>
+                            <td className="py-2">{r.paid_at ? new Date(r.paid_at).toLocaleString() : "--"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <div className="flex items-center justify-end gap-2 text-xs">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={accountLoading || rechargesPage <= 1}
+                    onClick={() => loadAccountHistory("recharges", rechargesPage - 1)}
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    上一页
+                  </Button>
+                  <span className="font-mono text-muted-foreground">第 {rechargesPage} 页</span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={accountLoading}
+                    onClick={() => loadAccountHistory("recharges", rechargesPage + 1)}
+                  >
+                    下一页
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+            )}
+          </Card>
+        )}
+
+        {tab === "network" && (
+          <Card className="p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold">多网卡枚举与校园网状态扫描</h2>
+                <p className="text-xs text-muted-foreground">
+                  仅枚举本地 UP 非回环 IPv4 网卡；扫描将逐一绑定网卡探测网关状态
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button size="sm" variant="outline" onClick={() => void loadNetworkInterfaces()} disabled={networkLoading}>
+                  枚举网卡
+                </Button>
+                <Button size="sm" onClick={() => void handleScanNetwork()} disabled={networkLoading}>
+                  <RefreshCw className={`h-3.5 w-3.5 ${networkLoading ? "animate-spin" : ""}`} />
+                  扫描全部网卡
+                </Button>
+              </div>
+            </div>
+
+            {scanResults.length === 0 && interfaces.length === 0 ? (
+              <p className="text-xs text-muted-foreground py-6 text-center">
+                点击「枚举网卡」查看本地 IPv4 网卡，或「扫描全部网卡」探测各网卡的校园网在线状态
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-border text-left text-muted-foreground">
+                      <th className="py-2 pr-3">网卡名称</th>
+                      <th className="py-2 pr-3">IPv4 地址</th>
+                      <th className="py-2 pr-3">网关状态</th>
+                      <th className="py-2 text-right">快捷操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(scanResults.length > 0
+                      ? scanResults
+                      : interfaces.map((iface) => ({ interface: iface } as NetworkScanItem))
+                    ).map((item) => (
+                      <tr key={`${item.interface.index}-${item.interface.ip}`} className="border-b border-border/60">
+                        <td className="py-2.5 pr-3 font-medium">{item.interface.name}</td>
+                        <td className="py-2.5 pr-3 font-mono">{item.interface.ip}</td>
+                        <td className="py-2.5 pr-3">
+                          {item.error ? (
+                            <Badge tone="danger">{item.error.code}</Badge>
+                          ) : item.status ? (
+                            <Badge tone={item.status.session === "online" ? "success" : "neutral"}>
+                              {item.status.session === "online"
+                                ? `在线 (${item.status.username || "--"})`
+                                : "离线"}
+                            </Badge>
+                          ) : (
+                            <span className="text-muted-foreground">未扫描</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <Button
+                              size="sm"
+                              onClick={() =>
+                                setOneTimeDialog({
+                                  mode: "password",
+                                  bindIP: item.interface.ip,
+                                  allowModeSwitch: true,
+                                })
+                              }
+                            >
+                              <LogIn className="h-3.5 w-3.5" />
+                              此网卡登录
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setNewBindIP(item.interface.ip);
+                                setTab("profiles");
+                                notify("info", `已将 ${item.interface.ip} 填入新建 Profile 的绑定 IP`);
+                              }}
+                            >
+                              填入绑定 IP
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+        )}
+
+        {tab === "settings" && (
+          <div className="space-y-4">
+            {/* CC Switch / Clash Verge inspired Window & Startup Card */}
+            {autostart?.available && (
+              <Card className="overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-border">
+                  <h2 className="text-sm font-semibold">窗口与启动</h2>
+                </div>
+                <div className="divide-y divide-border text-xs">
+                  <div className="flex items-center justify-between px-5 py-3.5">
+                    <span className="font-medium">开机自启</span>
+                    <Switch
+                      checked={autostart.enabled}
+                      ariaLabel="切换开机自启"
+                      onCheckedChange={async (next) => {
+                        try {
+                          const res = await api.setAutostart(next);
+                          setAutostart(res);
+                          notify("info", next ? "已开启开机自启" : "已关闭开机自启");
+                        } catch (err) {
+                          notify("error", err instanceof Error ? err.message : "更新开机自启失败");
+                        }
+                      }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between px-5 py-3.5">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-medium">静默启动</span>
+                      <span title="启动时不弹出主窗口，直接驻留系统托盘" className="text-muted-foreground cursor-help">
+                        <HelpCircle className="h-3.5 w-3.5" />
+                      </span>
+                    </div>
+                    <Switch
+                      checked={prefs.silent_start}
+                      ariaLabel="切换静默启动"
+                      onCheckedChange={(next) => void handleSavePrefs({ ...prefs, silent_start: next })}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between px-5 py-3.5">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-medium">关闭时最小化到托盘</span>
+                      <span title="开启时点击关闭按钮隐藏到托盘；关闭则直接退出应用" className="text-muted-foreground cursor-help">
+                        <HelpCircle className="h-3.5 w-3.5" />
+                      </span>
+                    </div>
+                    <Switch
+                      checked={prefs.close_to_tray}
+                      ariaLabel="切换关闭时最小化到托盘"
+                      onCheckedChange={(next) => void handleSavePrefs({ ...prefs, close_to_tray: next })}
+                    />
+                  </div>
+                </div>
+              </Card>
+            )}
+
+            {/* General Preferences Card (Default QR Provider lives here) */}
+            <Card className="overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-border">
+                <h2 className="text-sm font-semibold">通用偏好</h2>
+              </div>
+              <div className="divide-y divide-border text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-medium">默认扫码方式</span>
+                    <span title="全局扫码登录默认展示的二维码类型，扫码弹窗内仍可临时切换" className="text-muted-foreground cursor-help">
+                      <HelpCircle className="h-3.5 w-3.5" />
+                    </span>
+                  </div>
+                  <div className="inline-flex rounded-lg bg-muted p-1 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void handleSavePrefs({ ...prefs, default_qr_provider: "neu" })}
+                      className={`rounded-md px-3 py-1 font-medium transition-colors cursor-pointer ${
+                        prefs.default_qr_provider === "neu"
+                          ? "bg-card text-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      智慧东大 App
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleSavePrefs({ ...prefs, default_qr_provider: "wechat" })}
+                      className={`rounded-md px-3 py-1 font-medium transition-colors cursor-pointer ${
+                        prefs.default_qr_provider === "wechat"
+                          ? "bg-card text-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      微信 / 企业微信
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </Card>
+
+            {/* Multi-NIC & Multi-Account Auto-Reconnect Rules Card */}
+            <Card className="p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold">自动重连规则（多网卡 / 多账号）</h2>
+                  <p className="text-xs text-muted-foreground">
+                    可为不同网卡分别勾选自动重连，不同网卡可共用同一 Profile 或绑定不同 Profile，状态彼此独立
+                  </p>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => void loadNetworkInterfaces()}>
+                  刷新本地网卡
+                </Button>
+              </div>
+
+              {keepAlive && keepAlive.rules.length > 0 && (
+                <div className="space-y-2">
+                  {keepAlive.rules.map((item) => (
+                    <div
+                      key={item.rule.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 text-xs"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold">
+                            {item.rule.name || item.rule.bind_ip || "默认网卡"}
+                          </span>
+                          <Badge
+                            tone={
+                              !item.rule.enabled
+                                ? "neutral"
+                                : item.state === "online"
+                                ? "success"
+                                : item.state.startsWith("paused_")
+                                ? "danger"
+                                : "warning"
+                            }
+                          >
+                            {item.rule.enabled ? item.state : "已关闭"}
+                          </Badge>
+                        </div>
+                        <div className="text-muted-foreground font-mono text-[11px]">
+                          网卡：{item.rule.bind_ip || "默认路由"} · Profile：{item.rule.profile || "默认"} · 间隔 {item.rule.interval_seconds}s · 自动切号：{item.rule.auto_switch ? "开" : "关"}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Switch
+                          checked={item.rule.enabled}
+                          onCheckedChange={(v) => void handleToggleRule(item.rule, v)}
+                          ariaLabel="切换规则自动重连"
+                        />
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!item.rule.enabled || triggeringRule === item.rule.id}
+                          onClick={async () => {
+                            setTriggeringRule(item.rule.id);
+                            try {
+                              const snap = await api.triggerKeepAlive(item.rule.id);
+                              setKeepAlive(snap);
+                              notify("info", "已触发立即探测");
+                            } catch (err) {
+                              notify("error", err instanceof Error ? err.message : "触发失败");
+                            } finally {
+                              window.setTimeout(
+                                () => setTriggeringRule((cur) => (cur === item.rule.id ? null : cur)),
+                                500
+                              );
+                            }
+                          }}
+                        >
+                          <RefreshCw className={`h-3.5 w-3.5 ${triggeringRule === item.rule.id ? "animate-spin" : ""}`} />
+                          探测
+                        </Button>
+                        {keepAlive.rules.length > 1 && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={async () => {
+                              try {
+                                const snap = await api.deleteKeepAliveRule(item.rule.id);
+                                setKeepAlive(snap);
+                                notify("info", "已删除规则");
+                              } catch (err) {
+                                notify("error", err instanceof Error ? err.message : "删除失败");
+                              }
+                            }}
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <form onSubmit={handleAddRule} className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-border text-xs">
+                <Input
+                  placeholder="规则备注（如 宿舍有线 / 实验室 Wi-Fi）"
+                  value={newRuleName}
+                  onChange={(e) => setNewRuleName(e.target.value)}
+                />
+                <Select
+                  value={newRuleBindIP || "__default__"}
+                  onValueChange={setNewRuleBindIP}
+                  options={[
+                    { value: "__default__", label: "默认路由（不绑定特定网卡）" },
+                    ...interfaces.map((iface) => ({
+                      value: iface.ip,
+                      label: `${iface.name} (${iface.ip})`,
+                    })),
+                  ]}
+                  className="w-full"
+                />
+                <Select
+                  value={newRuleProfile || selectedProfile}
+                  onValueChange={setNewRuleProfile}
+                  options={profileSelectOptions}
+                  placeholder="选择目标 Profile"
+                  disabled={profiles.length === 0}
+                  className="w-full"
+                />
+                <NumberStepper
+                  value={newRuleInterval}
+                  min={15}
+                  max={3600}
+                  step={15}
+                  unit="秒"
+                  onChange={setNewRuleInterval}
+                />
+                <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <Checkbox
+                    id="new-rule-autoswitch"
+                    checked={newRuleAutoSwitch}
+                    onCheckedChange={setNewRuleAutoSwitch}
+                    label="异账号在线时自动注销并切换（默认关闭以防误踢）"
+                  />
+                  <Button type="submit" size="sm">
+                    <Plus className="h-3.5 w-3.5" />
+                    添加自动重连规则
+                  </Button>
+                </div>
+              </form>
+            </Card>
+
+            {/* Dual-Channel Version & Update Card (UI ui-v* + Core v*) */}
+            <Card className="p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <Download className="h-4 w-4 text-muted-foreground" />
+                    <h2 className="text-sm font-semibold">版本与安全更新</h2>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    独立版本线：客户端界面（<span className="font-mono">ui-v*</span>）与内置协议内核（<span className="font-mono">v1.x</span>）分离检查，仅经系统 PKI HTTPS
+                  </p>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => void handleCheckUpdate()} disabled={updateChecking}>
+                  <RefreshCw className={`h-3.5 w-3.5 ${updateChecking ? "animate-spin" : ""}`} />
+                  检查更新
+                </Button>
+              </div>
+
+              <div className="divide-y divide-border rounded-lg border border-border bg-muted/30 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium">客户端界面 ({auth.desktop_mode ? "Desktop GUI" : "WebUI"})</span>
+                    <span className="font-mono text-muted-foreground">{auth.version}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {updateInfo?.ui.error ? (
+                      <Badge tone="danger">检查失败</Badge>
+                    ) : updateInfo?.ui.update_available ? (
+                      <Badge tone="warning">可更新至 {updateInfo.ui.latest_version}</Badge>
+                    ) : updateInfo ? (
+                      <Badge tone="success">
+                        {updateInfo.ui.latest_version ? `最新 (${updateInfo.ui.latest_version})` : "暂无 ui-v* 发布"}
+                      </Badge>
+                    ) : null}
+                    {updateInfo?.ui.release_url && (
+                      <a
+                        href={updateInfo.ui.release_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-0.5 font-medium text-foreground hover:underline"
+                      >
+                        Release
+                        <ArrowUpRight className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium">内置协议内核 (SDK / CLI)</span>
+                    <span className="font-mono text-muted-foreground">{auth.core_version || "v1.7.0"}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {updateInfo?.core.error ? (
+                      <Badge tone="danger">检查失败</Badge>
+                    ) : updateInfo?.core.update_available ? (
+                      <Badge tone="warning">内核新版 {updateInfo.core.latest_version}</Badge>
+                    ) : updateInfo ? (
+                      <Badge tone="success">最新 ({updateInfo.core.latest_version})</Badge>
+                    ) : null}
+                    {updateInfo?.core.release_url && (
+                      <a
+                        href={updateInfo.core.release_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-0.5 font-medium text-foreground hover:underline"
+                      >
+                        Release
+                        <ArrowUpRight className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </Card>
+
+            <Card className="p-5 space-y-3">
+              <h2 className="text-sm font-semibold">传输安全边界（SEC-TRANSPORT-001）</h2>
+              <div className="flex items-start gap-2.5 rounded-lg border border-border bg-muted/40 p-3 text-xs">
+                {auth.secure_credential_transport ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
+                ) : (
+                  <ShieldAlert className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+                )}
+                <div className="space-y-1">
+                  <div className="font-medium">
+                    {auth.secure_credential_transport
+                      ? "当前为本机回环或受信任 HTTPS 传输"
+                      : "当前为局域网明文 HTTP 连接（已启用凭据写保护）"}
+                  </div>
+                  <p className="text-muted-foreground">
+                    所有校园网密码均由本地 profile 托管（env / file / keyring），绝不写入配置文件或前端存储；非回环明文 HTTP 下自动禁止提交明文密码。
+                  </p>
+                </div>
+              </div>
+            </Card>
+          </div>
+        )}
+        </div>
+        </main>
+      </div>
+
+      <QrModal
+        open={qrOpen}
+        provider={qrProvider}
+        targetUsername={qrMode === "login" ? qrTargetUser || currentProfile?.username : undefined}
+        onEditUsername={
+          qrMode === "login"
+            ? () => {
+                void api.cancelQR();
+                setQrPrompt(null);
+                setQrStatus(null);
+                setQrOpen(false);
+                setOneTimeDialog({ mode: "qr", bindIP: qrBindIP });
+              }
+            : undefined
+        }
+        onChangeProvider={handleChangeQRProvider}
+        onRefreshQR={handleRefreshQR}
+        status={qrStatus}
+        prompt={qrPrompt}
+        onCancel={() => {
+          void api.cancelQR();
+          setQrPrompt(null);
+          setQrStatus(null);
+          setQrOpen(false);
+        }}
+        onClose={() => setQrOpen(false)}
+      />
+
+      <SmsModal
+        open={smsOpen}
+        targetUsername={smsTargetUser || currentProfile?.username}
+        onEditUsername={() => {
+          void api.cancelSMSLogin();
+          setSmsOpen(false);
+          setOneTimeDialog({ mode: "sms", bindIP: smsBindIP });
+        }}
+        status={smsStatus}
+        captcha={smsCaptcha}
+        onSubmitCaptcha={async (phone, captchaCode) => {
+          try {
+            await api.submitSMSCaptcha(phone, captchaCode);
+          } catch (e) {
+            notify("error", e instanceof Error ? e.message : "提交验证码失败");
+          }
+        }}
+        onSubmitCode={async (code) => {
+          try {
+            await api.submitSMSCode(code);
+          } catch (e) {
+            notify("error", e instanceof Error ? e.message : "提交短信码失败");
+          }
+        }}
+        onCancel={() => {
+          void api.cancelSMSLogin();
+          setSmsOpen(false);
+        }}
+        onClose={() => setSmsOpen(false)}
+      />
+
+      <OneTimeLoginDialog
+        open={oneTimeDialog !== null}
+        mode={oneTimeDialog?.mode ?? "password"}
+        bindIP={oneTimeDialog?.bindIP}
+        allowModeSwitch={oneTimeDialog?.allowModeSwitch}
+        canSaveSecret={Boolean(auth.secure_credential_transport)}
+        defaultUsername={
+          currentProfile?.username || localStorage.getItem("ipgw_last_username") || status?.username || ""
+        }
+        onSubmit={(payload) => void handleOneTimeSubmit(payload)}
+        onCancel={() => setOneTimeDialog(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingConfirm)}
+        title={pendingConfirm?.title ?? ""}
+        description={pendingConfirm?.description ?? ""}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        destructive={pendingConfirm?.destructive}
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={() => {
+          const action = pendingConfirm;
+          setPendingConfirm(null);
+          if (action) void action.run();
+        }}
+      />
+
+      <PasswordPromptDialog
+        open={Boolean(pendingPrompt)}
+        profileName={currentProfile?.name ?? selectedProfile}
+        username={currentProfile?.username}
+        purpose={pendingPrompt?.purpose ?? ""}
+        onCancel={() => setPendingPrompt(null)}
+        onSubmit={(pw) => {
+          const action = pendingPrompt;
+          setPendingPrompt(null);
+          if (action) void action.run(pw);
+        }}
+      />
+
+      <ToastBanner toast={toast} onClose={() => setToast(null)} />
+    </div>
+  );
+}

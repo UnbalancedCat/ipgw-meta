@@ -1,0 +1,247 @@
+package webui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"time"
+
+	"github.com/UnbalancedCat/ipgw-meta/internal/config"
+	"github.com/UnbalancedCat/ipgw-meta/internal/updater"
+)
+
+// AutostartController is optionally provided by the desktop shell (Wails v3)
+// so users can toggle OS login autostart from the Settings UI.
+type AutostartController interface {
+	IsEnabled() (bool, error)
+	SetEnabled(enabled bool) error
+}
+
+// WindowController is optionally provided by the frameless desktop shell so
+// the immersive WebUI top bar can minimize, maximize, hide, drag, or resize the window.
+type WindowController interface {
+	Minimize()
+	ToggleMaximise()
+	Close()
+	StartDrag()
+	StartResize(edge string)
+}
+
+type Options struct {
+	ListenAddr      string
+	AdminToken      string
+	TrustProxyHTTPS bool
+	Version         string
+	CoreVersion     string
+	ConfigBaseDir   string
+	StateStore      *StateStore
+	KeepAlive       KeepAliveConfig
+	Gateway         Gateway
+	Store           ProfileStore
+	Keyring         config.KeyringBackend
+	Updater         *updater.Client
+	UIReleasesURL   string
+	OnOpenDashboard func()
+	Autostart       AutostartController
+	Window          WindowController
+}
+
+type Server struct {
+	opts       Options
+	auth       *authManager
+	broker     *EventBroker
+	stateStore *StateStore
+	keepAlive  *KeepAliveManager
+	qr         *QRLoginCoordinator
+	sms        *SMSLoginCoordinator
+	handler    http.Handler
+	httpSrv    *http.Server
+}
+
+func NewServer(opts Options) (*Server, error) {
+	if opts.ListenAddr == "" {
+		opts.ListenAddr = "127.0.0.1:19234"
+	}
+	if opts.Gateway == nil {
+		return nil, errors.New("webui: gateway is required")
+	}
+	if opts.Store == nil {
+		return nil, errors.New("webui: profile store is required")
+	}
+	if _, err := ValidateListenPolicy(opts.ListenAddr, opts.AdminToken); err != nil {
+		return nil, err
+	}
+	if opts.Version == "" {
+		opts.Version = "dev"
+	}
+	if opts.CoreVersion == "" {
+		opts.CoreVersion = "v1.7.0"
+	}
+
+	stateStore := opts.StateStore
+	if stateStore == nil {
+		stateStore = NewStateStore(opts.ConfigBaseDir)
+	}
+
+	broker := NewEventBroker(50)
+	s := &Server{
+		opts:       opts,
+		auth:       newAuthManager(opts.AdminToken),
+		broker:     broker,
+		stateStore: stateStore,
+		keepAlive:  NewKeepAliveManager(opts.Gateway, opts.Store, broker, opts.KeepAlive, stateStore),
+		qr:         NewQRLoginCoordinator(opts.Gateway, broker),
+		sms:        NewSMSLoginCoordinator(opts.Gateway, broker),
+	}
+	s.handler = s.buildHandler()
+	return s, nil
+}
+
+func (s *Server) StateStore() *StateStore {
+	return s.stateStore
+}
+
+func (s *Server) Handler() http.Handler {
+	return s.handler
+}
+
+func (s *Server) KeepAlive() *KeepAliveManager {
+	return s.keepAlive
+}
+
+func (s *Server) Broker() *EventBroker {
+	return s.broker
+}
+
+// StartAndServe starts the keep-alive loop and listens on ListenAddr until ctx
+// is canceled, then shuts down gracefully.
+func (s *Server) StartAndServe(ctx context.Context) error {
+	ln, err := net.Listen("tcp", s.opts.ListenAddr)
+	if err != nil {
+		return fmt.Errorf("listen %s: %w", s.opts.ListenAddr, err)
+	}
+	return s.ServeListener(ctx, ln)
+}
+
+func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
+	s.keepAlive.Start(ctx)
+	defer s.keepAlive.Stop()
+
+	s.httpSrv = &http.Server{
+		Handler:           s.handler,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		if err := s.httpSrv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+			return
+		}
+		errCh <- nil
+	}()
+
+	select {
+	case <-ctx.Done():
+		s.qr.Cancel()
+		s.sms.Cancel()
+		s.broker.CloseAll()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		defer cancel()
+		_ = s.httpSrv.Shutdown(shutdownCtx)
+		_ = s.httpSrv.Close()
+		return <-errCh
+	case err := <-errCh:
+		return err
+	}
+}
+
+func (s *Server) buildHandler() http.Handler {
+	mux := http.NewServeMux()
+
+	// Public / auth endpoints
+	mux.HandleFunc("GET /api/v1/health", s.handleHealth)
+	mux.HandleFunc("GET /api/v1/auth/status", s.handleAuthStatus)
+	mux.HandleFunc("POST /api/v1/auth/session", s.handleAuthSessionCreate)
+	mux.HandleFunc("DELETE /api/v1/auth/session", s.handleAuthSessionDelete)
+
+	// Protected API endpoints
+	mux.Handle("GET /api/v1/events", s.requireAuth(http.HandlerFunc(s.handleEvents)))
+	mux.Handle("GET /api/v1/activities", s.requireAuth(http.HandlerFunc(s.handleActivities)))
+	mux.Handle("GET /api/v1/status", s.requireAuth(http.HandlerFunc(s.handleStatus)))
+	mux.Handle("POST /api/v1/login", s.requireAuth(http.HandlerFunc(s.handleLogin)))
+	mux.Handle("GET /api/v1/login/qr/status", s.requireAuth(http.HandlerFunc(s.handleQRStatus)))
+	mux.Handle("DELETE /api/v1/login/qr", s.requireAuth(http.HandlerFunc(s.handleQRCancel)))
+	mux.Handle("POST /api/v1/login/sms/start", s.requireAuth(http.HandlerFunc(s.handleSMSStart)))
+	mux.Handle("POST /api/v1/login/sms/captcha", s.requireAuth(http.HandlerFunc(s.handleSMSCaptcha)))
+	mux.Handle("POST /api/v1/login/sms/code", s.requireAuth(http.HandlerFunc(s.handleSMSCode)))
+	mux.Handle("GET /api/v1/login/sms/status", s.requireAuth(http.HandlerFunc(s.handleSMSStatus)))
+	mux.Handle("DELETE /api/v1/login/sms", s.requireAuth(http.HandlerFunc(s.handleSMSCancel)))
+	mux.Handle("POST /api/v1/logout", s.requireAuth(http.HandlerFunc(s.handleLogout)))
+
+	mux.Handle("GET /api/v1/profiles", s.requireAuth(http.HandlerFunc(s.handleProfilesList)))
+	mux.Handle("POST /api/v1/profiles", s.requireAuth(http.HandlerFunc(s.handleProfilesUpsert)))
+	mux.Handle("DELETE /api/v1/profiles/{name}", s.requireAuth(http.HandlerFunc(s.handleProfilesDelete)))
+	mux.Handle("POST /api/v1/profiles/{name}/default", s.requireAuth(http.HandlerFunc(s.handleProfilesSetDefault)))
+
+	mux.Handle("POST /api/v1/dashboard/qr/start", s.requireAuth(http.HandlerFunc(s.handleDashboardQRStart)))
+	mux.Handle("GET /api/v1/sessions", s.requireAuth(http.HandlerFunc(s.handleSessionsList)))
+	mux.Handle("POST /api/v1/sessions", s.requireAuth(http.HandlerFunc(s.handleSessionsList)))
+	mux.Handle("POST /api/v1/sessions/kick", s.requireAuth(http.HandlerFunc(s.handleSessionsKick)))
+	mux.Handle("GET /api/v1/account/summary", s.requireAuth(http.HandlerFunc(s.handleAccountSummary)))
+	mux.Handle("POST /api/v1/account/summary", s.requireAuth(http.HandlerFunc(s.handleAccountSummary)))
+	mux.Handle("GET /api/v1/account/usage", s.requireAuth(http.HandlerFunc(s.handleAccountUsage)))
+	mux.Handle("POST /api/v1/account/usage", s.requireAuth(http.HandlerFunc(s.handleAccountUsage)))
+	mux.Handle("GET /api/v1/account/bills", s.requireAuth(http.HandlerFunc(s.handleAccountBills)))
+	mux.Handle("POST /api/v1/account/bills", s.requireAuth(http.HandlerFunc(s.handleAccountBills)))
+	mux.Handle("GET /api/v1/account/recharges", s.requireAuth(http.HandlerFunc(s.handleAccountRecharges)))
+	mux.Handle("POST /api/v1/account/recharges", s.requireAuth(http.HandlerFunc(s.handleAccountRecharges)))
+	mux.Handle("GET /api/v1/network/interfaces", s.requireAuth(http.HandlerFunc(s.handleNetworkInterfaces)))
+	mux.Handle("POST /api/v1/network/scan", s.requireAuth(http.HandlerFunc(s.handleNetworkScan)))
+	mux.Handle("GET /api/v1/update/check", s.requireAuth(http.HandlerFunc(s.handleUpdateCheck)))
+
+	mux.Handle("GET /api/v1/preferences", s.requireAuth(http.HandlerFunc(s.handlePreferencesGet)))
+	mux.Handle("PUT /api/v1/preferences", s.requireAuth(http.HandlerFunc(s.handlePreferencesPut)))
+
+	mux.Handle("GET /api/v1/keepalive", s.requireAuth(http.HandlerFunc(s.handleKeepAliveGet)))
+	mux.Handle("PUT /api/v1/keepalive", s.requireAuth(http.HandlerFunc(s.handleKeepAlivePut)))
+	mux.Handle("POST /api/v1/keepalive/rules", s.requireAuth(http.HandlerFunc(s.handleKeepAliveRuleUpsert)))
+	mux.Handle("DELETE /api/v1/keepalive/rules/{id}", s.requireAuth(http.HandlerFunc(s.handleKeepAliveRuleDelete)))
+	mux.Handle("POST /api/v1/keepalive/trigger", s.requireAuth(http.HandlerFunc(s.handleKeepAliveTrigger)))
+	mux.Handle("POST /api/v1/desktop/open-dashboard", s.requireAuth(http.HandlerFunc(s.handleDesktopOpenDashboard)))
+	mux.Handle("GET /api/v1/desktop/autostart", s.requireAuth(http.HandlerFunc(s.handleDesktopAutostartGet)))
+	mux.Handle("PUT /api/v1/desktop/autostart", s.requireAuth(http.HandlerFunc(s.handleDesktopAutostartPut)))
+	mux.Handle("POST /api/v1/desktop/window", s.requireAuth(http.HandlerFunc(s.handleDesktopWindow)))
+
+	// SPA static assets fallback
+	mux.Handle("/", spaFileHandler())
+
+	return s.securityHeadersMiddleware(mux)
+}
+
+func (s *Server) securityHeadersMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'")
+
+		if !verifySameOrigin(r) {
+			writeErrorJSON(w, http.StatusForbidden, "forbidden", "cross-origin mutating request rejected", false)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) requireAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.auth.isAuthenticated(r) {
+			writeErrorJSON(w, http.StatusUnauthorized, "unauthorized", "authentication required", false)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}

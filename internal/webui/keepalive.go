@@ -1,0 +1,749 @@
+package webui
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"net/netip"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	ipgw "github.com/UnbalancedCat/ipgw-meta"
+	"github.com/UnbalancedCat/ipgw-meta/internal/app"
+)
+
+type KeepAliveState string
+
+const (
+	KeepAliveStopped           KeepAliveState = "stopped"
+	KeepAliveOnline            KeepAliveState = "online"
+	KeepAliveReconnecting      KeepAliveState = "reconnecting"
+	KeepAlivePausedConflict    KeepAliveState = "paused_conflict"
+	KeepAlivePausedAuthError   KeepAliveState = "paused_auth_error"
+	KeepAlivePausedInteraction KeepAliveState = "paused_interaction"
+	KeepAliveError             KeepAliveState = "error"
+)
+
+const (
+	defaultKeepAliveInterval   = 60
+	minKeepAliveInterval       = 15
+	maxKeepAliveInterval       = 3600
+	defaultKeepAliveMaxBackoff = 300
+)
+
+// KeepAliveConfig is preserved for CLI flag initialization and legacy API callers.
+type KeepAliveConfig struct {
+	Enabled           bool   `json:"enabled"`
+	Profile           string `json:"profile,omitempty"`
+	BindIP            string `json:"bind_ip,omitempty"`
+	IntervalSeconds   int    `json:"interval_seconds"`
+	MaxBackoffSeconds int    `json:"max_backoff_seconds"`
+	AutoSwitch        bool   `json:"auto_switch"`
+}
+
+func DefaultKeepAliveConfig() KeepAliveConfig {
+	return KeepAliveConfig{
+		Enabled:           false,
+		IntervalSeconds:   defaultKeepAliveInterval,
+		MaxBackoffSeconds: defaultKeepAliveMaxBackoff,
+		AutoSwitch:        false,
+	}
+}
+
+// KeepAliveRule defines one independent keep-alive target bound to a specific
+// NIC (BindIP, or default route when empty) and a Profile (multiple NICs may
+// share the same Profile or use different Profiles).
+type KeepAliveRule struct {
+	ID                string `json:"id"`
+	Name              string `json:"name,omitempty"`
+	Enabled           bool   `json:"enabled"`
+	Profile           string `json:"profile,omitempty"`
+	BindIP            string `json:"bind_ip,omitempty"`
+	IntervalSeconds   int    `json:"interval_seconds"`
+	MaxBackoffSeconds int    `json:"max_backoff_seconds"`
+	AutoSwitch        bool   `json:"auto_switch"`
+}
+
+func (r KeepAliveRule) normalized() KeepAliveRule {
+	r.ID = strings.TrimSpace(r.ID)
+	r.Name = strings.TrimSpace(r.Name)
+	r.Profile = strings.TrimSpace(r.Profile)
+	r.BindIP = strings.TrimSpace(r.BindIP)
+	if r.IntervalSeconds < minKeepAliveInterval {
+		r.IntervalSeconds = minKeepAliveInterval
+	}
+	if r.IntervalSeconds > maxKeepAliveInterval {
+		r.IntervalSeconds = maxKeepAliveInterval
+	}
+	if r.MaxBackoffSeconds < r.IntervalSeconds {
+		r.MaxBackoffSeconds = r.IntervalSeconds
+	}
+	if r.MaxBackoffSeconds > maxKeepAliveInterval {
+		r.MaxBackoffSeconds = maxKeepAliveInterval
+	}
+	return r
+}
+
+func (r KeepAliveRule) Validate() error {
+	if r.BindIP != "" {
+		ip, err := netip.ParseAddr(r.BindIP)
+		if err != nil || !ip.Is4() || ip.IsUnspecified() || ip.IsMulticast() {
+			return errors.New("bind_ip must be a valid IPv4 address")
+		}
+	}
+	return nil
+}
+
+type KeepAliveRuleStatus struct {
+	Rule                KeepAliveRule  `json:"rule"`
+	State               KeepAliveState `json:"state"`
+	Username            string         `json:"username,omitempty"`
+	OnlineIP            string         `json:"online_ip,omitempty"`
+	LastCheckAt         *time.Time     `json:"last_check_at,omitempty"`
+	NextCheckAt         *time.Time     `json:"next_check_at,omitempty"`
+	LastErrorCode       string         `json:"last_error_code,omitempty"`
+	LastMessage         string         `json:"last_message,omitempty"`
+	ConsecutiveFailures int            `json:"consecutive_failures"`
+}
+
+type KeepAliveSnapshot struct {
+	// Aggregate fields for quick overview / tray sync
+	EnabledCount int                   `json:"enabled_count"`
+	OnlineCount  int                   `json:"online_count"`
+	AlertCount   int                   `json:"alert_count"`
+	State        KeepAliveState        `json:"state"`
+	LastMessage  string                `json:"last_message,omitempty"`
+	Rules        []KeepAliveRuleStatus `json:"rules"`
+
+	// Backwards-compatible summary of the primary rule (first rule if present)
+	Config KeepAliveConfig `json:"config"`
+}
+
+type ruleWorker struct {
+	rule     KeepAliveRule
+	state    KeepAliveState
+	username string
+	onlineIP string
+	lastChk  *time.Time
+	nextChk  *time.Time
+	lastCode string
+	lastMsg  string
+	failures int
+
+	wakeCh chan struct{}
+	stopCh chan struct{}
+	doneCh chan struct{}
+	active bool
+}
+
+// KeepAliveManager orchestrates multiple independent per-NIC / per-Profile
+// keep-alive workers strictly adhering to PROTO-LOGIN-001.
+type KeepAliveManager struct {
+	gateway    Gateway
+	store      ProfileStore
+	stateStore *StateStore
+	broker     *EventBroker
+
+	mu      sync.Mutex
+	workers map[string]*ruleWorker
+	order   []string
+	running bool
+	runCtx  context.Context
+}
+
+func NewKeepAliveManager(gateway Gateway, store ProfileStore, broker *EventBroker, initial KeepAliveConfig, stateStore *StateStore) *KeepAliveManager {
+	m := &KeepAliveManager{
+		gateway:    gateway,
+		store:      store,
+		stateStore: stateStore,
+		broker:     broker,
+		workers:    make(map[string]*ruleWorker),
+	}
+
+	var saved []KeepAliveRule
+	if stateStore != nil {
+		saved = stateStore.KeepAliveRules()
+	}
+
+	if len(saved) > 0 {
+		for _, r := range saved {
+			r = r.normalized()
+			if r.ID == "" {
+				r.ID = newRuleID()
+			}
+			m.addWorkerLocked(r)
+		}
+	} else {
+		// Seed a default rule so single-NIC users can toggle keep-alive in one click.
+		r := KeepAliveRule{
+			ID:                "default",
+			Name:              "默认网卡",
+			Enabled:           initial.Enabled,
+			Profile:           initial.Profile,
+			BindIP:            initial.BindIP,
+			IntervalSeconds:   initial.IntervalSeconds,
+			MaxBackoffSeconds: initial.MaxBackoffSeconds,
+			AutoSwitch:        initial.AutoSwitch,
+		}.normalized()
+		m.addWorkerLocked(r)
+	}
+	return m
+}
+
+func newRuleID() string {
+	b := make([]byte, 6)
+	_, _ = rand.Read(b)
+	return "ka-" + hex.EncodeToString(b)
+}
+
+func (m *KeepAliveManager) addWorkerLocked(r KeepAliveRule) *ruleWorker {
+	w := &ruleWorker{
+		rule:   r,
+		state:  KeepAliveStopped,
+		wakeCh: make(chan struct{}, 1),
+	}
+	if r.Enabled {
+		w.state = KeepAliveReconnecting
+	}
+	m.workers[r.ID] = w
+	m.order = append(m.order, r.ID)
+	return w
+}
+
+func (m *KeepAliveManager) Start(ctx context.Context) {
+	m.mu.Lock()
+	if m.running {
+		m.mu.Unlock()
+		return
+	}
+	m.running = true
+	m.runCtx = ctx
+	for _, id := range m.order {
+		w := m.workers[id]
+		if w != nil && w.rule.Enabled {
+			m.startWorkerLocked(w)
+		}
+	}
+	m.mu.Unlock()
+}
+
+func (m *KeepAliveManager) Stop() {
+	m.mu.Lock()
+	if !m.running {
+		m.mu.Unlock()
+		return
+	}
+	m.running = false
+	var waitList []chan struct{}
+	for _, w := range m.workers {
+		if w.active {
+			close(w.stopCh)
+			w.active = false
+			waitList = append(waitList, w.doneCh)
+		}
+	}
+	m.mu.Unlock()
+
+	for _, ch := range waitList {
+		<-ch
+	}
+}
+
+func (m *KeepAliveManager) startWorkerLocked(w *ruleWorker) {
+	if !m.running || w.active {
+		return
+	}
+	w.active = true
+	w.stopCh = make(chan struct{})
+	w.doneCh = make(chan struct{})
+	go m.workerLoop(m.runCtx, w, w.stopCh, w.doneCh)
+}
+
+func (m *KeepAliveManager) stopWorkerLocked(w *ruleWorker) chan struct{} {
+	if !w.active {
+		return nil
+	}
+	close(w.stopCh)
+	w.active = false
+	return w.doneCh
+}
+
+func (m *KeepAliveManager) Snapshot() KeepAliveSnapshot {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.snapshotLocked()
+}
+
+func (m *KeepAliveManager) snapshotLocked() KeepAliveSnapshot {
+	snap := KeepAliveSnapshot{
+		Rules:  make([]KeepAliveRuleStatus, 0, len(m.order)),
+		State:  KeepAliveStopped,
+		Config: DefaultKeepAliveConfig(),
+	}
+	for _, id := range m.order {
+		w, ok := m.workers[id]
+		if !ok {
+			continue
+		}
+		rs := KeepAliveRuleStatus{
+			Rule:                w.rule,
+			State:               w.state,
+			Username:            w.username,
+			OnlineIP:            w.onlineIP,
+			LastErrorCode:       w.lastCode,
+			LastMessage:         w.lastMsg,
+			ConsecutiveFailures: w.failures,
+		}
+		if w.lastChk != nil {
+			t := *w.lastChk
+			rs.LastCheckAt = &t
+		}
+		if w.nextChk != nil {
+			t := *w.nextChk
+			rs.NextCheckAt = &t
+		}
+		snap.Rules = append(snap.Rules, rs)
+
+		if w.rule.Enabled {
+			snap.EnabledCount++
+			if w.state == KeepAliveOnline {
+				snap.OnlineCount++
+			}
+			if isPausedState(w.state) {
+				snap.AlertCount++
+			}
+		}
+	}
+
+	// Aggregate overall state for tray & quick status badge
+	switch {
+	case snap.EnabledCount == 0:
+		snap.State = KeepAliveStopped
+		snap.LastMessage = "保活已关闭"
+	case snap.AlertCount > 0:
+		snap.State = KeepAlivePausedConflict
+		snap.LastMessage = "部分网卡保活已暂停，请检查状态"
+	case snap.OnlineCount == snap.EnabledCount:
+		snap.State = KeepAliveOnline
+		snap.LastMessage = "全部已启用网卡均在线"
+	default:
+		snap.State = KeepAliveReconnecting
+		snap.LastMessage = "正在探测或重连中"
+	}
+
+	if len(snap.Rules) > 0 {
+		first := snap.Rules[0].Rule
+		snap.Config = KeepAliveConfig{
+			Enabled:           first.Enabled,
+			Profile:           first.Profile,
+			BindIP:            first.BindIP,
+			IntervalSeconds:   first.IntervalSeconds,
+			MaxBackoffSeconds: first.MaxBackoffSeconds,
+			AutoSwitch:        first.AutoSwitch,
+		}
+	}
+	return snap
+}
+
+func (m *KeepAliveManager) persistLocked() {
+	if m.stateStore == nil {
+		return
+	}
+	rules := make([]KeepAliveRule, 0, len(m.order))
+	for _, id := range m.order {
+		if w, ok := m.workers[id]; ok {
+			rules = append(rules, w.rule)
+		}
+	}
+	_ = m.stateStore.SetKeepAliveRules(rules)
+}
+
+// UpsertRule creates or updates a keep-alive rule by ID and persists state.
+func (m *KeepAliveManager) UpsertRule(rule KeepAliveRule) (KeepAliveSnapshot, error) {
+	rule = rule.normalized()
+	if err := rule.Validate(); err != nil {
+		return KeepAliveSnapshot{}, err
+	}
+	if rule.ID == "" {
+		rule.ID = newRuleID()
+	}
+
+	m.mu.Lock()
+	w, exists := m.workers[rule.ID]
+	var waitDone chan struct{}
+	if !exists {
+		w = m.addWorkerLocked(rule)
+	} else {
+		w.rule = rule
+		w.failures = 0
+		w.lastCode = ""
+	}
+
+	if !rule.Enabled {
+		w.state = KeepAliveStopped
+		w.nextChk = nil
+		w.lastMsg = "已关闭"
+		waitDone = m.stopWorkerLocked(w)
+	} else {
+		w.state = KeepAliveReconnecting
+		w.lastMsg = "已启用"
+		if !w.active {
+			m.startWorkerLocked(w)
+		} else {
+			signalWake(w.wakeCh)
+		}
+	}
+	m.persistLocked()
+	snap := m.snapshotLocked()
+	m.mu.Unlock()
+
+	if waitDone != nil {
+		<-waitDone
+	}
+	m.broker.Publish(EventKeepAlive, snap)
+	return snap, nil
+}
+
+// DeleteRule stops and removes a keep-alive rule by ID.
+func (m *KeepAliveManager) DeleteRule(id string) (KeepAliveSnapshot, error) {
+	id = strings.TrimSpace(id)
+	m.mu.Lock()
+	w, ok := m.workers[id]
+	if !ok {
+		m.mu.Unlock()
+		return KeepAliveSnapshot{}, errors.New("keep-alive rule not found")
+	}
+	waitDone := m.stopWorkerLocked(w)
+	delete(m.workers, id)
+	nextOrder := make([]string, 0, len(m.order)-1)
+	for _, cur := range m.order {
+		if cur != id {
+			nextOrder = append(nextOrder, cur)
+		}
+	}
+	m.order = nextOrder
+	m.persistLocked()
+	snap := m.snapshotLocked()
+	m.mu.Unlock()
+
+	if waitDone != nil {
+		<-waitDone
+	}
+	m.broker.Publish(EventKeepAlive, snap)
+	return snap, nil
+}
+
+// UpdateConfig keeps backwards compatibility with legacy single-config PUT /api/v1/keepalive.
+func (m *KeepAliveManager) UpdateConfig(cfg KeepAliveConfig) KeepAliveSnapshot {
+	m.mu.Lock()
+	targetID := "default"
+	if len(m.order) > 0 {
+		targetID = m.order[0]
+	}
+	name := "默认网卡"
+	if w, ok := m.workers[targetID]; ok && w.rule.Name != "" {
+		name = w.rule.Name
+	}
+	m.mu.Unlock()
+
+	snap, err := m.UpsertRule(KeepAliveRule{
+		ID:                targetID,
+		Name:              name,
+		Enabled:           cfg.Enabled,
+		Profile:           cfg.Profile,
+		BindIP:            cfg.BindIP,
+		IntervalSeconds:   cfg.IntervalSeconds,
+		MaxBackoffSeconds: cfg.MaxBackoffSeconds,
+		AutoSwitch:        cfg.AutoSwitch,
+	})
+	if err != nil {
+		return m.Snapshot()
+	}
+	return snap
+}
+
+// TriggerNow wakes a specific rule (or all enabled rules when ruleID == "").
+// Rules that are already online remain in KeepAliveOnline while probing so the
+// UI badge does not flicker green -> blue -> green on fast status checks.
+func (m *KeepAliveManager) TriggerNow(ruleID string) KeepAliveSnapshot {
+	ruleID = strings.TrimSpace(ruleID)
+	m.mu.Lock()
+	for _, id := range m.order {
+		if ruleID != "" && id != ruleID {
+			continue
+		}
+		w := m.workers[id]
+		if w != nil && w.rule.Enabled {
+			if isPausedState(w.state) || w.state == KeepAliveError || w.state == KeepAliveStopped {
+				w.failures = 0
+				w.lastCode = ""
+				w.state = KeepAliveReconnecting
+				w.lastMsg = "已触发立即探测"
+			}
+			signalWake(w.wakeCh)
+		}
+	}
+	snap := m.snapshotLocked()
+	m.mu.Unlock()
+
+	m.broker.Publish(EventKeepAlive, snap)
+	return snap
+}
+
+func signalWake(ch chan struct{}) {
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
+}
+
+func isPausedState(state KeepAliveState) bool {
+	switch state {
+	case KeepAlivePausedConflict, KeepAlivePausedAuthError, KeepAlivePausedInteraction:
+		return true
+	default:
+		return false
+	}
+}
+
+func (m *KeepAliveManager) workerLoop(ctx context.Context, w *ruleWorker, stopCh <-chan struct{}, doneCh chan<- struct{}) {
+	defer close(doneCh)
+
+	timer := time.NewTimer(time.Hour)
+	timer.Stop()
+	defer timer.Stop()
+
+	for {
+		m.mu.Lock()
+		rule := w.rule
+		state := w.state
+		m.mu.Unlock()
+
+		var wait time.Duration
+		if rule.Enabled && !isPausedState(state) {
+			wait = m.runRuleOnce(ctx, w, rule)
+		}
+
+		if wait > 0 {
+			next := time.Now().UTC().Add(wait)
+			m.mu.Lock()
+			w.nextChk = &next
+			snap := m.snapshotLocked()
+			m.mu.Unlock()
+			m.broker.Publish(EventKeepAlive, snap)
+			timer.Reset(wait)
+		} else {
+			m.mu.Lock()
+			w.nextChk = nil
+			m.mu.Unlock()
+			timer.Stop()
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-stopCh:
+			return
+		case <-w.wakeCh:
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+		case <-timer.C:
+		}
+	}
+}
+
+// runRuleOnce executes a single PROTO-LOGIN-001 compliant check/re-login cycle
+// for one rule (specific NIC + Profile).
+func (m *KeepAliveManager) runRuleOnce(ctx context.Context, w *ruleWorker, rule KeepAliveRule) time.Duration {
+	checkCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+
+	now := time.Now().UTC()
+	expectedUser := m.resolveExpectedUsername(rule.Profile)
+	reqOpts := app.RequestOptions{Profile: rule.Profile, BindIP: rule.BindIP}
+
+	status, err := m.gateway.Status(checkCtx, reqOpts)
+	if err != nil {
+		return m.recordRuleFailure(now, w, rule, err, "status_check")
+	}
+
+	// Only broadcast global status event for default-route rule or single-rule setups
+	if rule.BindIP == "" {
+		m.broker.Publish(EventStatus, status)
+	}
+
+	if status.Session == ipgw.SessionOnline {
+		if expectedUser == "" || status.Username == expectedUser {
+			m.mu.Lock()
+			w.lastChk = &now
+			w.failures = 0
+			w.lastCode = ""
+			w.state = KeepAliveOnline
+			w.username = status.Username
+			if status.OnlineIP.IsValid() {
+				w.onlineIP = status.OnlineIP.String()
+			}
+			w.lastMsg = "在线"
+			snap := m.snapshotLocked()
+			m.mu.Unlock()
+			m.broker.Publish(EventKeepAlive, snap)
+			return time.Duration(rule.IntervalSeconds) * time.Second
+		}
+
+		// Different account online on this NIC.
+		if !rule.AutoSwitch {
+			m.mu.Lock()
+			w.lastChk = &now
+			w.lastCode = string(ipgw.CodeSessionConflict)
+			w.state = KeepAlivePausedConflict
+			w.username = status.Username
+			w.lastMsg = "检测到异账号在线，保活已暂停"
+			snap := m.snapshotLocked()
+			m.mu.Unlock()
+			m.broker.Publish(EventKeepAlive, snap)
+			m.broker.RecordActivity("keepalive", "paused", string(ipgw.CodeSessionConflict), ruleLabel(rule)+": 异账号在线已暂停")
+			return 0
+		}
+	}
+
+	// Offline or auto_switch enabled: attempt re-login on this NIC.
+	m.mu.Lock()
+	w.state = KeepAliveReconnecting
+	w.lastChk = &now
+	w.lastMsg = "正在尝试重连…"
+	snap := m.snapshotLocked()
+	m.mu.Unlock()
+	m.broker.Publish(EventKeepAlive, snap)
+
+	res, err := m.gateway.Login(checkCtx, app.LoginOptions{
+		RequestOptions: reqOpts,
+		Switch:         rule.AutoSwitch,
+		Method:         ipgw.AuthMethodPassword,
+	})
+	if err != nil {
+		return m.recordRuleFailure(now, w, rule, err, "relogin")
+	}
+
+	if rule.BindIP == "" {
+		m.broker.Publish(EventStatus, res.Status)
+	}
+	m.mu.Lock()
+	w.lastChk = &now
+	w.failures = 0
+	w.lastCode = ""
+	w.state = KeepAliveOnline
+	w.username = res.Status.Username
+	if res.Status.OnlineIP.IsValid() {
+		w.onlineIP = res.Status.OnlineIP.String()
+	}
+	w.lastMsg = "已重连 (" + string(res.Outcome) + ")"
+	snap = m.snapshotLocked()
+	m.mu.Unlock()
+	m.broker.Publish(EventKeepAlive, snap)
+	m.broker.RecordActivity("keepalive", string(res.Outcome), "", ruleLabel(rule)+": 重连成功")
+	return time.Duration(rule.IntervalSeconds) * time.Second
+}
+
+func (m *KeepAliveManager) recordRuleFailure(now time.Time, w *ruleWorker, rule KeepAliveRule, err error, phase string) time.Duration {
+	var sdkErr *ipgw.Error
+	code := string(ipgw.CodeInternal)
+	msg := "keep-alive " + phase + " failed"
+	if errors.As(err, &sdkErr) {
+		code = string(sdkErr.Code)
+		if sdkErr.Message != "" {
+			msg = sdkErr.Message
+		}
+	}
+
+	m.mu.Lock()
+	w.lastChk = &now
+	w.lastCode = code
+	w.lastMsg = msg
+
+	var pause bool
+	switch ipgw.ErrorCode(code) {
+	case ipgw.CodeAuthentication, ipgw.CodeConfig, ipgw.CodeInvalidArgument, ipgw.CodeUnsupported:
+		w.state = KeepAlivePausedAuthError
+		pause = true
+	case ipgw.CodeInteractionRequired:
+		w.state = KeepAlivePausedInteraction
+		pause = true
+	case ipgw.CodeSessionConflict:
+		w.state = KeepAlivePausedConflict
+		pause = true
+	default:
+		w.failures++
+		w.state = KeepAliveReconnecting
+	}
+	failures := w.failures
+	snap := m.snapshotLocked()
+	m.mu.Unlock()
+
+	m.broker.Publish(EventKeepAlive, snap)
+	m.broker.RecordActivity("keepalive", string(w.state), code, ruleLabel(rule)+": "+msg)
+
+	if pause {
+		return 0
+	}
+	return computeBackoff(rule.IntervalSeconds, rule.MaxBackoffSeconds, failures)
+}
+
+func ruleLabel(r KeepAliveRule) string {
+	parts := make([]string, 0, 2)
+	if r.BindIP != "" {
+		parts = append(parts, r.BindIP)
+	} else {
+		parts = append(parts, "默认网卡")
+	}
+	if r.Profile != "" {
+		parts = append(parts, r.Profile)
+	}
+	return strings.Join(parts, "/")
+}
+
+func computeBackoff(baseSec, maxSec, failures int) time.Duration {
+	if failures <= 1 {
+		return time.Duration(baseSec) * time.Second
+	}
+	shift := failures - 1
+	if shift > 6 {
+		shift = 6
+	}
+	wait := baseSec << shift
+	if wait > maxSec || wait <= 0 {
+		wait = maxSec
+	}
+	return time.Duration(wait) * time.Second
+}
+
+func (m *KeepAliveManager) resolveExpectedUsername(profileName string) string {
+	if m.store == nil {
+		return ""
+	}
+	cfg, found, err := m.store.Load()
+	if err != nil || !found {
+		return ""
+	}
+	p, _, err := cfg.Profile(profileName)
+	if err != nil {
+		return ""
+	}
+	return p.Username
+}
+
+// SortedRuleIDs is a helper for deterministic testing.
+func (m *KeepAliveManager) SortedRuleIDs() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]string, len(m.order))
+	copy(out, m.order)
+	sort.Strings(out)
+	return out
+}

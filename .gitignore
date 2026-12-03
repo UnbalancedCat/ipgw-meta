@@ -4,3 +4,7 @@ release/
 .codex-go-mod/
 /docs/_site/
 *.exe
+web/node_modules/
+internal/webui/dist/*
+!internal/webui/dist/.gitkeep
+**/rsrc_windows_*.syso

@@ -1,0 +1,32 @@
+{
+  "RT_GROUP_ICON": {
+    "APP": {
+      "0000": [
+        "../../../assets/logo-256.png"
+      ]
+    }
+  },
+  "RT_VERSION": {
+    "#1": {
+      "0000": {
+        "fixed": {
+          "file_version": "0.1.0.0",
+          "product_version": "0.1.0.0"
+        },
+        "info": {
+          "0409": {
+            "Comments": "NEU Campus Network Authentication Headless WebUI",
+            "CompanyName": "IPGW-Meta",
+            "FileDescription": "IPGW-Meta WebUI Server",
+            "FileVersion": "0.1.0-beta.1",
+            "InternalName": "ipgw-web",
+            "LegalCopyright": "MIT License",
+            "OriginalFilename": "ipgw-web.exe",
+            "ProductName": "IPGW-Meta WebUI",
+            "ProductVersion": "0.1.0-beta.1"
+          }
+        }
+      }
+    }
+  }
+}

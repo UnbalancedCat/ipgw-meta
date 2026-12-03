@@ -1,0 +1,91 @@
+name: WebUI Docker Release
+
+on:
+  push:
+    tags:
+      - "ui-v*"
+  pull_request:
+    paths:
+      - "cmd/ipgw-web/**"
+      - "internal/webui/**"
+      - "web/**"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "docker-compose.yml"
+      - ".github/workflows/release-web-docker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+      - name: Typecheck & build frontend
+        working-directory: web
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Run Go tests with race detector
+        run: |
+          go vet ./...
+          go test -race ./internal/webui/... ./cmd/ipgw-web/...
+
+  docker:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Compute GHCR image tags
+        id: tags
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/$(printf '%s' "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')/ipgw-web"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          TAGS="${IMAGE}:sha-${SHORT_SHA}"
+          if [[ "${GITHUB_REF}" == refs/tags/ui-v* ]]; then
+            VER="${GITHUB_REF_NAME#ui-v}"
+            TAGS="${TAGS},${IMAGE}:${VER}"
+            if [[ "$VER" == *-* ]]; then
+              TAGS="${TAGS},${IMAGE}:beta"
+            else
+              MINOR="${VER%.*}"
+              TAGS="${TAGS},${IMAGE}:${MINOR},${IMAGE}:latest"
+            fi
+          else
+            TAGS="${TAGS},${IMAGE}:edge"
+          fi
+          echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
+      - name: Build and push multi-arch Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.tags.outputs.tags }}
+          build-args: |
+            VERSION=${{ github.ref_name }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
