@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { KeyRound, LogIn, Network, X } from "lucide-react";
-import { Badge, Button, Card, Checkbox, Input } from "./ui";
+import { KeyRound, LogIn, X } from "lucide-react";
+import type { NetworkInterface } from "../lib/api";
+import { Button, Card, Checkbox, Input, Select } from "./ui";
 
 export type OneTimeMode = "password" | "key" | "qr" | "sms";
 
@@ -8,6 +9,7 @@ export function OneTimeLoginDialog({
   open,
   mode,
   bindIP,
+  interfaces = [],
   allowModeSwitch = false,
   canSaveSecret,
   defaultUsername,
@@ -17,6 +19,7 @@ export function OneTimeLoginDialog({
   open: boolean;
   mode: OneTimeMode;
   bindIP?: string;
+  interfaces?: NetworkInterface[];
   allowModeSwitch?: boolean;
   canSaveSecret: boolean;
   defaultUsername?: string;
@@ -33,6 +36,7 @@ export function OneTimeLoginDialog({
   const [activeMode, setActiveMode] = useState<OneTimeMode>(mode);
   const [username, setUsername] = useState("");
   const [secret, setSecret] = useState("");
+  const [selectedBindIP, setSelectedBindIP] = useState<string>("__default__");
   const [remember, setRemember] = useState(false);
   const [profileName, setProfileName] = useState("");
 
@@ -41,10 +45,11 @@ export function OneTimeLoginDialog({
       setActiveMode(mode);
       setUsername(defaultUsername || localStorage.getItem("ipgw_last_username") || "");
       setSecret("");
+      setSelectedBindIP(bindIP || "__default__");
       setRemember(false);
       setProfileName("");
     }
-  }, [open, mode, defaultUsername]);
+  }, [open, mode, bindIP, defaultUsername]);
 
   if (!open) return null;
 
@@ -56,17 +61,29 @@ export function OneTimeLoginDialog({
     sms: "一次性短信登录",
   };
 
+  const nicOptions = [
+    { value: "__default__", label: "默认路由（不绑定特定网卡）" },
+    ...interfaces.map((iface) => ({
+      value: iface.ip,
+      label: `${iface.name} (${iface.ip})`,
+    })),
+  ];
+  if (bindIP && !interfaces.some((i) => i.ip === bindIP)) {
+    nicOptions.push({ value: bindIP, label: `指定网卡 (${bindIP})` });
+  }
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const u = username.trim();
     if (!u) return;
     if (needsSecret && !secret) return;
     localStorage.setItem("ipgw_last_username", u);
+    const resolvedBindIP = selectedBindIP === "__default__" ? undefined : selectedBindIP;
     onSubmit({
       mode: activeMode,
       username: u,
       secret: needsSecret ? secret : undefined,
-      bindIP,
+      bindIP: resolvedBindIP,
       rememberAsProfile: needsSecret && canSaveSecret && remember,
       profileName: profileName.trim() || `account-${u}`,
     });
@@ -78,21 +95,12 @@ export function OneTimeLoginDialog({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-semibold text-sm">
             {activeMode === "key" ? <KeyRound className="h-4 w-4" /> : <LogIn className="h-4 w-4" />}
-            <span>{bindIP ? "指定网卡临时登录" : titles[activeMode]}</span>
+            <span>{selectedBindIP !== "__default__" ? "指定网卡临时登录" : titles[activeMode]}</span>
           </div>
           <Button variant="ghost" size="icon" onClick={onCancel} title="关闭">
             <X className="h-4 w-4" />
           </Button>
         </div>
-
-        {bindIP && (
-          <div className="flex items-center gap-2">
-            <Badge tone="neutral">
-              <Network className="h-3 w-3" />
-              绑定网卡：{bindIP}
-            </Badge>
-          </div>
-        )}
 
         {allowModeSwitch && (
           <div className="grid grid-cols-4 gap-1 rounded-lg bg-muted p-1 text-xs">
@@ -121,7 +129,7 @@ export function OneTimeLoginDialog({
         )}
 
         <p className="text-xs text-muted-foreground leading-relaxed">
-          无需提前创建 Profile。依据 PROTO-LOGIN-001，仍需填写目标学号以核验最终上线身份。
+          无需提前保存账号配置；请填写目标学号用于核对最终上线账号。
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-3">
@@ -143,13 +151,23 @@ export function OneTimeLoginDialog({
             />
           )}
 
+          <div className="space-y-1">
+            <div className="text-[11px] text-muted-foreground">出口网卡（可选）</div>
+            <Select
+              value={selectedBindIP}
+              onValueChange={setSelectedBindIP}
+              options={nicOptions}
+              className="w-full"
+            />
+          </div>
+
           {needsSecret && canSaveSecret && (
             <div className="space-y-2 pt-1">
               <Checkbox
                 id="onetime-remember"
                 checked={remember}
                 onCheckedChange={setRemember}
-                label="记住此账号并保存为 Profile（写入系统钥匙串）"
+                label="记住此账号并保存为配置（写入系统钥匙串）"
               />
               {remember && (
                 <Input

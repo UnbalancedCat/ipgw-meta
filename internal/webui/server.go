@@ -46,23 +46,25 @@ type Options struct {
 	Keyring         config.KeyringBackend
 	Updater         *updater.Client
 	UIReleasesURL   string
-	OnOpenDashboard func()
-	OpenPath        func(path string) error
-	Autostart       AutostartController
-	Window          WindowController
+	OnOpenDashboard  func()
+	OpenPath         func(path string) error
+	OnRequestRestart func()
+	Autostart        AutostartController
+	Window           WindowController
 }
 
 type Server struct {
-	opts       Options
-	auth       *authManager
-	broker     *EventBroker
-	stateStore *StateStore
-	logger     *LogManager
-	keepAlive  *KeepAliveManager
-	qr         *QRLoginCoordinator
-	sms        *SMSLoginCoordinator
-	handler    http.Handler
-	httpSrv    *http.Server
+	opts        Options
+	auth        *authManager
+	broker      *EventBroker
+	stateStore  *StateStore
+	logger      *LogManager
+	selfUpdater *SelfUpdater
+	keepAlive   *KeepAliveManager
+	qr          *QRLoginCoordinator
+	sms         *SMSLoginCoordinator
+	handler     http.Handler
+	httpSrv     *http.Server
 }
 
 func NewServer(opts Options) (*Server, error) {
@@ -125,15 +127,17 @@ func NewServer(opts Options) (*Server, error) {
 		logger.Log(level, source, msg)
 	})
 
+	desktopMode := opts.OnOpenDashboard != nil || opts.Autostart != nil || opts.Window != nil
 	s := &Server{
-		opts:       opts,
-		auth:       newAuthManager(opts.AdminToken),
-		broker:     broker,
-		stateStore: stateStore,
-		logger:     logger,
-		keepAlive:  NewKeepAliveManager(opts.Gateway, opts.Store, broker, opts.KeepAlive, stateStore),
-		qr:         NewQRLoginCoordinator(opts.Gateway, broker),
-		sms:        NewSMSLoginCoordinator(opts.Gateway, broker),
+		opts:        opts,
+		auth:        newAuthManager(opts.AdminToken),
+		broker:      broker,
+		stateStore:  stateStore,
+		logger:      logger,
+		selfUpdater: NewSelfUpdater(broker, logger, desktopMode, opts.OnRequestRestart),
+		keepAlive:   NewKeepAliveManager(opts.Gateway, opts.Store, broker, opts.KeepAlive, stateStore),
+		qr:          NewQRLoginCoordinator(opts.Gateway, broker),
+		sms:         NewSMSLoginCoordinator(opts.Gateway, broker),
 	}
 	s.logger.Logf(LogInfo, "webui", "server initialized (version=%s, core=%s, listen=%s)", opts.Version, opts.CoreVersion, opts.ListenAddr)
 	s.handler = s.buildHandler()
@@ -246,6 +250,8 @@ func (s *Server) buildHandler() http.Handler {
 	mux.Handle("GET /api/v1/network/interfaces", s.requireAuth(http.HandlerFunc(s.handleNetworkInterfaces)))
 	mux.Handle("POST /api/v1/network/scan", s.requireAuth(http.HandlerFunc(s.handleNetworkScan)))
 	mux.Handle("GET /api/v1/update/check", s.requireAuth(http.HandlerFunc(s.handleUpdateCheck)))
+	mux.Handle("GET /api/v1/update/status", s.requireAuth(http.HandlerFunc(s.handleUpdateStatus)))
+	mux.Handle("POST /api/v1/update/apply", s.requireAuth(http.HandlerFunc(s.handleUpdateApply)))
 
 	mux.Handle("GET /api/v1/preferences", s.requireAuth(http.HandlerFunc(s.handlePreferencesGet)))
 	mux.Handle("PUT /api/v1/preferences", s.requireAuth(http.HandlerFunc(s.handlePreferencesPut)))

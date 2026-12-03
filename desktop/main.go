@@ -46,6 +46,8 @@ func run(args []string) int {
 		return 0
 	}
 
+	webui.CleanupOldExecutable()
+
 	paths, err := config.DefaultPaths()
 	if err != nil {
 		_, _ = fmt.Fprintf(os.Stderr, "ipgw-gui: resolve config paths: %v\n", err)
@@ -128,9 +130,10 @@ func run(args []string) int {
 		KeepAlive:       kaCfg,
 		Gateway:         svc,
 		Store:           svc.Store,
-		OnOpenDashboard: showMainWindow,
-		OpenPath:        openLocalPath,
-		Autostart:       autostartCtrl,
+		OnOpenDashboard:  showMainWindow,
+		OpenPath:         openLocalPath,
+		OnRequestRestart: quitApp,
+		Autostart:        autostartCtrl,
 		Window:          winCtrl,
 	})
 	if err != nil {

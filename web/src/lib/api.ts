@@ -34,6 +34,15 @@ export interface Preferences {
   close_to_tray: boolean;
   default_qr_provider: QRProvider;
   log_level?: LogLevel;
+  auto_check_update?: boolean;
+}
+
+export interface SelfUpdateStatus {
+  state: "idle" | "downloading" | "verifying" | "applying" | "restarting" | "done" | "error";
+  target_version?: string;
+  progress_percent: number;
+  message?: string;
+  error?: string;
 }
 
 export interface SystemInfo {
@@ -533,6 +542,12 @@ export const api = {
     }),
 
   checkUpdate: () => request<DualUpdateCheckResult>("/api/v1/update/check"),
+  getUpdateStatus: () => request<SelfUpdateStatus>("/api/v1/update/status"),
+  applyUpdate: (version: string) =>
+    request<SelfUpdateStatus>("/api/v1/update/apply", {
+      method: "POST",
+      body: JSON.stringify({ version }),
+    }),
 
   getSystemInfo: () => request<SystemInfo>("/api/v1/system/info"),
   openDesktopPath: (target: "config_dir" | "config_file" | "state_file" | "log_dir") =>

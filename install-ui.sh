@@ -7,21 +7,26 @@ COMPONENT="gui"
 VERSION="${IPGW_UI_VERSION:-}"
 BIN_DIR="${IPGW_UI_BIN_DIR:-$HOME/.local/bin}"
 APP_DIR="${IPGW_UI_APP_DIR:-$HOME/Applications}"
+UNINSTALL=0
+PURGE_UI_DATA=0
 
 usage() {
   cat <<'EOF'
-IPGW-Meta GUI / WebUI Installer (macOS & Linux)
+IPGW-Meta GUI / WebUI Installer & Uninstaller (macOS & Linux)
 
 Usage:
   install-ui.sh [--component gui|web|all] [--version ui-vX.Y.Z[-beta.N]]
                 [--bin-dir DIR] [--app-dir DIR]
+  install-ui.sh --uninstall [--component gui|web|all] [--purge-ui-data]
 
 Options:
-  --component   gui (default), web, or all
-  --version     UI release tag (e.g. ui-v0.1.0-beta.1); defaults to latest ui-v* release
-  --bin-dir     Directory for executables (default: ~/.local/bin)
-  --app-dir     macOS Applications directory for IPGW-Meta.app (default: ~/Applications)
-  --help        Show this help message
+  --component      gui (default), web, or all
+  --version        UI release tag (e.g. ui-v0.1.0-beta.3); defaults to latest ui-v* release
+  --bin-dir        Directory for executables (default: ~/.local/bin)
+  --app-dir        macOS Applications directory for IPGW-Meta.app (default: ~/Applications)
+  --uninstall      Uninstall installed GUI/WebUI binaries, shortcuts, and autostart entries
+  --purge-ui-data  With --uninstall: also remove webui-state.json & logs (preserves config.yaml & keyring)
+  --help           Show this help message
 EOF
 }
 
@@ -43,6 +48,14 @@ while (($# > 0)); do
       APP_DIR="${2:-}"
       shift 2
       ;;
+    --uninstall)
+      UNINSTALL=1
+      shift
+      ;;
+    --purge-ui-data)
+      PURGE_UI_DATA=1
+      shift
+      ;;
     --help|-h)
       usage
       exit 0
@@ -63,13 +76,6 @@ case "$COMPONENT" in
     ;;
 esac
 
-for cmd in curl tar; do
-  if ! command -v "$cmd" >/dev/null 2>&1; then
-    echo "Required command not found: $cmd" >&2
-    exit 2
-  fi
-done
-
 OS_RAW="$(uname -s)"
 ARCH_RAW="$(uname -m)"
 case "$OS_RAW" in
@@ -80,6 +86,51 @@ case "$OS_RAW" in
     exit 2
     ;;
 esac
+
+if ((UNINSTALL == 1)); then
+  echo "Uninstalling IPGW-Meta UI (component: ${COMPONENT})..."
+  if [[ "$COMPONENT" == "gui" || "$COMPONENT" == "all" ]]; then
+    pkill -x ipgw-gui >/dev/null 2>&1 || true
+    if [[ "$GOOS" == "darwin" ]]; then
+      rm -rf "${APP_DIR}/IPGW-Meta.app"
+      rm -f "$HOME/Library/LaunchAgents/io.github.unbalancedcat.ipgw-meta.plist"
+      echo "Removed ${APP_DIR}/IPGW-Meta.app and LaunchAgent."
+    else
+      rm -f "${BIN_DIR}/ipgw-gui" "${BIN_DIR}/ipgw-gui.old"
+      rm -f "$HOME/.local/share/applications/ipgw-meta.desktop"
+      rm -f "$HOME/.local/share/icons/hicolor/256x256/apps/ipgw-meta.png"
+      rm -f "$HOME/.config/autostart/ipgw-meta.desktop"
+      echo "Removed ${BIN_DIR}/ipgw-gui, desktop entry, icon, and autostart."
+    fi
+  fi
+  if [[ "$COMPONENT" == "web" || "$COMPONENT" == "all" ]]; then
+    pkill -x ipgw-web >/dev/null 2>&1 || true
+    rm -f "${BIN_DIR}/ipgw-web" "${BIN_DIR}/ipgw-web.old"
+    echo "Removed ${BIN_DIR}/ipgw-web."
+  fi
+  if ((PURGE_UI_DATA == 1)); then
+    if [[ "$GOOS" == "darwin" ]]; then
+      CFG_DIR="$HOME/Library/Application Support/ipgw-meta"
+    else
+      CFG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/ipgw-meta"
+    fi
+    rm -f "${CFG_DIR}/webui-state.json"
+    rm -rf "${CFG_DIR}/logs"
+    echo "Purged webui-state.json and logs (shared config.yaml & system keyring preserved)."
+  else
+    echo "Preserved user configuration (config.yaml, webui-state.json, logs, and system keyring)."
+  fi
+  echo "IPGW-Meta UI uninstall complete."
+  exit 0
+fi
+
+for cmd in curl tar; do
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    echo "Required command not found: $cmd" >&2
+    exit 2
+  fi
+done
+
 case "$ARCH_RAW" in
   x86_64|amd64)  GOARCH="amd64" ;;
   arm64|aarch64) GOARCH="arm64" ;;

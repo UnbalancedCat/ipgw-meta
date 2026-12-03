@@ -4,7 +4,9 @@ param(
     [string]$Component = 'gui',
     [string]$Version = $env:IPGW_UI_VERSION,
     [string]$InstallDir = $(if ($env:IPGW_UI_INSTALL_DIR) { $env:IPGW_UI_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\IPGW-Meta' }),
-    [switch]$NoShortcut
+    [switch]$NoShortcut,
+    [switch]$Uninstall,
+    [switch]$PurgeUIData
 )
 
 $ErrorActionPreference = 'Stop'
@@ -13,6 +15,61 @@ Set-StrictMode -Version Latest
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $Repo = 'UnbalancedCat/ipgw-meta'
+$UninstallRegPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\IPGW-Meta'
+$RunRegPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+
+function Invoke-Uninstall {
+    Write-Host "Uninstalling IPGW-Meta UI (Component: $Component)..."
+
+    if ($Component -eq 'gui' -or $Component -eq 'all') {
+        Get-Process -Name 'ipgw-gui' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 300
+        Remove-ItemProperty -Path $RunRegPath -Name 'IPGW-Meta' -ErrorAction SilentlyContinue
+        $ShortcutPath = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\IPGW-Meta.lnk'
+        Remove-Item -Path $ShortcutPath -Force -ErrorAction SilentlyContinue
+        Remove-Item -Path (Join-Path $InstallDir 'ipgw-gui.exe') -Force -ErrorAction SilentlyContinue
+        Remove-Item -Path (Join-Path $InstallDir 'ipgw-gui.exe.old') -Force -ErrorAction SilentlyContinue
+        Write-Host 'Removed ipgw-gui, Start Menu shortcut, and autostart entry.'
+    }
+
+    if ($Component -eq 'web' -or $Component -eq 'all') {
+        Get-Process -Name 'ipgw-web' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 300
+        Remove-Item -Path (Join-Path $InstallDir 'ipgw-web.exe') -Force -ErrorAction SilentlyContinue
+        Remove-Item -Path (Join-Path $InstallDir 'ipgw-web.exe.old') -Force -ErrorAction SilentlyContinue
+        $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+        if ($UserPath) {
+            $Filtered = ($UserPath -split ';' | Where-Object { $_ -and ($_ -ne $InstallDir) }) -join ';'
+            [Environment]::SetEnvironmentVariable('Path', $Filtered, 'User')
+        }
+        Write-Host 'Removed ipgw-web and user PATH entry.'
+    }
+
+    $HasGui = Test-Path (Join-Path $InstallDir 'ipgw-gui.exe')
+    $HasWeb = Test-Path (Join-Path $InstallDir 'ipgw-web.exe')
+    if (-not $HasGui -and -not $HasWeb) {
+        Remove-Item -Path $UninstallRegPath -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -Path (Join-Path $InstallDir 'uninstall-ui.ps1') -Force -ErrorAction SilentlyContinue
+        if ((Test-Path $InstallDir) -and ((Get-ChildItem -Path $InstallDir -Force | Measure-Object).Count -eq 0)) {
+            Remove-Item -Path $InstallDir -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    if ($PurgeUIData) {
+        $CfgDir = Join-Path $env:APPDATA 'ipgw-meta'
+        Remove-Item -Path (Join-Path $CfgDir 'webui-state.json') -Force -ErrorAction SilentlyContinue
+        Remove-Item -Path (Join-Path $CfgDir 'logs') -Recurse -Force -ErrorAction SilentlyContinue
+        Write-Host 'Purged UI state (webui-state.json) and logs. Shared config.yaml & Windows Credential Manager entries were preserved.'
+    } else {
+        Write-Host 'Preserved user configuration (config.yaml, webui-state.json, logs, and system credentials).'
+    }
+    Write-Host 'IPGW-Meta UI uninstall complete.'
+}
+
+if ($Uninstall) {
+    Invoke-Uninstall
+    return
+}
 
 if ([string]::IsNullOrWhiteSpace($Version)) {
     Write-Host 'Resolving latest IPGW-Meta UI release (ui-v*)...'
@@ -78,6 +135,7 @@ try {
         return $DstBin
     }
 
+    $GuiExe = $null
     if ($Component -eq 'gui' -or $Component -eq 'all') {
         $GuiExe = Install-Archive -ArchiveName 'ipgw-gui-windows-amd64.zip' -BinaryName 'ipgw-gui.exe'
         if (-not $NoShortcut) {
@@ -104,6 +162,33 @@ try {
             [Environment]::SetEnvironmentVariable('Path', $NewPath, 'User')
             Write-Host "Added $InstallDir to user PATH (reopen terminal to take effect)."
         }
+    }
+
+    # Save local uninstaller script & register per-user Windows Apps & Features entry (no admin required)
+    $UninstallScriptPath = Join-Path $InstallDir 'uninstall-ui.ps1'
+    try {
+        Invoke-WebRequest -Uri "$BaseUrl/install-ui.ps1" -OutFile $UninstallScriptPath -UseBasicParsing
+    } catch {
+        # Best-effort fallback if offline or invoked from local file
+        if ($PSCommandPath -and (Test-Path $PSCommandPath)) {
+            Copy-Item -Path $PSCommandPath -Destination $UninstallScriptPath -Force
+        }
+    }
+    if (Test-Path $UninstallScriptPath) {
+        $DisplayVer = $Version -replace '^ui-v', ''
+        $IconExe = if ($GuiExe) { $GuiExe } else { Join-Path $InstallDir 'ipgw-web.exe' }
+        New-Item -Path $UninstallRegPath -Force | Out-Null
+        Set-ItemProperty -Path $UninstallRegPath -Name 'DisplayName' -Value 'IPGW-Meta'
+        Set-ItemProperty -Path $UninstallRegPath -Name 'DisplayVersion' -Value $DisplayVer
+        Set-ItemProperty -Path $UninstallRegPath -Name 'Publisher' -Value 'IPGW-Meta'
+        Set-ItemProperty -Path $UninstallRegPath -Name 'InstallLocation' -Value $InstallDir
+        if (Test-Path $IconExe) {
+            Set-ItemProperty -Path $UninstallRegPath -Name 'DisplayIcon' -Value "$IconExe,0"
+        }
+        Set-ItemProperty -Path $UninstallRegPath -Name 'UninstallString' -Value "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$UninstallScriptPath`" -Uninstall -Component all"
+        Set-ItemProperty -Path $UninstallRegPath -Name 'NoModify' -Value 1 -Type DWord
+        Set-ItemProperty -Path $UninstallRegPath -Name 'NoRepair' -Value 1 -Type DWord
+        Write-Host 'Registered IPGW-Meta in Windows Installed Apps (per-user).'
     }
 
     Write-Host ''

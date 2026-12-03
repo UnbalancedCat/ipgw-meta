@@ -10,6 +10,7 @@
 - [架构决策记录（ADR）](architecture/decisions/README.md)
 - [认证能力矩阵](compatibility/auth-capabilities.md)
 - [CLI 参考](reference/cli.md)
+- [WebUI 与桌面端参考](reference/webui.md)
 - [Go SDK 参考](reference/go-sdk.md)
 - [JSON CLI 参考](reference/json-cli.md)
 - [配置迁移手册](operations/config-migration.md)

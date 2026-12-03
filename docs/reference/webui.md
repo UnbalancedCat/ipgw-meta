@@ -5,7 +5,21 @@ revision: 2026-12-02
 
 # WebUI 与自动重连参考（`ipgw-web`）
 
-`ipgw-web` 是面向本机浏览器、NAS、软路由与 Linux 服务器的无头纯 Go WebUI 服务，内嵌 React/Tailwind 前端，复用现有 `config.yaml` 与凭据托管提供者（`env` / `file` / `keyring`）。
+`ipgw-web` 是面向本机浏览器、NAS、软路由与 Linux 服务器的无头纯 Go WebUI 服务，内嵌 React/Tailwind 前端，复用现有 `config.yaml` 与凭据托管提供者（`env` / `file` / `keyring`）；桌面客户端 `ipgw-gui` 内嵌同一套服务与界面，并额外提供系统托盘、开机自启与本地目录快捷打开能力。
+
+## 界面一览
+
+| 总览与状态 | 多网卡扫描 |
+|---|---|
+| ![总览](../assets/screenshots/overview.png) | ![网络网卡](../assets/screenshots/network.png) |
+
+| 多网卡自动重连 | 分级脱敏日志 |
+|---|---|
+| ![自动重连](../assets/screenshots/reconnect.png) | ![运行日志](../assets/screenshots/logs.png) |
+
+| 设置、目录与备份 | 系统托盘快控 |
+|---|---|
+| ![设置与安全](../assets/screenshots/settings.png) | <img src="../assets/screenshots/tray.png" width="260" alt="托盘快控面板" /> |
 
 ## 一键安装（GUI / WebUI）
 
@@ -79,8 +93,8 @@ docker run -d --name ipgw-web \
 - `GET/POST /api/v1/sessions`、`POST /api/v1/sessions/kick`
 - `GET/POST /api/v1/account/summary`、`GET/POST /api/v1/account/usage?page=N`、`GET/POST /api/v1/account/bills?page=N`、`GET/POST /api/v1/account/recharges?page=N`
 - `GET /api/v1/network/interfaces`、`POST /api/v1/network/scan`
-- `GET /api/v1/update/check`：只读双版本线更新检查（客户端界面 `ui-v*` + 内置协议内核 `v1.x`，HTTPS-only）
-- `GET/PUT /api/v1/preferences`：读写无秘密本地偏好（`silent_start`、`close_to_tray`、`default_qr_provider`、`log_level`，持久化至 `webui-state.json`）
+- `GET /api/v1/update/check`、`GET /api/v1/update/status`、`POST /api/v1/update/apply`：只读双版本线更新检查（客户端界面 `ui-v*` + 内置协议内核 `v1.x`，HTTPS-only）及桌面/本机 WebUI 应用内 SHA256 校验自更新（Docker 模式自动禁用）
+- `GET/PUT /api/v1/preferences`：读写无秘密本地偏好（`silent_start`、`close_to_tray`、`default_qr_provider`、`log_level`、`auto_check_update`，持久化至 `webui-state.json`）
 - `GET/PUT /api/v1/keepalive`、`POST /api/v1/keepalive/rules`、`DELETE /api/v1/keepalive/rules/{id}`、`POST /api/v1/keepalive/trigger`：多网卡、多/同账号独立自动重连规则调度
 - `GET /api/v1/activities`：最近活动记录
 - `GET /api/v1/system/info`、`GET /api/v1/system/backup`、`POST /api/v1/system/restore`、`GET /api/v1/system/diagnostics`：运行模式识别（`desktop` / `local_web` / `docker`）、目录可写状态、无秘密配置备份/恢复与脱敏诊断摘要

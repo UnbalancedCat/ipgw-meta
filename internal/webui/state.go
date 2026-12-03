@@ -16,7 +16,10 @@ type Preferences struct {
 	CloseToTray       bool   `json:"close_to_tray"`
 	DefaultQRProvider string `json:"default_qr_provider"` // "neu" | "wechat"
 	LogLevel          string `json:"log_level"`           // "debug" | "info" | "warn" | "error"
+	AutoCheckUpdate   *bool  `json:"auto_check_update,omitempty"`
 }
+
+func boolPtr(v bool) *bool { return &v }
 
 func DefaultPreferences() Preferences {
 	return Preferences{
@@ -24,6 +27,7 @@ func DefaultPreferences() Preferences {
 		CloseToTray:       true,
 		DefaultQRProvider: "neu",
 		LogLevel:          "info",
+		AutoCheckUpdate:   boolPtr(true),
 	}
 }
 
@@ -35,6 +39,9 @@ func (p Preferences) normalized() Preferences {
 	case "debug", "info", "warn", "error":
 	default:
 		p.LogLevel = "info"
+	}
+	if p.AutoCheckUpdate == nil {
+		p.AutoCheckUpdate = boolPtr(true)
 	}
 	return p
 }

@@ -54,6 +54,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
+	webui.CleanupOldExecutable()
+
 	adminToken, err := loadAdminToken(*tokenFile)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "ipgw-web: %v\n", err)
@@ -76,25 +78,26 @@ func run(args []string, stdout, stderr io.Writer) int {
 	kaCfg.IntervalSeconds = *keepAliveInterval
 	kaCfg.AutoSwitch = *keepAliveAutoSwitch
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	srv, err := webui.NewServer(webui.Options{
-		ListenAddr:      strings.TrimSpace(*listenAddr),
-		AdminToken:      adminToken,
-		TrustProxyHTTPS: *trustProxyHTTPS,
-		Version:         version,
-		CoreVersion:     coreVersion,
-		ConfigBaseDir:   paths.BaseDir,
-		ConfigFilePath:  paths.ConfigFile,
-		KeepAlive:       kaCfg,
-		Gateway:         svc,
-		Store:           svc.Store,
+		ListenAddr:       strings.TrimSpace(*listenAddr),
+		AdminToken:       adminToken,
+		TrustProxyHTTPS:  *trustProxyHTTPS,
+		Version:          version,
+		CoreVersion:      coreVersion,
+		ConfigBaseDir:    paths.BaseDir,
+		ConfigFilePath:   paths.ConfigFile,
+		KeepAlive:        kaCfg,
+		Gateway:          svc,
+		Store:            svc.Store,
+		OnRequestRestart: stop,
 	})
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "ipgw-web: %v\n", err)
 		return 2
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	authMode := "disabled (loopback)"
 	if adminToken != "" {

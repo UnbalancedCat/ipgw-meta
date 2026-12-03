@@ -62,6 +62,7 @@ import {
   type QRPromptPayload,
   type QRProvider,
   type RechargeRecord,
+  type SelfUpdateStatus,
   type SMSCaptchaPayload,
   type SMSLoginStatus,
   type SystemInfo,
@@ -141,9 +142,11 @@ export default function App() {
     close_to_tray: true,
     default_qr_provider: "neu",
     log_level: "info",
+    auto_check_update: true,
   });
   const [systemInfo, setSystemInfo] = useState<SystemInfo | null>(null);
   const [logs, setLogs] = useState<LogSnapshot | null>(null);
+  const [selfUpdate, setSelfUpdate] = useState<SelfUpdateStatus | null>(null);
 
   const [sessions, setSessions] = useState<OnlineSession[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
@@ -259,6 +262,7 @@ export default function App() {
           close_to_tray: true,
           default_qr_provider: "neu" as QRProvider,
           log_level: "info" as LogLevel,
+          auto_check_update: true,
         })),
         api.listInterfaces().catch(() => ({ interfaces: [] as NetworkInterface[] })),
         api.getSystemInfo().catch(() => null),
@@ -278,6 +282,12 @@ export default function App() {
       setInterfaces(ifaceRes.interfaces ?? []);
       if (sysRes) setSystemInfo(sysRes);
       if (logRes) setLogs(logRes);
+      if (prefRes.auto_check_update !== false) {
+        api
+          .checkUpdate()
+          .then((res) => setUpdateInfo(res))
+          .catch(() => {});
+      }
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         setAuth((cur) => (cur ? { ...cur, authenticated: false } : cur));
@@ -427,6 +437,12 @@ export default function App() {
         }
       } catch {}
     });
+    es.addEventListener("update_progress", (ev) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data);
+        if (parsed?.data) setSelfUpdate(parsed.data as SelfUpdateStatus);
+      } catch {}
+    });
     return () => es.close();
   }, [auth?.authenticated, loadCoreData]);
 
@@ -563,7 +579,12 @@ export default function App() {
         return;
       }
     }
-    setSmsTargetUser(resolvedOverride || currentProfile?.username || "");
+    const targetUser = resolvedOverride || currentProfile?.username || "";
+    if (!bindIPOverride && status?.session === "online" && targetUser && status.username === targetUser) {
+      notify("info", `账号 ${targetUser} 当前已在线，无需重复登录`);
+      return;
+    }
+    setSmsTargetUser(targetUser);
     setSmsBindIP(bindIPOverride);
     setSmsCaptcha(null);
     setSmsStatus({ state: "starting", message: "正在获取官方图形验证码…" });
@@ -922,7 +943,7 @@ export default function App() {
       const res = await api.checkUpdate();
       setUpdateInfo(res);
       if (res.ui.update_available || res.core.update_available) {
-        notify("info", "发现可用新版本，请在设置页查看详情");
+        notify("info", "发现可用新版本，请在下方查看详情");
       } else {
         notify("info", "客户端界面与内置协议内核均已是最新状态");
       }
@@ -930,6 +951,15 @@ export default function App() {
       notify("error", err instanceof Error ? err.message : "检查更新失败");
     } finally {
       setUpdateChecking(false);
+    }
+  };
+
+  const handleApplySelfUpdate = async (targetVersion: string) => {
+    try {
+      const st = await api.applyUpdate(targetVersion);
+      setSelfUpdate(st);
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "启动应用内更新失败");
     }
   };
 
@@ -1201,7 +1231,7 @@ export default function App() {
                 type="button"
                 title={item.label}
                 onClick={() => setTab(item.key)}
-                className={`flex items-center rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                className={`relative flex items-center rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                   isCompactSidebar ? "justify-center px-2" : "gap-2.5 px-3"
                 } ${
                   tab === item.key
@@ -1211,6 +1241,14 @@ export default function App() {
               >
                 {item.icon}
                 {!isCompactSidebar && <span>{item.label}</span>}
+                {item.key === "settings" && updateInfo?.ui.update_available && (
+                  <span
+                    className={`h-2 w-2 rounded-full bg-amber-500 ${
+                      isCompactSidebar ? "absolute top-1.5 right-2" : "ml-auto"
+                    }`}
+                    title={`可更新至 ${updateInfo.ui.latest_version}`}
+                  />
+                )}
               </button>
             ))}
           </nav>
@@ -1318,7 +1356,7 @@ export default function App() {
                     </Badge>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    依据网关实时探测（PROTO-LOGIN-001），不以公网连通性替代认证状态
+                    实时同步校园网网关在线状态
                   </p>
                 </div>
                 <Button variant="outline" size="sm" onClick={() => void refreshStatus()} disabled={busy}>
@@ -2222,7 +2260,7 @@ export default function App() {
                         </Badge>
                       </div>
                       <div className="text-muted-foreground font-mono text-[11px]">
-                        网卡：{item.rule.bind_ip || "默认路由"} · Profile：{item.rule.profile || "默认"} · 间隔 {item.rule.interval_seconds}s · 自动切号：{item.rule.auto_switch ? "开" : "关"}
+                        网卡：{item.rule.bind_ip || "默认路由"} · 配置：{item.rule.profile || "默认"} · 间隔 {item.rule.interval_seconds}s · 自动切换账号：{item.rule.auto_switch ? "开" : "关"}
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
@@ -2316,7 +2354,7 @@ export default function App() {
                   id="new-rule-autoswitch"
                   checked={newRuleAutoSwitch}
                   onCheckedChange={setNewRuleAutoSwitch}
-                  label="异账号在线时自动注销并切换（默认关闭以防误踢）"
+                  label="检测到其他账号在线时自动注销并切换（默认关闭，防止误踢他人）"
                 />
                 <Button type="submit" size="sm">
                   <Plus className="h-3.5 w-3.5" />
@@ -2499,6 +2537,20 @@ export default function App() {
                       ]}
                     />
                   </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 px-5 py-3.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-medium">启动时自动检查更新</span>
+                    <span title="启动时静默检查新版本并在侧边栏显示提示圆点，不会自动重启" className="text-muted-foreground cursor-help">
+                      <HelpCircle className="h-3.5 w-3.5" />
+                    </span>
+                  </div>
+                  <Switch
+                    checked={prefs.auto_check_update !== false}
+                    ariaLabel="切换启动时自动检查更新"
+                    onCheckedChange={(next) => void handleSavePrefs({ ...prefs, auto_check_update: next })}
+                  />
                 </div>
               </div>
             </Card>
@@ -2685,6 +2737,24 @@ export default function App() {
                         {updateInfo.ui.latest_version ? `最新 (${updateInfo.ui.latest_version})` : "暂无 ui-v* 发布"}
                       </Badge>
                     ) : null}
+                    {updateInfo?.ui.update_available &&
+                      updateInfo.ui.latest_version &&
+                      systemInfo?.runtime_mode !== "docker" && (
+                        <Button
+                          size="sm"
+                          disabled={
+                            selfUpdate !== null &&
+                            ["downloading", "verifying", "applying", "restarting"].includes(selfUpdate.state)
+                          }
+                          onClick={() => void handleApplySelfUpdate(updateInfo.ui.latest_version ?? "")}
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          {selfUpdate &&
+                          ["downloading", "verifying", "applying", "restarting"].includes(selfUpdate.state)
+                            ? "更新中…"
+                            : "立即更新并重启"}
+                        </Button>
+                      )}
                     {updateInfo?.ui.release_url && (
                       <a
                         href={updateInfo.ui.release_url}
@@ -2698,6 +2768,31 @@ export default function App() {
                     )}
                   </div>
                 </div>
+
+                {selfUpdate && selfUpdate.state !== "idle" && (
+                  <div className="px-3.5 py-2.5 space-y-1.5 bg-muted/40">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className={selfUpdate.state === "error" ? "text-destructive" : "text-foreground"}>
+                        {selfUpdate.error ? `更新失败：${selfUpdate.error}` : selfUpdate.message}
+                      </span>
+                      <span className="font-mono text-muted-foreground">{selfUpdate.progress_percent}%</span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                      <div
+                        className={`h-full transition-all duration-200 ${
+                          selfUpdate.state === "error" ? "bg-destructive" : "bg-emerald-500"
+                        }`}
+                        style={{ width: `${Math.min(100, Math.max(0, selfUpdate.progress_percent))}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {systemInfo?.runtime_mode === "docker" && updateInfo?.ui.update_available && (
+                  <div className="px-3.5 py-2 text-[11px] text-muted-foreground bg-muted/20">
+                    容器模式请执行 <span className="font-mono">docker compose pull &amp;&amp; docker compose up -d</span> 完成升级。
+                  </div>
+                )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
                   <div className="flex items-center gap-2">
@@ -2729,7 +2824,7 @@ export default function App() {
             </Card>
 
             <Card className="p-5 space-y-3">
-              <h2 className="text-sm font-semibold">传输安全边界（SEC-TRANSPORT-001）</h2>
+              <h2 className="text-sm font-semibold">传输与凭据安全</h2>
               <div className="flex items-start gap-2.5 rounded-lg border border-border bg-muted/40 p-3 text-xs">
                 {auth.secure_credential_transport ? (
                   <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
@@ -2817,6 +2912,7 @@ export default function App() {
         open={oneTimeDialog !== null}
         mode={oneTimeDialog?.mode ?? "password"}
         bindIP={oneTimeDialog?.bindIP}
+        interfaces={interfaces}
         allowModeSwitch={oneTimeDialog?.allowModeSwitch}
         canSaveSecret={Boolean(auth.secure_credential_transport)}
         defaultUsername={
