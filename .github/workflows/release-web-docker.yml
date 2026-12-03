@@ -12,6 +12,8 @@ on:
       - "Dockerfile"
       - ".dockerignore"
       - "docker-compose.yml"
+      - "scripts/docker-entrypoint.sh"
+      - "docs/dockerhub.md"
       - ".github/workflows/release-web-docker.yml"
   workflow_dispatch:
     inputs:
@@ -48,6 +50,16 @@ jobs:
         run: |
           go vet ./...
           go test -race ./internal/webui/... ./cmd/ipgw-web/...
+      - name: Validate Docker Hub README size
+        shell: bash
+        run: |
+          set -euo pipefail
+          size=$(wc -c < docs/dockerhub.md)
+          echo "docs/dockerhub.md size: ${size} bytes"
+          if [ "${size}" -gt 25000 ]; then
+            echo "docs/dockerhub.md exceeds Docker Hub 25,000-byte limit (${size} bytes)" >&2
+            exit 1
+          fi
 
   docker:
     needs: test
@@ -69,10 +81,12 @@ jobs:
           SHORT_SHA="${GITHUB_SHA::7}"
 
           DOCKERHUB_ENABLED="false"
+          DOCKERHUB_REPO=""
           DOCKERHUB_IMAGE=""
           if [[ -n "${DOCKERHUB_USERNAME}" && -n "${DOCKERHUB_TOKEN}" ]]; then
             DOCKERHUB_ENABLED="true"
-            DOCKERHUB_IMAGE="docker.io/$(printf '%s' "${DOCKERHUB_USERNAME}" | tr '[:upper:]' '[:lower:]')/ipgw-meta"
+            DOCKERHUB_REPO="$(printf '%s' "${DOCKERHUB_USERNAME}" | tr '[:upper:]' '[:lower:]')/ipgw-meta"
+            DOCKERHUB_IMAGE="docker.io/${DOCKERHUB_REPO}"
           fi
 
           REF_TAG=""
@@ -115,6 +129,7 @@ jobs:
             echo "tags=${TAGS}"
             echo "version=${BUILD_VERSION}"
             echo "dockerhub_enabled=${DOCKERHUB_ENABLED}"
+            echo "dockerhub_repo=${DOCKERHUB_REPO}"
           } >> "$GITHUB_OUTPUT"
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
@@ -140,3 +155,12 @@ jobs:
             VERSION=${{ steps.tags.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Sync Docker Hub repository description
+        if: github.event_name != 'pull_request' && steps.tags.outputs.dockerhub_enabled == 'true'
+        uses: peter-evans/dockerhub-description@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ steps.tags.outputs.dockerhub_repo }}
+          short-description: "NEU Campus Network Authentication Headless WebUI & Multi-NIC Auto-Reconnect"
+          readme-filepath: ./docs/dockerhub.md

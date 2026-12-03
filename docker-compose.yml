@@ -1,8 +1,9 @@
 services:
   ipgw-web:
-    # 默认使用 Docker Hub 镜像；也可切换为 GHCR 备用源：
-    # image: ghcr.io/unbalancedcat/ipgw-meta/ipgw-web:${IPGW_IMAGE_TAG:-0.1.0-beta.3}
-    image: unbalancedcat/ipgw-meta:${IPGW_IMAGE_TAG:-0.1.0-beta.3}
+    # 默认使用 Docker Hub 预发布浮动标签 beta（正式版发布后可改为 latest，或锁定具体版本号如 0.1.4-beta）
+    # 也可切换为 GHCR 备用源：
+    # image: ghcr.io/unbalancedcat/ipgw-meta/ipgw-web:${IPGW_IMAGE_TAG:-beta}
+    image: unbalancedcat/ipgw-meta:${IPGW_IMAGE_TAG:-beta}
     container_name: ipgw-web
     restart: unless-stopped
     # 推荐 host 网络模式：容器可直接枚举宿主机真实网卡并完成校园网认证
@@ -12,9 +13,16 @@ services:
     #   - "${IPGW_WEB_PORT:-19234}:19234"
     environment:
       TZ: ${TZ:-Asia/Shanghai}
+      # 启动时自动修正 /data 属主与 0700 权限并降权为非 root 运行（禁止设为 0）
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      IPGW_WEB_PORT: ${IPGW_WEB_PORT:-19234}
       IPGW_WEB_LISTEN: "0.0.0.0:${IPGW_WEB_PORT:-19234}"
+      # 必填：请填入真实随机字符串（极空间/群晖等图形化 Compose 不会执行 $(openssl rand -hex 24)）
       IPGW_WEB_TOKEN: "${IPGW_WEB_TOKEN:?Please set a strong random IPGW_WEB_TOKEN in .env}"
-      # 可选：采用 env 凭据托管模式时取消注释
+      # 置于 Nginx Proxy Manager / Caddy / Nginx 等 HTTPS 反向代理后时取消注释：
+      # IPGW_WEB_TRUST_PROXY_HTTPS: "true"
+      # 可选：采用 env 凭据托管模式时取消注释：
       # IPGW_PASSWORD: "${IPGW_PASSWORD:-}"
     volumes:
       - ./data:/data

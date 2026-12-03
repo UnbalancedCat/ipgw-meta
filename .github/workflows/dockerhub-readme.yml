@@ -1,0 +1,56 @@
+name: Sync Docker Hub README
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "docs/dockerhub.md"
+      - ".github/workflows/dockerhub-readme.yml"
+  pull_request:
+    paths:
+      - "docs/dockerhub.md"
+      - ".github/workflows/dockerhub-readme.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Docker Hub README size & credentials
+        id: check
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          size=$(wc -c < docs/dockerhub.md)
+          echo "docs/dockerhub.md size: ${size} bytes"
+          if [ "${size}" -gt 25000 ]; then
+            echo "docs/dockerhub.md exceeds Docker Hub 25,000-byte limit (${size} bytes)" >&2
+            exit 1
+          fi
+          enabled="false"
+          repo=""
+          if [[ -n "${DOCKERHUB_USERNAME}" && -n "${DOCKERHUB_TOKEN}" ]]; then
+            enabled="true"
+            repo="$(printf '%s' "${DOCKERHUB_USERNAME}" | tr '[:upper:]' '[:lower:]')/ipgw-meta"
+          fi
+          {
+            echo "enabled=${enabled}"
+            echo "repo=${repo}"
+          } >> "$GITHUB_OUTPUT"
+      - name: Update Docker Hub repository description
+        if: github.event_name != 'pull_request' && steps.check.outputs.enabled == 'true'
+        uses: peter-evans/dockerhub-description@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ steps.check.outputs.repo }}
+          short-description: "NEU Campus Network Authentication Headless WebUI & Multi-NIC Auto-Reconnect"
+          readme-filepath: ./docs/dockerhub.md

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -168,8 +168,10 @@ export default function App() {
   const [updateChecking, setUpdateChecking] = useState(false);
 
   const [busy, setBusy] = useState(false);
+  const [loggingOutBindIP, setLoggingOutBindIP] = useState<string | null>(null);
   const [triggeringRule, setTriggeringRule] = useState<string | null>(null);
   const [toast, setToast] = useState<{ tone: "info" | "error"; text: string } | null>(null);
+  const accountCacheRef = useRef<Map<string, { data: unknown; expiresAt: number }>>(new Map());
 
   // Dialogs
   const [qrOpen, setQrOpen] = useState(false);
@@ -198,6 +200,7 @@ export default function App() {
   const [newName, setNewName] = useState("");
   const [newUser, setNewUser] = useState("");
   const [newProvider, setNewProvider] = useState<"env" | "file" | "keyring">("keyring");
+  const providerTouchedRef = useRef(false);
   const [newRef, setNewRef] = useState("");
   const [newSecret, setNewSecret] = useState("");
   const [newBindIP, setNewBindIP] = useState("");
@@ -214,6 +217,15 @@ export default function App() {
     () => profiles.find((p) => p.name === selectedProfile) ?? null,
     [profiles, selectedProfile]
   );
+
+  const localIPSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const iface of interfaces) {
+      if (iface.ip) set.add(iface.ip.trim());
+    }
+    if (status?.online_ip) set.add(status.online_ip.trim());
+    return set;
+  }, [interfaces, status?.online_ip]);
 
   const profileSelectOptions = useMemo(
     () =>
@@ -280,7 +292,12 @@ export default function App() {
       setPrefs(prefRes);
       setQrProvider(prefRes.default_qr_provider || "neu");
       setInterfaces(ifaceRes.interfaces ?? []);
-      if (sysRes) setSystemInfo(sysRes);
+      if (sysRes) {
+        setSystemInfo(sysRes);
+        if (sysRes.runtime_mode === "docker" && !providerTouchedRef.current) {
+          setNewProvider((cur) => (cur === "keyring" ? "file" : cur));
+        }
+      }
       if (logRes) setLogs(logRes);
       if (prefRes.auto_check_update !== false) {
         api
@@ -511,7 +528,12 @@ export default function App() {
           setStatus(res.status);
           setStatusError("");
         }
-        notify("info", `登录成功 (${res.outcome || "ok"})`);
+        if (res.outcome === "already_online") {
+          const onlineUser = res.status?.username || expectedUsernameOverride || currentProfile?.username || "";
+          notify("info", onlineUser ? `账号 ${onlineUser} 当前已在线，无需重复登录` : "当前账号已在线，无需重复登录");
+        } else {
+          notify("info", `登录成功 (${res.outcome || "ok"})`);
+        }
       }
     } catch (e) {
       if (method === "qr") setQrOpen(false);
@@ -646,15 +668,15 @@ export default function App() {
       setOneTimeDialog({ mode: method });
       return;
     }
+    if (
+      status?.session === "online" &&
+      currentProfile?.username &&
+      status.username === currentProfile.username
+    ) {
+      notify("info", `账号 ${status.username} 当前已在线，无需重复登录`);
+      return;
+    }
     if (method === "qr") {
-      if (
-        status?.session === "online" &&
-        currentProfile?.username &&
-        status.username === currentProfile.username
-      ) {
-        notify("info", `账号 ${status.username} 当前已在线，无需重复扫码`);
-        return;
-      }
       void executeLogin("qr");
       return;
     }
@@ -868,12 +890,29 @@ export default function App() {
     startKick();
   };
 
-  const executeLoadAccount = async (password?: string) => {
+  const ACCOUNT_CACHE_TTL_MS = 3 * 60 * 1000;
+
+  const getAccountCacheKey = (kind: "summary" | "usage" | "bills" | "recharges", page: number) =>
+    `${selectedProfile || "__default__"}:${kind}:${page}`;
+
+  const executeLoadAccount = async (password?: string, forceRefresh = false) => {
+    const cacheKey = getAccountCacheKey("summary", 1);
+    if (!forceRefresh) {
+      const cached = accountCacheRef.current.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        setAccount(cached.data as AccountSummary);
+        return;
+      }
+    }
     setAccountLoading(true);
     try {
       const res = await api.accountSummary(selectedProfile || undefined, password);
+      accountCacheRef.current.set(cacheKey, {
+        data: res,
+        expiresAt: Date.now() + ACCOUNT_CACHE_TTL_MS,
+      });
       setAccount(res);
-      notify("info", "账户信息已更新");
+      if (forceRefresh) notify("info", "账户信息已更新");
     } catch (err) {
       notify("error", err instanceof Error ? err.message : "加载账户信息失败");
     } finally {
@@ -881,27 +920,63 @@ export default function App() {
     }
   };
 
-  const handleLoadAccountClick = () => {
-    runWithPromptIfNeeded("查询账户套餐与余额", executeLoadAccount);
+  const handleLoadAccountClick = (forceRefresh = true) => {
+    runWithPromptIfNeeded("查询账户套餐与余额", (pw) => executeLoadAccount(pw, forceRefresh));
   };
 
-  const loadAccountHistory = (kind: "usage" | "bills" | "recharges", page: number) => {
+  const loadAccountHistory = (
+    kind: "usage" | "bills" | "recharges",
+    page: number,
+    forceRefresh = false
+  ) => {
+    const cacheKey = getAccountCacheKey(kind, page);
+    if (!forceRefresh) {
+      const cached = accountCacheRef.current.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        if (kind === "usage") {
+          setUsagePage(page);
+          setUsageRecords(cached.data as UsageRecord[]);
+        } else if (kind === "bills") {
+          setBillsPage(page);
+          setBillRecords(cached.data as BillRecord[]);
+        } else {
+          setRechargesPage(page);
+          setRechargeRecords(cached.data as RechargeRecord[]);
+        }
+        return;
+      }
+    }
     const label = kind === "usage" ? "查询上网明细" : kind === "bills" ? "查询结算账单" : "查询缴费记录";
     runWithPromptIfNeeded(label, async (password) => {
       setAccountLoading(true);
       try {
         if (kind === "usage") {
           const res = await api.accountUsage(page, selectedProfile || undefined, password);
+          const records = res.records ?? [];
+          accountCacheRef.current.set(getAccountCacheKey("usage", res.page), {
+            data: records,
+            expiresAt: Date.now() + ACCOUNT_CACHE_TTL_MS,
+          });
           setUsagePage(res.page);
-          setUsageRecords(res.records ?? []);
+          setUsageRecords(records);
         } else if (kind === "bills") {
           const res = await api.accountBills(page, selectedProfile || undefined, password);
+          const records = res.records ?? [];
+          accountCacheRef.current.set(getAccountCacheKey("bills", res.page), {
+            data: records,
+            expiresAt: Date.now() + ACCOUNT_CACHE_TTL_MS,
+          });
           setBillsPage(res.page);
-          setBillRecords(res.records ?? []);
+          setBillRecords(records);
         } else {
           const res = await api.accountRecharges(page, selectedProfile || undefined, password);
+          const records = res.records ?? [];
+          accountCacheRef.current.set(getAccountCacheKey("recharges", res.page), {
+            data: records,
+            expiresAt: Date.now() + ACCOUNT_CACHE_TTL_MS,
+          });
           setRechargesPage(res.page);
-          setRechargeRecords(res.records ?? []);
+          setRechargeRecords(records);
         }
       } catch (err) {
         notify("error", err instanceof Error ? err.message : `${label}失败`);
@@ -909,6 +984,50 @@ export default function App() {
         setAccountLoading(false);
       }
     });
+  };
+
+  useEffect(() => {
+    if (
+      tab !== "account" ||
+      !auth?.authenticated ||
+      !currentProfile ||
+      currentProfile.credential.provider === "prompt"
+    ) {
+      return;
+    }
+    if (accountSubTab === "summary") {
+      void executeLoadAccount(undefined, false);
+    } else if (accountSubTab === "usage") {
+      loadAccountHistory("usage", usagePage, false);
+    } else if (accountSubTab === "bills") {
+      loadAccountHistory("bills", billsPage, false);
+    } else {
+      loadAccountHistory("recharges", rechargesPage, false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, accountSubTab, selectedProfile, auth?.authenticated]);
+
+  const handleNetworkLogout = async (bindIP: string) => {
+    setLoggingOutBindIP(bindIP);
+    try {
+      const res = await api.logout(selectedProfile || undefined, bindIP);
+      setScanResults((prev) =>
+        prev.map((item) =>
+          item.interface.ip === bindIP
+            ? { ...item, status: res.status, error: undefined }
+            : item
+        )
+      );
+      if (status?.online_ip === bindIP) {
+        setStatus(res.status);
+        setStatusError("");
+      }
+      notify("info", `网卡 ${bindIP} 已下线 (${res.outcome})`);
+    } catch (e) {
+      notify("error", e instanceof Error ? e.message : `网卡 ${bindIP} 下线失败`);
+    } finally {
+      setLoggingOutBindIP(null);
+    }
   };
 
   const loadNetworkInterfaces = async () => {
@@ -1274,22 +1393,6 @@ export default function App() {
                 )}
               </Button>
             )}
-            {!isCompactSidebar && auth.auth_required && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={async () => {
-                  try {
-                    await api.logoutSession();
-                    setAuth({ ...auth, authenticated: false });
-                  } catch (err) {
-                    notify("error", err instanceof Error ? err.message : "退出失败");
-                  }
-                }}
-              >
-                退出
-              </Button>
-            )}
           </div>
         </div>
       </aside>
@@ -1300,14 +1403,14 @@ export default function App() {
           <header
             onMouseDown={handleTopBarMouseDown}
             onDoubleClick={() => void api.windowAction("maximize")}
-            className="h-9 shrink-0 flex items-center justify-end px-2 select-none"
+            className="h-9 shrink-0 flex items-center justify-end pl-2 pr-0 select-none"
           >
-            <div className="flex items-center gap-0.5">
+            <div className="flex items-stretch h-full">
               <button
                 type="button"
                 onClick={() => void api.windowAction("minimize")}
                 title="最小化"
-                className="flex h-7 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                className="flex h-full w-11 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
               >
                 <Minus className="h-3.5 w-3.5" />
               </button>
@@ -1315,7 +1418,7 @@ export default function App() {
                 type="button"
                 onClick={() => void api.windowAction("maximize")}
                 title="最大化 / 还原"
-                className="flex h-7 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                className="flex h-full w-11 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
               >
                 <Square className="h-3 w-3" />
               </button>
@@ -1323,7 +1426,7 @@ export default function App() {
                 type="button"
                 onClick={() => void api.windowAction("close")}
                 title={prefs.close_to_tray ? "隐藏到托盘" : "退出应用"}
-                className="flex h-7 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive hover:text-destructive-foreground transition-colors cursor-pointer"
+                className="flex h-full w-11 items-center justify-center text-muted-foreground hover:bg-destructive hover:text-destructive-foreground transition-colors cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -1395,7 +1498,7 @@ export default function App() {
                     ) : online ? (
                       <button
                         type="button"
-                        onClick={handleLoadAccountClick}
+                        onClick={() => handleLoadAccountClick(true)}
                         disabled={accountLoading}
                         className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer disabled:opacity-50"
                       >
@@ -1420,7 +1523,7 @@ export default function App() {
                     ) : online ? (
                       <button
                         type="button"
-                        onClick={handleLoadAccountClick}
+                        onClick={() => handleLoadAccountClick(true)}
                         disabled={accountLoading}
                         className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer disabled:opacity-50"
                       >
@@ -1485,21 +1588,22 @@ export default function App() {
 
             {/* Auto-Reconnect & Activity Grid (fixed equal height h-64) */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <Card className="p-5 h-64 flex flex-col gap-3">
-                <div className="flex items-center justify-between shrink-0">
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck className="h-4 w-4 text-emerald-500" />
-                    <h3 className="text-sm font-semibold">自动重连</h3>
-                    <Badge tone={kaTone}>
+              <Card className="@container p-5 h-64 flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2 shrink-0 min-w-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <ShieldCheck className="h-4 w-4 text-emerald-500 shrink-0" />
+                    <h3 className="text-sm font-semibold whitespace-nowrap shrink-0">自动重连</h3>
+                    <Badge tone={kaTone} className="whitespace-nowrap shrink-0 tabular-nums">
                       {keepAlive && keepAlive.enabled_count > 0
                         ? `运行中 ${keepAlive.online_count}/${keepAlive.enabled_count}`
                         : "已关闭"}
                     </Badge>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1 shrink-0">
                     <Button
                       size="sm"
                       variant="ghost"
+                      className="whitespace-nowrap px-2"
                       onClick={() => setTab("reconnect")}
                     >
                       管理规则
@@ -1507,13 +1611,16 @@ export default function App() {
                     <Button
                       size="sm"
                       variant="outline"
+                      className="whitespace-nowrap px-2"
+                      title="立即检测"
+                      aria-label="立即检测"
                       disabled={!keepAlive || keepAlive.enabled_count === 0 || busy || triggeringRule === "__all__"}
                       onClick={async () => {
                         setTriggeringRule("__all__");
                         try {
                           const snap = await api.triggerKeepAlive();
                           setKeepAlive(snap);
-                          notify("info", "已触发全部启用规则立即探测");
+                          notify("info", "已触发全部启用规则立即检测");
                         } catch (err) {
                           notify("error", err instanceof Error ? err.message : "触发失败");
                         } finally {
@@ -1521,8 +1628,8 @@ export default function App() {
                         }
                       }}
                     >
-                      <RefreshCw className={`h-3.5 w-3.5 ${triggeringRule === "__all__" ? "animate-spin" : ""}`} />
-                      立即探测
+                      <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${triggeringRule === "__all__" ? "animate-spin" : ""}`} />
+                      <span className="hidden @[420px]:inline">立即检测</span>
                     </Button>
                   </div>
                 </div>
@@ -1708,22 +1815,31 @@ export default function App() {
                 />
                 <Select
                   value={newProvider}
-                  onValueChange={(v) => setNewProvider(v as "env" | "file" | "keyring")}
+                  onValueChange={(v) => {
+                    providerTouchedRef.current = true;
+                    setNewProvider(v as "env" | "file" | "keyring");
+                  }}
                   options={[
                     {
                       value: "env",
                       label: "env（环境变量名）",
-                      description: "推荐 NAS / Docker 容器场景",
+                      description: "推荐 NAS / Docker 环境变量托管",
                     },
                     {
                       value: "file",
                       label: "file（0600 权限密钥文件）",
-                      description: "相对 config.yaml 所在目录",
+                      description:
+                        systemInfo?.runtime_mode === "docker"
+                          ? "推荐 Docker / NAS，自动保存为 0600 受限文件"
+                          : "相对 config.yaml 所在目录",
                     },
                     {
                       value: "keyring",
                       label: "keyring（系统钥匙串引用）",
-                      description: "推荐个人桌面电脑",
+                      description:
+                        systemInfo?.runtime_mode === "docker"
+                          ? "Docker 容器不可用（无系统钥匙串，请选 file 或 env）"
+                          : "推荐个人桌面电脑",
                     },
                   ]}
                   className="w-full"
@@ -1755,11 +1871,42 @@ export default function App() {
                     disabled={!auth.secure_credential_transport}
                   />
                 )}
-                <Input
-                  placeholder="可选：绑定出站 IPv4（如 10.x.x.x）"
-                  value={newBindIP}
-                  onChange={(e) => setNewBindIP(e.target.value)}
-                />
+                <div className="flex items-center gap-2">
+                  <Input
+                    placeholder="可选：绑定出站 IPv4（可手填或右侧选网卡）"
+                    value={newBindIP}
+                    onChange={(e) => setNewBindIP(e.target.value)}
+                    className="flex-1 min-w-0"
+                  />
+                  {interfaces.length > 0 && (
+                    <Select
+                      value={
+                        newBindIP === ""
+                          ? "__none__"
+                          : interfaces.some((i) => i.ip === newBindIP)
+                          ? newBindIP
+                          : "__custom__"
+                      }
+                      onValueChange={(val) => {
+                        if (val === "__none__") setNewBindIP("");
+                        else if (val !== "__custom__") setNewBindIP(val);
+                      }}
+                      options={[
+                        { value: "__none__", label: "不绑定", description: "走系统默认路由" },
+                        ...interfaces.map((iface) => ({
+                          value: iface.ip,
+                          label: iface.name,
+                          description: iface.ip,
+                        })),
+                        ...(newBindIP && !interfaces.some((i) => i.ip === newBindIP)
+                          ? [{ value: "__custom__", label: "自定义 IP", description: newBindIP }]
+                          : []),
+                      ]}
+                      placeholder="选网卡"
+                      className="w-36 shrink-0"
+                    />
+                  )}
+                </div>
                 <div className="flex items-center justify-between px-1">
                   <Checkbox
                     id="new-profile-default"
@@ -1833,7 +1980,16 @@ export default function App() {
                     {sessions.map((s) => (
                       <tr key={s.id} className="border-b border-border/60">
                         <td className="py-2.5 pr-3 font-mono">{s.id}</td>
-                        <td className="py-2.5 pr-3 font-mono">{s.ip}</td>
+                        <td className="py-2.5 pr-3 font-mono">
+                          <div className="inline-flex items-center gap-1.5">
+                            <span>{s.ip}</span>
+                            {localIPSet.has(s.ip.trim()) && (
+                              <Badge tone="success" className="whitespace-nowrap">
+                                本机
+                              </Badge>
+                            )}
+                          </div>
+                        </td>
                         <td className="py-2.5 pr-3">
                           {s.started_at ? new Date(s.started_at).toLocaleString() : "--"}
                         </td>
@@ -1883,10 +2039,10 @@ export default function App() {
                   size="sm"
                   variant="outline"
                   onClick={() => {
-                    if (accountSubTab === "summary") handleLoadAccountClick();
-                    else if (accountSubTab === "usage") loadAccountHistory("usage", usagePage);
-                    else if (accountSubTab === "bills") loadAccountHistory("bills", billsPage);
-                    else loadAccountHistory("recharges", rechargesPage);
+                    if (accountSubTab === "summary") handleLoadAccountClick(true);
+                    else if (accountSubTab === "usage") loadAccountHistory("usage", usagePage, true);
+                    else if (accountSubTab === "bills") loadAccountHistory("bills", billsPage, true);
+                    else loadAccountHistory("recharges", rechargesPage, true);
                   }}
                   disabled={accountLoading}
                 >
@@ -2195,18 +2351,16 @@ export default function App() {
                               }
                             >
                               <LogIn className="h-3.5 w-3.5" />
-                              此网卡登录
+                              登录
                             </Button>
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={() => {
-                                setNewBindIP(item.interface.ip);
-                                setTab("profiles");
-                                notify("info", `已将 ${item.interface.ip} 填入新建 Profile 的绑定 IP`);
-                              }}
+                              disabled={loggingOutBindIP === item.interface.ip || busy}
+                              onClick={() => void handleNetworkLogout(item.interface.ip)}
                             >
-                              填入绑定 IP
+                              <LogOut className="h-3.5 w-3.5" />
+                              {loggingOutBindIP === item.interface.ip ? "下线中…" : "下线"}
                             </Button>
                           </div>
                         </td>
@@ -2843,6 +2997,32 @@ export default function App() {
                 </div>
               </div>
             </Card>
+
+            {auth.auth_required && (
+              <Card className="p-5 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold">WebUI 会话</h2>
+                  <p className="text-xs text-muted-foreground">
+                    退出当前浏览器的控制台登录状态，下次访问需重新输入 Admin Token。
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={async () => {
+                    try {
+                      await api.logoutSession();
+                      setAuth({ ...auth, authenticated: false });
+                    } catch (err) {
+                      notify("error", err instanceof Error ? err.message : "退出失败");
+                    }
+                  }}
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  退出控制台
+                </Button>
+              </Card>
+            )}
           </div>
         )}
         </div>

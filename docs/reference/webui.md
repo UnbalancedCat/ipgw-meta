@@ -44,6 +44,8 @@ UI 与 WebUI 使用独立的 `ui-v*` 版本线，提供独立安装脚本（不�
 | `--config` | `IPGW_CONFIG` | 用户默认配置路径 | `config.yaml` 路径 |
 | `--token-file` | `IPGW_WEB_TOKEN` | 无 | Admin Token 来源（禁止通过命令行参数明文传 Token） |
 | `--trust-proxy-https` | `IPGW_WEB_TRUST_PROXY_HTTPS` | `false` | 置于 HTTPS 反向代理后时信任 `X-Forwarded-Proto: https` |
+| — | `IPGW_WEB_PORT` | `19234` | Docker 镜像与 Compose 端口变量（同时用于容器健康检查） |
+| — | `PUID` / `PGID` | `1000` / `1000` | Docker 镜像运行 UID/GID（禁止为 `0`），启动时自动修正 `/data` 属主与 `0700` 权限后降权运行 |
 | `--keepalive` | — | `false` | 启动时自动开启后台自动重连 |
 | `--keepalive-profile` | — | 默认 Profile | 自动重连目标配置名 |
 | `--keepalive-interval` | — | `60` | 网关 `Status()` 探测间隔（秒，最小 `15`） |
@@ -54,13 +56,20 @@ UI 与 WebUI 使用独立的 `ui-v*` 版本线，提供独立安装脚本（不�
 
 ### Docker Compose（推荐）
 
-仓库根目录已提供 [`docker-compose.yml`](../../docker-compose.yml) 与 [`.env.example`](../../.env.example)：
+仓库根目录已提供 [`docker-compose.yml`](../../docker-compose.yml) 与 [`.env.example`](../../.env.example)，Docker Hub 精简说明见 [`docs/dockerhub.md`](../dockerhub.md)：
 
 ```bash
 cp .env.example .env
-# 编辑 .env 设置强随机 IPGW_WEB_TOKEN（可用 openssl rand -hex 24 生成）
+# 编辑 .env 设置强随机 IPGW_WEB_TOKEN（先在终端运行 openssl rand -hex 24 再粘贴真实值）
 docker compose up -d
 ```
+
+**镜像标签与升级**：
+- 预发布阶段默认使用浮动标签 `beta`（自动指向最新 `ui-v*` 预发布版本；发布正式版时不会更新 `beta`）；正式版发布后可切换为 `latest` / `X.Y`，或锁定具体版本（如 `0.1.4-beta`）。
+- Docker 不会自动替换本地缓存的浮动标签，升级时执行：
+  ```bash
+  docker compose pull && docker compose up -d
+  ```
 
 ### 单条 `docker run`
 
@@ -69,16 +78,44 @@ docker compose up -d
 ```bash
 docker run -d --name ipgw-web \
   --network host \
+  -e PUID=1000 \
+  -e PGID=1000 \
   -e IPGW_WEB_LISTEN=0.0.0.0:19234 \
   -e IPGW_WEB_TOKEN="replace-with-strong-random-token" \
   -e IPGW_PASSWORD="your-campus-password" \
   -v /path/to/ipgw-data:/data \
-  unbalancedcat/ipgw-meta:0.1.0-beta.3 \
+  unbalancedcat/ipgw-meta:beta \
   --keepalive
 ```
 
+### NAS 图形化部署注意事项（极空间 / 群晖 / 威联通）
+
+1. **勿直接粘贴 `$(openssl rand -hex 24)`**：图形化 Compose 界面不会执行 shell 命令替换，请先在终端生成随机字符串再粘贴真实值。排查容器内实际生效的 Token 可在容器终端执行 `printenv IPGW_WEB_TOKEN`。
+2. **`/data` 权限自动修正与兜底**：容器入口脚本会按 `PUID`/`PGID`（默认 `1000:1000`，拒绝 `0`）自动对 `/data` 执行 `chown` + `chmod 700` 再降权运行。若使用旧版镜像或显式 `--user` 触发 `open config: config directory is not owned by the current user`，可在容器 `root` 终端执行 `chown -R 1000:1000 /data && chmod 700 /data`（旧版 `0.1.0-beta.3` 为 `chown -R ipgw:ipgw /data && chmod 700 /data`）。
+3. **Docker 容器无系统钥匙串（`keyring`）**：无头容器内不支持 `keyring`，新增 Profile 请选 **`file`**（自动存为 `/data/secrets/` 下 `0600` 权限受限文件）或 **`env`**（通过环境变量托管）。
+
+### 反向代理 HTTPS 配置（Nginx Proxy Manager / Caddy / Nginx）
+
 > [!IMPORTANT]
-> 局域网明文 HTTP 访问时，`ipgw-web` 会自动启用凭据写保护（拒绝通过网页表单提交明文密码）。推荐通过环境变量 `env` 或 `0600` 权限 `file` 托管密码，或通过 HTTPS 反向代理访问。
+> 局域网明文 HTTP 访问时，`ipgw-web` 会自动启用凭据写保护（拒绝通过网页表单提交明文密码）。推荐通过环境变量 `env`、`file` 托管密码，或配置 HTTPS 反向代理访问。
+
+1. 在 Compose 的 `environment` 中开启 `IPGW_WEB_TRUST_PROXY_HTTPS: "true"` 并重建容器。
+2. 若使用 **Nginx Proxy Manager（NPM）**，尤其是通过**非标准 HTTPS 端口（如 `:8443`）**访问时，NPM 默认的 `proxy_set_header Host $host;` 会丢弃端口号，导致同源校验报 `cross-origin mutating request rejected`。请保持「自定义位置」为空，并在 **「高级（Advanced）」** 标签页填入：
+
+```nginx
+location ~ ^/ {
+    proxy_pass http://<NAS内网IP或目标主机>:19234;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_buffering off;
+}
+```
+
+- `proxy_pass` 末尾**不要加 `/`**；`proxy_buffering off;` 用于保证 `/api/v1/events` SSE 实时推送不被缓冲。
+- 不要在 NPM「自定义位置 `/`」中重复写 `proxy_set_header Host $http_host;`（会与 NPM 模板自带的 `Host $host` 产生重复 `Host` 头，导致 Go 返回 `400 Bad Request`），也不要用 `location ^~ /`（会触发 `duplicate location "/"` 导致站点离线）。
 
 ## HTTP / SSE API 契约（`/api/v1`）
 
