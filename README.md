@@ -89,24 +89,24 @@ IPGW-Meta 是原版 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的新一代�
 **Windows (PowerShell)：**
 ```powershell
 # 安装桌面客户端 ipgw-gui（如需安装 WebUI 可加 -Component web 或 -Component all）
-irm https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/ui-beta/install-ui.ps1 | iex
+irm https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.ps1 | iex
 
 # 卸载（也可直接在 Windows「设置 → 应用 → 已安装的应用」中卸载，默认保留共享配置与凭据）
-irm https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/ui-beta/install-ui.ps1 | iex # 或运行安装目录下 uninstall-ui.ps1 -Uninstall
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.ps1))) -Uninstall -Component all
 ```
 
 **Linux / macOS：**
 ```shell
 # 安装桌面客户端 ipgw-gui（如需安装 WebUI 可加 --component web 或 all）
-curl -fsSL https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/ui-beta/install-ui.sh | bash
+curl -fsSL https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.sh | bash
 
 # 卸载（默认保留 config.yaml 与系统钥匙串；加 --purge-ui-data 可同时清理 UI 偏好与日志）
-curl -fsSL https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/ui-beta/install-ui.sh | bash -s -- --uninstall --component all
+curl -fsSL https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.sh | bash -s -- --uninstall --component all
 ```
 
 ### 2. NAS / 软路由 Docker Compose 部署（默认端口 `19234`）
 
-仓库根目录已提供 [`docker-compose.yml`](docker-compose.yml) 与 [`.env.example`](.env.example)：
+仓库根目录已提供 [`docker-compose.yml`](docker-compose.yml) 与 [`.env.example`](.env.example)（镜像同时发布至 Docker Hub `unbalancedcat/ipgw-meta` 与 GHCR `ghcr.io/unbalancedcat/ipgw-meta/ipgw-web`）：
 
 ```shell
 cp .env.example .env   # 编辑 .env 设置强随机 IPGW_WEB_TOKEN

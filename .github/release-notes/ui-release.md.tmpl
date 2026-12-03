@@ -46,11 +46,11 @@ docker run -d --name ipgw-web \
   -e IPGW_WEB_LISTEN=0.0.0.0:19234 \
   -e IPGW_WEB_TOKEN="replace-with-strong-random-token" \
   -v /path/to/ipgw-data:/data \
-  ghcr.io/unbalancedcat/ipgw-meta/ipgw-web:__VER__ \
+  unbalancedcat/ipgw-meta:__VER__ \
   --keepalive
 ```
 
-也支持使用仓库根目录的 `docker-compose.yml` 与 `.env.example` 启动，详见 [WebUI 参考文档](https://github.com/UnbalancedCat/ipgw-meta/blob/ui-beta/docs/reference/webui.md)。
+> 同步提供 GHCR 镜像源：`ghcr.io/unbalancedcat/ipgw-meta/ipgw-web:__VER__`。也支持使用仓库根目录的 `docker-compose.yml` 与 `.env.example` 启动，详见 [WebUI 参考文档](https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/reference/webui.md)。
 
 ---
 

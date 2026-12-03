@@ -28,12 +28,12 @@ UI 与 WebUI 使用独立的 `ui-v*` 版本线，提供独立安装脚本（不�
 - **Windows (PowerShell)**：
   ```powershell
   # 安装桌面客户端（默认 gui；可传 -Component web 或 all）
-  irm https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/ui-beta/install-ui.ps1 | iex
+  irm https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.ps1 | iex
   ```
 - **Linux / macOS**：
   ```bash
   # 安装桌面客户端（默认 gui；可传 --component web 或 all）
-  curl -fsSL https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/ui-beta/install-ui.sh | bash
+  curl -fsSL https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.sh | bash
   ```
 
 ## 启动参数与环境变量
@@ -64,6 +64,8 @@ docker compose up -d
 
 ### 单条 `docker run`
 
+镜像同时发布至 Docker Hub（`unbalancedcat/ipgw-meta`）与 GHCR（`ghcr.io/unbalancedcat/ipgw-meta/ipgw-web`）：
+
 ```bash
 docker run -d --name ipgw-web \
   --network host \
@@ -71,7 +73,7 @@ docker run -d --name ipgw-web \
   -e IPGW_WEB_TOKEN="replace-with-strong-random-token" \
   -e IPGW_PASSWORD="your-campus-password" \
   -v /path/to/ipgw-data:/data \
-  ghcr.io/unbalancedcat/ipgw-meta/ipgw-web:0.1.0-beta.1 \
+  unbalancedcat/ipgw-meta:0.1.0-beta.3 \
   --keepalive
 ```
 

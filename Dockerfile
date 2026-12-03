@@ -20,7 +20,7 @@ FROM alpine:3.21
 LABEL org.opencontainers.image.title="IPGW-Meta WebUI" \
       org.opencontainers.image.description="NEU Campus Network Authentication Headless WebUI & Multi-NIC Auto-Reconnect" \
       org.opencontainers.image.source="https://github.com/UnbalancedCat/ipgw-meta" \
-      org.opencontainers.image.documentation="https://github.com/UnbalancedCat/ipgw-meta/blob/ui-beta/docs/reference/webui.md" \
+      org.opencontainers.image.documentation="https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/reference/webui.md" \
       org.opencontainers.image.licenses="MIT"
 RUN apk add --no-cache ca-certificates tzdata \
     && addgroup -S ipgw && adduser -S -G ipgw ipgw \
