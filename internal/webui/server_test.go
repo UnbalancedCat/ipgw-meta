@@ -329,3 +329,36 @@ func TestQRPayloadNeverLeaksIntoStatusOrActivities(t *testing.T) {
 		t.Fatal("QR canary leaked into activities history")
 	}
 }
+
+func TestLoginAlreadyOnlineDoesNotRecordActivity(t *testing.T) {
+	gw := &fakeGateway{
+		onLogin: func(_ context.Context, _ app.LoginOptions) (ipgw.LoginResult, error) {
+			return ipgw.LoginResult{
+				Outcome: ipgw.LoginAlreadyOnline,
+				Status:  ipgw.Status{Network: ipgw.NetworkReachable, Session: ipgw.SessionOnline, Username: "20260001"},
+			}, nil
+		},
+	}
+	srv, err := NewServer(Options{
+		ListenAddr: "127.0.0.1:19234",
+		Gateway:    gw,
+		Store:      newFakeStore(),
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/login", strings.NewReader(`{"method":"key"}`))
+	req.RemoteAddr = "127.0.0.1:54321"
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	for _, act := range srv.Broker().Activities() {
+		if act.Action == "login" {
+			t.Fatalf("expected already_online login not to record activity, got %+v", act)
+		}
+	}
+}

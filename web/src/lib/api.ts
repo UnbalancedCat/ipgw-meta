@@ -359,10 +359,10 @@ export const api = {
     request<QRLoginStatus>("/api/v1/login/qr", {
       method: "DELETE",
     }),
-  logout: (profile?: string) =>
+  logout: (profile?: string, bindIP?: string) =>
     request<{ outcome: string; status: GatewayStatus }>("/api/v1/logout", {
       method: "POST",
-      body: JSON.stringify({ profile: profile ?? "" }),
+      body: JSON.stringify({ profile: profile ?? "", bind_ip: bindIP ?? "" }),
     }),
 
   listProfiles: () => request<ProfilesResponse>("/api/v1/profiles"),

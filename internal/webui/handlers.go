@@ -331,7 +331,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.broker.Publish(EventStatus, res.Status)
-	s.broker.RecordActivity("login", string(res.Outcome), "", "gateway login succeeded")
+	if res.Outcome != ipgw.LoginAlreadyOnline {
+		s.broker.RecordActivity("login", string(res.Outcome), "", "gateway login succeeded")
+	}
 	writeOKJSON(w, http.StatusOK, res)
 }
 
