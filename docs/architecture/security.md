@@ -13,6 +13,8 @@ P3 静态取键使用 [ADR-0021](decisions/ADR-0021-cas-key-use-relation.md) 的
 
 密码、Gateway Key（`ipgw-key`）、手机号、验证码、Cookie、CAS ticket、TGT、LT、QR payload、原始认证响应和带查询参数的认证 URL 均视为秘密或敏感认证材料。它们不得进入源码、测试 fixture、配置 YAML、launcher 状态、协议缓存、JSON 输出、Observer、普通日志、诊断包或公开 evidence。
 
+v1.7 起显式 `--qr-image`（二维码图片）与 `--method sms`（官方图形验证码）允许在仅当前用户可读写的私有临时子目录（Unix `0700`/`0600`、Windows 受保护当前用户 DACL）短暂落盘图片，仅向 `stderr` 输出路径，并在流程结束、失败、过期或取消时无条件自动删除整个临时目录；绝不持久化到配置或日志，且严禁对接任何自动识别或绕过图形验证码的程序（详见 [`ADR-0032`](decisions/ADR-0032-qr-providers-temp-image-and-sms-interaction.md)）。
+
 Base64 不是加密。配置只保存 credential provider 引用：桌面默认 OS keyring，另支持环境变量、权限受限文件和 TTY prompt。Unix 文件 provider 强制 `0600`，Windows 限制为当前用户 ACL。
 
 Unix 私密文件路径拒绝用户可控的父目录 symlink 和最终文件 symlink。macOS 固定系统别名例外必须同时满足 [`ADR-0010`](decisions/ADR-0010-macos-trusted-system-path-alias.md) 与 [`MIG-FILE-001`](../operations/config-migration.md#mig-file-001写入与权限)；该锚点之后的全部组件不得放宽，也不能用整路径 symlink 解析或 CI 临时目录覆盖绕过。

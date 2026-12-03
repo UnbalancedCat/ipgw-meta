@@ -44,7 +44,7 @@ func (s *DashboardSession) Close() error
 
 `NewClient` 不访问网络。SDK 不读取 profile 或配置文件、不选择 keyring、不渲染 CLI，也不持有全局状态。调用者提供的 RoundTripper 不得被修改；认证 Cookie Jar 和 redirect policy 按操作隔离。
 
-`OpenDashboard` 建立进程内短生命周期的自助服务内存会话（`DashboardSession`），支持 `AuthMethodPassword`（`CredentialPurposeDashboard`）与 `AuthMethodTerminalQR`，进入自助服务主页后强制校验页面学号与 `ExpectedUsername` 精确匹配；Cookie 与 CSRF token 仅存于内存并随 `Close()` 丢弃，绝不落盘，且不暴露任何 HTML 或原始接口类型。
+`OpenDashboard` 建立进程内短生命周期的自助服务内存会话（`DashboardSession`），支持 `AuthMethodPassword`（`CredentialPurposeDashboard`）、`AuthMethodTerminalQR`（`QRProviderNEU` / `QRProviderWeChat`）与 `AuthMethodSMS`（`SMSInteractionHandler`），进入自助服务主页后强制校验页面学号与 `ExpectedUsername` 精确匹配；Cookie 与 CSRF token 仅存于内存并随 `Close()` 丢弃，绝不落盘，且不暴露任何 HTML 或原始接口类型。
 
 批量踢下线（`KickSessions` / `KickAllSessions`）按顺序逐项刷新 CSRF token 并执行，不因单项失败中断剩余项；结果始终包含完整的 `Items`（每项含 `SessionID`、`Outcome` 与脱敏 `Error`）、`Succeeded` 与 `Failed`，若存在任一失败同时返回首个失败对应的稳定 `*Error`。
 
@@ -53,18 +53,21 @@ func (s *DashboardSession) Close() error
 ```go
 type LoginRequest struct {
     Method           AuthMethod
+    QRProvider       QRProvider
     ExpectedUsername string
     Credentials      CredentialProvider
     Switch           SwitchPolicy
     Interactions     InteractionHandler
+    SMSInteractions  SMSInteractionHandler
 }
 ```
 
-- `AuthMethodPassword`、`AuthMethodTerminalQR` 与 `AuthMethodKey`（v1.3，见 [`ADR-0029`](../architecture/decisions/ADR-0029-gateway-key-auth.md)）是 1.x 允许值。
+- `AuthMethodPassword`、`AuthMethodTerminalQR`、`AuthMethodSMS`（v1.7，见 [`ADR-0032`](../architecture/decisions/ADR-0032-qr-providers-temp-image-and-sms-interaction.md)）与 `AuthMethodKey`（v1.3，见 [`ADR-0029`](../architecture/decisions/ADR-0029-gateway-key-auth.md)）是 1.x 允许值。
+- `AuthMethodTerminalQR` 可通过 `QRProvider` 指定 `QRProviderNEU`（智慧东大 App）或 `QRProviderWeChat`（企业微信/微信；SDK 零值保持向后兼容默认 `QRProviderWeChat`，CLI 层默认 `QRProviderNEU`）。
 - `ExpectedUsername` 必填；同账号在线和账号冲突判断发生在读取 CredentialProvider 之前。
 - `SwitchRefuse` 为默认；`SwitchLogoutExisting` 必须完成注销和离线验证才继续。
-- password 与 key 方法要求 CredentialProvider（分别使用 `CredentialPurposeLogin` 与 `CredentialPurposeGatewayKey`）；terminal QR 要求 InteractionHandler。
-- Credential 及 QRCodePrompt 没有 JSON 契约，禁止序列化、记录或持久化。
+- password 与 key 方法要求 CredentialProvider（分别使用 `CredentialPurposeLogin` 与 `CredentialPurposeGatewayKey`）；terminal QR 要求 `InteractionHandler`；SMS 登录要求 `SMSInteractionHandler`。
+- `Credential`、`QRCodePrompt`、`SMSCaptchaPrompt`、`SMSCaptchaResponse` 与 `SMSCodeResponse` 均无 JSON 契约，禁止序列化、记录或持久化。
 
 `LoginResult.Outcome` 为 `logged_in` 或 `already_online`；`LogoutResult.Outcome` 为 `logged_out` 或 `already_offline`。两者都携带最终 `Status`。
 
@@ -100,6 +103,7 @@ unsupported       internal
 
 ```go
 type QRCodePrompt struct {
+    Provider     QRProvider
     Payload      string
     ExpiresAt    time.Time
     PollInterval time.Duration
@@ -108,9 +112,28 @@ type QRCodePrompt struct {
 type InteractionHandler interface {
     PromptQRCode(context.Context, QRCodePrompt) error
 }
+
+type SMSCaptchaPrompt struct {
+    Image       []byte
+    ContentType string
+}
+
+type SMSCaptchaResponse struct {
+    Phone       string
+    CaptchaCode string
+}
+
+type SMSCodeResponse struct {
+    Code string
+}
+
+type SMSInteractionHandler interface {
+    PromptSMSCaptcha(context.Context, SMSCaptchaPrompt) (SMSCaptchaResponse, error)
+    PromptSMSCode(context.Context) (SMSCodeResponse, error)
+}
 ```
 
-QR prompt 只在调用期间存在；SDK 管理轮询、取消、期限和最终页面验证。`InteractionDetails` 只允许固定、脱敏元数据：`challenge_kind`、`origin_method`、`capability_status`、可选 `session_binding`、`resume_mode`、`tty_required` 与可选 `help_id`。恢复方式只用固定 `resume_mode` 枚举表达；v1 允许 `retry_in_tty`、`restart`、`official_portal`，会话绑定值使用 `cas_session`。不得提供自由文本用户动作、投递提示或从上游内容派生的字段。
+QR prompt 与 SMS 交互回调只在调用期间存在；SDK 管理轮询、取消、期限、多账号 `numberlist` 匹配与最终页面验证，并将图形验证码原始字节交给调用方由人工查看输入（严禁自动识别或绕过图形验证码）。`InteractionDetails` 只允许固定、脱敏元数据：`challenge_kind`、`origin_method`、`capability_status`、可选 `session_binding`、`resume_mode`、`tty_required` 与可选 `help_id`。恢复方式只用固定 `resume_mode` 枚举表达；v1 允许 `retry_in_tty`、`restart`、`official_portal`，会话绑定值使用 `cas_session`。不得提供自由文本用户动作、投递提示或从上游内容派生的字段。
 
 ## SDK-OBSERVE-001：可观测性
 
