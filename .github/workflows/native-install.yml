@@ -28,11 +28,11 @@ jobs:
       version: ${{ steps.metadata.outputs.version }}
     steps:
       - name: Check out exact source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           cache: true
@@ -92,7 +92,7 @@ jobs:
             }' >native-install-manifest.json
       - name: Upload immutable native-install batch
         id: upload
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: native-install-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -136,16 +136,16 @@ jobs:
       IPGW_NATIVE_INSTALL_SOURCE_TREE: ${{ needs.package.outputs.source_tree }}
     steps:
       - name: Check out exact source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           cache: true
       - name: Download immutable native-install artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           artifact-ids: ${{ needs.package.outputs.artifact_id }}
           merge-multiple: true
