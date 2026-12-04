@@ -65,7 +65,7 @@ docker compose up -d
 ```
 
 **镜像标签与升级**：
-- 预发布阶段默认使用浮动标签 `beta`（自动指向最新 `ui-v*` 预发布版本；发布正式版时不会更新 `beta`）；正式版发布后可切换为 `latest` / `X.Y`，或锁定具体版本（如 `0.1.4-beta`）。
+- 预发布阶段默认使用浮动标签 `beta`（自动指向最新 `ui-v*` 预发布版本；发布正式版时不会更新 `beta`）；正式版发布后可切换为 `latest` / `X.Y`，或锁定具体版本（如 `0.1.5-beta`）。
 - Docker 不会自动替换本地缓存的浮动标签，升级时执行：
   ```bash
   docker compose pull && docker compose up -d

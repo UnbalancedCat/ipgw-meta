@@ -1,13 +1,13 @@
 # syntax=docker/dockerfile:1
 
-FROM node:20-alpine AS web-builder
+FROM node:24-alpine AS web-builder
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json* ./
 RUN npm ci
 COPY web/ ./
 RUN npm run build
 
-FROM golang:1.25-alpine AS go-builder
+FROM golang:1.27-alpine AS go-builder
 WORKDIR /src
 ARG VERSION=dev
 COPY go.mod go.sum ./
@@ -16,7 +16,7 @@ COPY . .
 COPY --from=web-builder /src/internal/webui/dist ./internal/webui/dist
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/ipgw-web ./cmd/ipgw-web
 
-FROM alpine:3.21
+FROM alpine:3.25
 LABEL org.opencontainers.image.title="IPGW-Meta WebUI" \
       org.opencontainers.image.description="NEU Campus Network Authentication Headless WebUI & Multi-NIC Auto-Reconnect" \
       org.opencontainers.image.source="https://github.com/UnbalancedCat/ipgw-meta" \

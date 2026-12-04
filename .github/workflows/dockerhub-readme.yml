@@ -20,7 +20,7 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Validate Docker Hub README size & credentials
         id: check
         env:
@@ -47,7 +47,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
       - name: Update Docker Hub repository description
         if: github.event_name != 'pull_request' && steps.check.outputs.enabled == 'true'
-        uses: peter-evans/dockerhub-description@v4
+        uses: peter-evans/dockerhub-description@v5
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}

@@ -1,13 +1,13 @@
 module github.com/UnbalancedCat/ipgw-meta/desktop
 
-go 1.26.0
+go 1.27.0
 
 replace github.com/UnbalancedCat/ipgw-meta => ..
 
 require (
 	github.com/UnbalancedCat/ipgw-meta v0.0.0-00010101000000-000000000000
 	github.com/wailsapp/wails/v3 v3.1.0
-	golang.org/x/sys v0.48.0
+	golang.org/x/sys v0.50.0
 )
 
 require (
@@ -24,7 +24,7 @@ require (
 	github.com/rogpeppe/go-internal v1.16.0 // indirect
 	github.com/zalando/go-keyring v0.2.8 // indirect
 	go.yaml.in/yaml/v3 v3.0.4 // indirect
-	golang.org/x/net v0.60.0 // indirect
-	golang.org/x/term v0.46.0 // indirect
-	golang.org/x/text v0.42.0 // indirect
+	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/term v0.48.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 )

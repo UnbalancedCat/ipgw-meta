@@ -9,7 +9,7 @@
 <p align="center">
   <img src="https://img.shields.io/github/v/release/UnbalancedCat/ipgw-meta" alt="Release"/>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green" alt="License: MIT"/></a>
-  <img src="https://img.shields.io/badge/Go-1.25%2B-00ADD8" alt="Go 1.25+"/>
+  <img src="https://img.shields.io/badge/Go-1.27%2B-00ADD8" alt="Go 1.27+"/>
 </p>
 
 <p align="center">
@@ -188,7 +188,7 @@ ipgw-meta update                    # 一键校验并安全升级 CLI
 
 供参与开发或二次构建的开发者参考：
 
-- **协议内核、CLI 与无头 WebUI**：Go 1.25+（纯 Go 零 CGO，内嵌静态资源）
+- **协议内核、CLI 与无头 WebUI**：Go 1.27+（纯 Go 零 CGO，内嵌静态资源）
 - **桌面端外壳**：[Wails v3](https://github.com/wailsapp/wails)（Windows / macOS / Linux 原生系统托盘与 WebView）
 - **前端界面**：React 19 + TypeScript + Vite + Tailwind CSS v4 + Radix UI + Lucide Icons
 
