@@ -83,9 +83,7 @@ func NewServer(opts Options) (*Server, error) {
 	if opts.Version == "" {
 		opts.Version = "dev"
 	}
-	if opts.CoreVersion == "" {
-		opts.CoreVersion = "v1.7.0"
-	}
+	opts.CoreVersion = NormalizeCoreVersion(opts.CoreVersion)
 
 	stateStore := opts.StateStore
 	if stateStore == nil {

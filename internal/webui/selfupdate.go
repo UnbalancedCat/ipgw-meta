@@ -274,7 +274,7 @@ func (u *SelfUpdater) run(ver, archiveName, binaryName, exePath string) {
 	time.Sleep(400 * time.Millisecond)
 
 	if u.desktopMode {
-		_ = launchUpdatedApp(exePath)
+		_ = launchUpdatedApp(exePath, true)
 	}
 	if u.onRequestRestart != nil {
 		u.onRequestRestart()
@@ -457,14 +457,28 @@ func replaceMacAppBundle(zipPath, exePath, tmpDir string) error {
 	return nil
 }
 
-func launchUpdatedApp(exePath string) error {
-	if runtime.GOOS == "darwin" {
-		if idx := strings.Index(exePath, ".app"+string(filepath.Separator)); idx >= 0 {
+func buildLaunchUpdatedAppCommand(goos, exePath string, desktopMode bool) (string, []string) {
+	if goos == "darwin" {
+		if idx := strings.Index(exePath, ".app/"); idx >= 0 {
 			appBundle := exePath[:idx+4]
-			return exec.Command("open", "-n", appBundle).Start()
+			if desktopMode {
+				return "open", []string{"-n", appBundle, "--args", "--show"}
+			}
+			return "open", []string{"-n", appBundle}
 		}
 	}
-	return exec.Command(exePath).Start()
+	if desktopMode {
+		return exePath, []string{"--show"}
+	}
+	return exePath, nil
+}
+
+func launchUpdatedApp(exePath string, desktopMode bool) error {
+	name, args := buildLaunchUpdatedAppCommand(runtime.GOOS, filepath.ToSlash(exePath), desktopMode)
+	if name == filepath.ToSlash(exePath) {
+		name = exePath
+	}
+	return exec.Command(name, args...).Start()
 }
 
 func extractSingleFromZip(zipPath, wantedName, destPath string) error {

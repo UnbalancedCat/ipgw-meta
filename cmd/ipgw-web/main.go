@@ -17,7 +17,7 @@ import (
 
 var (
 	version     = "dev"
-	coreVersion = "v1.7.0"
+	coreVersion = ""
 )
 
 func main() {
@@ -86,7 +86,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		AdminToken:       adminToken,
 		TrustProxyHTTPS:  *trustProxyHTTPS,
 		Version:          version,
-		CoreVersion:      coreVersion,
+		CoreVersion:      webui.NormalizeCoreVersion(coreVersion),
 		ConfigBaseDir:    paths.BaseDir,
 		ConfigFilePath:   paths.ConfigFile,
 		KeepAlive:        kaCfg,

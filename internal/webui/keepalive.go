@@ -147,11 +147,13 @@ type KeepAliveManager struct {
 	stateStore *StateStore
 	broker     *EventBroker
 
-	mu      sync.Mutex
-	workers map[string]*ruleWorker
-	order   []string
-	running bool
-	runCtx  context.Context
+	mu          sync.Mutex
+	workers     map[string]*ruleWorker
+	order       []string
+	running     bool
+	runCtx      context.Context
+	watchCancel context.CancelFunc
+	watchDone   chan struct{}
 }
 
 func NewKeepAliveManager(gateway Gateway, store ProfileStore, broker *EventBroker, initial KeepAliveConfig, stateStore *StateStore) *KeepAliveManager {
@@ -227,7 +229,17 @@ func (m *KeepAliveManager) Start(ctx context.Context) {
 			m.startWorkerLocked(w)
 		}
 	}
+	watchCtx, watchCancel := context.WithCancel(ctx)
+	watchDone := make(chan struct{})
+	m.watchCancel = watchCancel
+	m.watchDone = watchDone
 	m.mu.Unlock()
+
+	watcher := NewNetworkWatcher(m.handleNetworkChanged)
+	go func() {
+		defer close(watchDone)
+		watcher.Run(watchCtx)
+	}()
 }
 
 func (m *KeepAliveManager) Stop() {
@@ -237,6 +249,10 @@ func (m *KeepAliveManager) Stop() {
 		return
 	}
 	m.running = false
+	watchCancel := m.watchCancel
+	watchDone := m.watchDone
+	m.watchCancel = nil
+	m.watchDone = nil
 	var waitList []chan struct{}
 	for _, w := range m.workers {
 		if w.active {
@@ -247,8 +263,60 @@ func (m *KeepAliveManager) Stop() {
 	}
 	m.mu.Unlock()
 
+	if watchCancel != nil {
+		watchCancel()
+	}
+	if watchDone != nil {
+		<-watchDone
+	}
 	for _, ch := range waitList {
 		<-ch
+	}
+}
+
+// NotifyNetworkChanged resets consecutive failure backoff on all enabled rules
+// (even those currently in reconnecting/error/paused states) and immediately
+// wakes their workers so Wi-Fi/Ethernet recovery does not wait out a 5-minute backoff.
+func (m *KeepAliveManager) NotifyNetworkChanged() KeepAliveSnapshot {
+	m.mu.Lock()
+	for _, id := range m.order {
+		w := m.workers[id]
+		if w != nil && w.rule.Enabled {
+			w.failures = 0
+			w.lastCode = ""
+			if w.state != KeepAliveOnline {
+				w.state = KeepAliveReconnecting
+				w.lastMsg = "检测到网络变更，立即探测"
+			}
+			signalWake(w.wakeCh)
+		}
+	}
+	snap := m.snapshotLocked()
+	m.mu.Unlock()
+
+	if m.broker != nil {
+		m.broker.Publish(EventKeepAlive, snap)
+	}
+	return snap
+}
+
+func (m *KeepAliveManager) handleNetworkChanged(ctx context.Context) {
+	if m.gateway != nil && m.broker != nil {
+		probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		st, err := m.gateway.Status(probeCtx, app.RequestOptions{})
+		cancel()
+		if err == nil {
+			m.broker.Publish(EventStatus, st)
+		} else {
+			m.broker.Publish(EventStatus, ipgw.Status{
+				Network:    ipgw.NetworkUnreachable,
+				Session:    ipgw.SessionUnknown,
+				ObservedAt: time.Now().UTC(),
+			})
+		}
+	}
+	if m.Snapshot().EnabledCount > 0 {
+		m.NotifyNetworkChanged()
 	}
 }
 

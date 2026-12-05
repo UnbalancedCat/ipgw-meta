@@ -66,6 +66,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
       - name: Compute image tags
@@ -125,9 +127,11 @@ jobs:
             TAGS="${TAGS},$(append_tags "${DOCKERHUB_IMAGE}")"
           fi
 
+          CORE_VERSION="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)"
           {
             echo "tags=${TAGS}"
             echo "version=${BUILD_VERSION}"
+            echo "core_version=${CORE_VERSION}"
             echo "dockerhub_enabled=${DOCKERHUB_ENABLED}"
             echo "dockerhub_repo=${DOCKERHUB_REPO}"
           } >> "$GITHUB_OUTPUT"
@@ -154,6 +158,7 @@ jobs:
           tags: ${{ steps.tags.outputs.tags }}
           build-args: |
             VERSION=${{ steps.tags.outputs.version }}
+            CORE_VERSION=${{ steps.tags.outputs.core_version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Sync Docker Hub repository description

@@ -65,13 +65,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - name: Download prebuilt frontend dist
         uses: actions/download-artifact@v8
         with:
           name: webui-dist
           path: internal/webui/dist
       - name: Install Linux GTK4 & WebKitGTK dependencies
-        if: matrix.goos == 'linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev pkg-config
@@ -89,10 +90,15 @@ jobs:
         run: |
           $env:CGO_ENABLED = "0"
           $ver = "${{ github.ref_name }}"
+          $coreVer = (git describe --tags --abbrev=0 --match 'v*' 2>$null)
+          if ($LASTEXITCODE -ne 0) { $coreVer = "" }
+          $coreVer = "$coreVer".Trim()
+          $ldflags = "-s -w -H windowsgui -X main.version=$ver"
+          if ($coreVer -ne "") { $ldflags += " -X main.coreVersion=$coreVer" }
           Push-Location desktop
           go test -v ./...
           New-Item -ItemType Directory -Force -Path ../dist/pkg-win | Out-Null
-          go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=$ver" -o ../dist/pkg-win/ipgw-gui.exe .
+          go build -trimpath -ldflags $ldflags -o ../dist/pkg-win/ipgw-gui.exe .
           Pop-Location
           Copy-Item LICENSE dist/pkg-win/LICENSE
           Compress-Archive -Path dist/pkg-win/* -DestinationPath "dist/${{ matrix.archive }}" -Force
@@ -106,7 +112,12 @@ jobs:
           else
             VER="0.0.0-dev"
           fi
-          (cd desktop && go test -v ./... && go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" -o ../dist/ipgw-gui .)
+          CORE_VER="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)"
+          LDFLAGS="-s -w -X main.version=${GITHUB_REF_NAME}"
+          if [[ -n "${CORE_VER}" ]]; then
+            LDFLAGS="${LDFLAGS} -X main.coreVersion=${CORE_VER}"
+          fi
+          (cd desktop && go test -v ./... && go build -trimpath -ldflags "${LDFLAGS}" -o ../dist/ipgw-gui .)
           mkdir -p dist/IPGW-Meta.app/Contents/MacOS dist/IPGW-Meta.app/Contents/Resources dist/icon.iconset
           cp dist/ipgw-gui dist/IPGW-Meta.app/Contents/MacOS/ipgw-gui
           chmod +x dist/IPGW-Meta.app/Contents/MacOS/ipgw-gui
@@ -125,7 +136,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist/pkg-linux
-          (cd desktop && go test -v ./... && go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" -o ../dist/pkg-linux/ipgw-gui .)
+          CORE_VER="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)"
+          LDFLAGS="-s -w -X main.version=${GITHUB_REF_NAME}"
+          if [[ -n "${CORE_VER}" ]]; then
+            LDFLAGS="${LDFLAGS} -X main.coreVersion=${CORE_VER}"
+          fi
+          (cd desktop && go test -v ./... && go build -trimpath -ldflags "${LDFLAGS}" -o ../dist/pkg-linux/ipgw-gui .)
           cp desktop/packaging/linux/ipgw-meta.desktop dist/pkg-linux/ipgw-meta.desktop
           cp assets/logo-256.png dist/pkg-linux/ipgw-meta.png
           cp LICENSE dist/pkg-linux/LICENSE
@@ -142,6 +158,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - name: Download prebuilt frontend dist
         uses: actions/download-artifact@v8
         with:
@@ -156,6 +174,11 @@ jobs:
           set -euo pipefail
           mkdir -p dist/web-out
           go run github.com/tc-hib/go-winres@v0.3.3 make --in cmd/ipgw-web/winres/winres.json --out cmd/ipgw-web/rsrc --arch amd64
+          CORE_VER="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)"
+          LDFLAGS="-s -w -X main.version=${GITHUB_REF_NAME}"
+          if [[ -n "${CORE_VER}" ]]; then
+            LDFLAGS="${LDFLAGS} -X main.coreVersion=${CORE_VER}"
+          fi
 
           for target in linux/amd64 linux/arm64 darwin/arm64 windows/amd64; do
             GOOS="${target%/*}"
@@ -167,7 +190,7 @@ jobs:
               BIN="ipgw-web.exe"
             fi
             CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
-              -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" \
+              -ldflags "${LDFLAGS}" \
               -o "${STAGE}/${BIN}" ./cmd/ipgw-web
             cp LICENSE "${STAGE}/LICENSE"
             if [[ "$GOOS" == "windows" ]]; then

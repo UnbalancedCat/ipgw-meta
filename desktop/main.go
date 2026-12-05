@@ -20,17 +20,22 @@ import (
 
 var (
 	version     = "dev"
-	coreVersion = "v1.7.0"
+	coreVersion = ""
 )
 
 func main() {
 	os.Exit(run(os.Args[1:]))
 }
 
+func shouldStartHidden(forceShow, startMinimized, silentStart bool) bool {
+	return !forceShow && (startMinimized || silentStart)
+}
+
 func run(args []string) int {
 	fs := flag.NewFlagSet("ipgw-gui", flag.ContinueOnError)
 	configPath := fs.String("config", os.Getenv("IPGW_CONFIG"), "Path to ipgw-meta config.yaml")
 	startMinimized := fs.Bool("minimized", false, "Start minimized in the system tray")
+	forceShow := fs.Bool("show", false, "Show main window on startup, overriding silent start")
 	keepAliveEnabled := fs.Bool("keepalive", false, "Enable background gateway keep-alive on startup")
 	showVersion := fs.Bool("version", false, "Print version and exit")
 	showVersionShort := fs.Bool("V", false, "Print version and exit")
@@ -122,19 +127,19 @@ func run(args []string) int {
 	}
 
 	srv, err = webui.NewServer(webui.Options{
-		ListenAddr:      ln.Addr().String(),
-		Version:         version,
-		CoreVersion:     coreVersion,
-		ConfigBaseDir:   paths.BaseDir,
-		ConfigFilePath:  paths.ConfigFile,
-		KeepAlive:       kaCfg,
-		Gateway:         svc,
-		Store:           svc.Store,
+		ListenAddr:       ln.Addr().String(),
+		Version:          version,
+		CoreVersion:      webui.NormalizeCoreVersion(coreVersion),
+		ConfigBaseDir:    paths.BaseDir,
+		ConfigFilePath:   paths.ConfigFile,
+		KeepAlive:        kaCfg,
+		Gateway:          svc,
+		Store:            svc.Store,
 		OnOpenDashboard:  showMainWindow,
 		OpenPath:         openLocalPath,
 		OnRequestRestart: quitApp,
 		Autostart:        autostartCtrl,
-		Window:          winCtrl,
+		Window:           winCtrl,
 	})
 	if err != nil {
 		_ = ln.Close()
@@ -180,7 +185,7 @@ func run(args []string) int {
 		MinWidth:  760,
 		MinHeight: 520,
 		Frameless: true,
-		Hidden:    *startMinimized || initialPrefs.SilentStart,
+		Hidden:    shouldStartHidden(*forceShow, *startMinimized, initialPrefs.SilentStart),
 		URL:       baseURL + "/",
 	})
 	mainWin.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
@@ -295,6 +300,12 @@ func run(args []string) int {
 	})
 	systray.SetMenu(menu)
 
+	setTrayStatus := func(icon []byte, label, detail string) {
+		applyTrayIcon(icon)
+		systray.SetTooltip("IPGW-Meta · " + label)
+		statusMenuItem.SetLabel("状态：" + label + detail)
+	}
+
 	// Subscribe to SSE broker to keep tray icon, tooltip, and menu labels in sync.
 	eventCh, unsub := srv.Broker().Subscribe()
 	defer unsub()
@@ -311,29 +322,30 @@ func run(args []string) int {
 				switch ev.Type {
 				case webui.EventStatus:
 					if st, ok := ev.Data.(ipgw.Status); ok {
-						if st.Session == ipgw.SessionOnline {
-							applyTrayIcon(iconOnline)
+						switch {
+						case st.Session == ipgw.SessionOnline:
 							label := "已在线"
 							if st.Username != "" {
 								label = fmt.Sprintf("已在线 (%s)", st.Username)
 							}
-							systray.SetTooltip("IPGW-Meta · " + label)
-							statusMenuItem.SetLabel("状态：" + label)
-						} else {
-							applyTrayIcon(iconOffline)
-							systray.SetTooltip("IPGW-Meta · 离线")
-							statusMenuItem.SetLabel("状态：离线")
+							setTrayStatus(iconOnline, label, "")
+						case st.Network == ipgw.NetworkUnreachable:
+							setTrayStatus(iconOffline, "网络不可达", "（等待网络恢复）")
+						default:
+							setTrayStatus(iconOffline, "离线", "")
 						}
 						menu.Update()
 					}
 				case webui.EventKeepAlive:
 					if snap, ok := ev.Data.(webui.KeepAliveSnapshot); ok {
 						keepAliveMenuItem.SetChecked(snap.EnabledCount > 0)
-						if snap.AlertCount > 0 {
-							applyTrayIcon(iconAlert)
-							systray.SetTooltip("IPGW-Meta · 自动重连已暂停")
-						} else if snap.EnabledCount > 0 && snap.OnlineCount == snap.EnabledCount {
-							applyTrayIcon(iconOnline)
+						switch {
+						case snap.AlertCount > 0:
+							setTrayStatus(iconAlert, "自动重连已暂停", "")
+						case snap.EnabledCount > 0 && snap.OnlineCount == snap.EnabledCount:
+							setTrayStatus(iconOnline, "已在线", "")
+						case snap.EnabledCount > 0 && snap.State == webui.KeepAliveReconnecting:
+							setTrayStatus(iconOffline, "自动重连中", "")
 						}
 						menu.Update()
 					}
@@ -349,9 +361,12 @@ func run(args []string) int {
 			time.Sleep(250 * time.Millisecond)
 			ctx, cancel := context.WithTimeout(srvCtx, 10*time.Second)
 			defer cancel()
-			if st, err := svc.Status(ctx, app.RequestOptions{}); err == nil {
-				srv.Broker().Publish(webui.EventStatus, st)
+			st, err := svc.Status(ctx, app.RequestOptions{})
+			if err != nil {
+				st = ipgw.Status{Network: ipgw.NetworkUnreachable, Session: ipgw.SessionUnknown, ObservedAt: time.Now().UTC()}
+				srv.Broker().RecordActivity("startup_status", "failed", "", "启动时无法探测网关状态")
 			}
+			srv.Broker().Publish(webui.EventStatus, st)
 		}()
 	})
 
