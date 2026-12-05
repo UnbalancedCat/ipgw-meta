@@ -10,11 +10,14 @@ RUN npm run build
 FROM golang:1.27-alpine AS go-builder
 WORKDIR /src
 ARG VERSION=dev
+ARG CORE_VERSION=""
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=web-builder /src/internal/webui/dist ./internal/webui/dist
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/ipgw-web ./cmd/ipgw-web
+RUN CGO_ENABLED=0 go build -trimpath \
+    -ldflags "-s -w -X main.version=${VERSION} -X main.coreVersion=${CORE_VERSION}" \
+    -o /out/ipgw-web ./cmd/ipgw-web
 
 FROM alpine:3.25
 LABEL org.opencontainers.image.title="IPGW-Meta WebUI" \

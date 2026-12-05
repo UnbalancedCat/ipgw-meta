@@ -9,6 +9,11 @@
 - 不把“公网可访问”当作目标账号登录成功；成功判据以 [`PROTO-LOGIN-001`](docs/architecture/protocol-correctness.md#proto-login-001登录成功不变量) 为准（网关业务成功 + 最终在线 + 最终用户名精确匹配）。
 - 修改公共 SDK、CLI、JSON、退出码或配置契约时，同步更新对应 `docs/` 文档与测试。
 
+## 待办池与发版前检查
+
+- 非紧急的小问题、优化项与技术债统一记录在 [`docs/upgrade/backlog.md`](docs/upgrade/backlog.md)，默认采取“攒一攒、随后续版本合并处理”的策略，不为单个小改动频繁发版。
+- 每次准备修改代码、准备发布新版本（`v1.x` / `ui-v*`）前，或用户单独询问时，主动查阅 [`docs/upgrade/backlog.md`](docs/upgrade/backlog.md)，列出当前 `待处理` / `搁置` 的相关条目，由用户决定本次是否一并处理、继续搁置或放弃；处理完成后同步更新对应条目状态。
+
 ## 开发与验证命令
 
 ```bash
