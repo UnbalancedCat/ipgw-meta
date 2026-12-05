@@ -114,7 +114,7 @@ function applyTheme(mode: ThemeMode) {
 }
 
 export default function App() {
-  const isTrayRoute = window.location.pathname === "/tray";
+  const isTrayRoute = window.location.pathname === "/tray" || new URLSearchParams(window.location.search).get("view") === "tray";
 
   const [theme, setTheme] = useState<ThemeMode>(
     () => (localStorage.getItem("ipgw_theme") as ThemeMode) || "system"
@@ -134,6 +134,9 @@ export default function App() {
   const [statusError, setStatusError] = useState<string>("");
   const [profiles, setProfiles] = useState<ProfileItem[]>([]);
   const [selectedProfile, setSelectedProfile] = useState("");
+  const selectProfile = import.meta.env.VITE_DEMO_MODE === "true"
+    ? (name: string) => window.dispatchEvent(new CustomEvent("ipgw-demo:select", { detail: name }))
+    : setSelectedProfile;
   const [keepAlive, setKeepAlive] = useState<KeepAliveSnapshot | null>(null);
   const [activities, setActivities] = useState<ActivityEntry[]>([]);
   const [autostart, setAutostart] = useState<{ available: boolean; enabled: boolean } | null>(null);
@@ -1168,6 +1171,59 @@ export default function App() {
     }
   };
 
+  // This build-time constant is fixed for the lifetime of the component.
+  if (import.meta.env.VITE_DEMO_MODE === "true") {
+    useEffect(() => {
+      const sync = (event: Event) => {
+        const { profiles, selected, preferences, logs, autostart } = (event as CustomEvent).detail;
+        setProfiles(profiles);
+        setSelectedProfile(selected);
+        setPrefs(preferences);
+        setQrProvider(preferences.default_qr_provider);
+        setLogs(logs);
+        setAutostart(autostart);
+        accountCacheRef.current.clear();
+      };
+      window.addEventListener("ipgw-demo:settings", sync);
+      return () => window.removeEventListener("ipgw-demo:settings", sync);
+    }, []);
+    useEffect(() => {
+      const receive = (event: MessageEvent) => {
+        if (event.origin !== window.location.origin || event.source !== window.parent) return;
+        const msg = event.data;
+        if (msg?.type === "ipgw-demo:theme" && (msg.theme === "dark" || msg.theme === "light")) {
+          setTheme(msg.theme);
+        }
+        if (msg?.type !== "ipgw-demo:navigate" ||
+            !["overview", "profiles", "sessions", "account", "network", "reconnect", "logs", "settings"].includes(msg.tab)) return;
+        setTab(msg.tab);
+        if (msg.action === "qr") void executeLogin("qr");
+        if (msg.action === "login") handleLoginClick("password");
+        if (msg.action === "logout") void handleLogout();
+        if (msg.action === "kick") {
+          const { sid, all }: { sid?: string; all?: boolean } = msg;
+          if (!(all === true || (typeof sid === "string" && sid.length))) return;
+          const port = event.ports[0];
+          void (async () => {
+            const profile = selectedProfile || undefined;
+            const ids = all ? (await api.listSessions(profile)).sessions.map(s => s.id) : [sid!];
+            const result = await api.kickSessions({ profile, ids: sid ? [sid] : undefined, all: Boolean(all), confirm: true });
+            await Promise.all([executeLoadSessions(), refreshStatus()]);
+            if (all && result.succeeded !== ids.length) throw new Error();
+            port?.postMessage({ command: "session kick", data: {
+              ...result, items: ids.map(session_id => ({ session_id, outcome: result.failed ? "failed" : "kicked" })),
+            } });
+          })().catch(() => {
+            port?.postMessage({ error: "下线失败，请刷新在线设备列表" });
+            notify("error", "下线失败，请刷新在线设备列表");
+          }).finally(() => port?.close());
+        }
+      };
+      window.addEventListener("message", receive);
+      return () => window.removeEventListener("message", receive);
+    });
+  }
+
   // Auth Gate
   if (!auth) {
     return (
@@ -1216,7 +1272,7 @@ export default function App() {
           status={status}
           profiles={profiles}
           selectedProfile={selectedProfile}
-          onSelectProfile={setSelectedProfile}
+          onSelectProfile={selectProfile}
           keepAlive={keepAlive}
           busy={busy}
           onRefresh={() => void refreshStatus()}
@@ -1542,7 +1598,7 @@ export default function App() {
                   <Select
                     value={selectedProfile}
                     onValueChange={(val) => {
-                      setSelectedProfile(val);
+                      selectProfile(val);
                       void refreshStatus(val);
                     }}
                     options={profileSelectOptions}
@@ -1935,7 +1991,7 @@ export default function App() {
               <div className="flex flex-wrap items-center gap-2">
                 <Select
                   value={selectedProfile}
-                  onValueChange={setSelectedProfile}
+                  onValueChange={selectProfile}
                   options={profileSelectOptions}
                   placeholder="选择配置"
                   disabled={profiles.length === 0}
@@ -2025,7 +2081,7 @@ export default function App() {
               <div className="flex flex-wrap items-center gap-2">
                 <Select
                   value={selectedProfile}
-                  onValueChange={setSelectedProfile}
+                  onValueChange={selectProfile}
                   options={profileSelectOptions}
                   placeholder="选择配置"
                   disabled={profiles.length === 0}

@@ -1,0 +1,76 @@
+---
+import { Monitor, Network, Terminal, Braces, Fingerprint, LockKeyhole, KeyRound, ListFilter, Plus } from 'lucide-react';
+import Hero from './Hero';
+import './landing.css';
+
+const repo = 'https://github.com/UnbalancedCat/ipgw-meta';
+const docs = repo + '/blob/main/docs/';
+const clients = [
+  { icon: Monitor, title: '桌面客户端', binary: 'ipgw-gui', body: '看托盘颜色就知道是否在线。单击即可登录或注销，也可以随系统静默启动。', href: '/getting-started/desktop-gui/' },
+  { icon: Network, title: 'NAS 与软路由', binary: 'ipgw-web / Docker', body: '纯 Go、零 CGO，镜像覆盖 amd64 与 arm64。使用 host 网络，按网卡独立检测与重连。', href: '/getting-started/web-docker/' },
+  { icon: Terminal, title: '命令行客户端', binary: 'ipgw-meta / ipgw-legacy', body: '零依赖单文件，开放式表格便于终端阅读，JSON 输出供脚本解析。内置校验与安全自更新。', href: '/getting-started/cli/' },
+  { icon: Braces, title: '公共 Go SDK', binary: 'Go SDK', body: '把同一套认证协议嵌入自己的 Go 程序，为无头任务和二次开发直接调用。', href: docs + 'reference/go-sdk.md' },
+];
+const security = [
+  { icon: Fingerprint, label: 'PROTO-LOGIN-001', title: '精确核对在线身份', body: '网关返回业务成功、最终状态在线、最终学号与目标精确匹配，三项齐备才报告成功。公网可达不能验证身份。' },
+  { icon: LockKeyhole, label: 'HTTPS / PKI', title: '认证全程 HTTPS', body: '使用系统 PKI 严格验证证书，禁止 InsecureSkipVerify，也禁止通过明文 HTTP 发送凭据。' },
+  { icon: KeyRound, label: 'Credential storage', title: '配置只保存凭据引用', body: '桌面默认使用 Windows Credential Manager 或 macOS Keychain。无头环境可用仅当前用户可读写的 0600 文件。' },
+  { icon: ListFilter, label: 'SEC-LOG-001', title: '分级记录，先行脱敏', body: '日志在内存中缓冲，凭据与 ticket 自动脱敏。启用落盘后按 5 MB 轮转。' },
+];
+const rows = [
+  ['客户端形态', '仅 CLI', '仅 CLI', '桌面 GUI、WebUI / Docker、CLI、Go SDK'],
+  ['登录方式', '旧版密码（现网已失效）', '新版密码', '密码、扫码、短信、官方 ipgw-key'],
+  ['凭据与传输', 'HTTP、本地 Base64', 'HTTP、明文 JSON', 'HTTPS、系统凭据库、非回环写保护'],
+  ['套餐与设备', '支持套餐、设备与账单', '余额查询、全部踢下线', '套餐与账单明细、按设备或全部下线'],
+  ['多网卡与重连', '基础接口指定', '面向终端查看', '多网卡扫描、按网卡与账号独立重连'],
+];
+const faq = [
+  ['开 Clash / Mihomo TUN 或代理时登录超时怎么办？', '先确认已接入校园网。将 +.neu.edu.cn 加入 dns.fake-ip-filter，并在 rules 顶部添加 DOMAIN-SUFFIX,neu.edu.cn,DIRECT，重载配置再试。', '/faq/', '网络排障'],
+  ['密码和 ipgw-key 保存在哪里，安全吗？', 'config.yaml 只保存引用。桌面可使用系统凭据库，NAS 可选环境变量或受权限保护的文件。Unix 文件权限应设为 0600。', '/guides/auth-methods/', '认证方式'],
+  ['ipgw、ipgw-meta、ipgw-legacy 三个命令有什么区别？', 'ipgw-meta 默认查状态，ipgw-legacy 无参数会尝试登录并兼容旧命令。ipgw 是可切换的入口，新安装默认指向 ipgw-meta。', '/getting-started/cli/', 'CLI 快速开始'],
+  ['没有外网怎么离线安装？', '在联网设备下载对应版本、系统和架构的归档及 SHA256SUMS，转到目标机器校验。桌面端解压运行，CLI 还需带上同一版本的安装脚本并指定本地归档。', '/faq/', '离线安装步骤'],
+  ['为什么桌面端和命令行版本号不一样？', '桌面端与 WebUI 按 ui-v* 发布，CLI 与 SDK 按 v1.x 发布。两条版本线独立更新，桌面端升级时会一并替换随附的协议内核。', '/changelog/', '双版本线更新日志'],
+  ['从老版 neucn/ipgw 换过来需要重新配置吗？', '可以导入旧配置。用原系统用户运行 ipgw-meta profile migrate，核对脱敏预览、选择凭据存储方式，确认后再检查导入的账号。', '/getting-started/migration/', '旧版迁移'],
+];
+---
+<div class="ipgw-landing not-content">
+  <Hero client:load />
+  <section class="stage" aria-labelledby="stage-title">
+    <div class="section-head"><p class="eyebrow">在线体验 · 无需安装</p>
+      <h2 id="stage-title">试用 IPGW-Meta</h2>
+      <p>直接体验 1:1 真实桌面端 8 大视图、随连接状态变色的系统托盘快控，以及 CLI 终端输出。</p>
+    </div>
+    <div class="stage-frame"><slot /></div>
+  </section>
+  <section class="band">
+    <h2>按使用场景选择客户端</h2>
+    <div class="clients">{clients.map(({ icon: Icon, title, binary, body, href }) => <a class="client" href={href}>
+      <div class="client-meta"><Icon size={22}/><code>{binary}</code></div>
+      <h3>{title}</h3><p>{body}</p>
+    </a>)}</div>
+  </section>
+  <section class="band">
+    <h2>协议与安全边界</h2>
+    <div class="guards">{security.map(({icon: Icon, label, title, body}) => <article>
+      <div class="client-meta"><Icon size={18}/><code>{label}</code></div><h3>{title}</h3><p>{body}</p>
+    </article>)}</div>
+    <div class="references"><a href={docs + 'architecture/security.md'}>安全边界文档</a><a href={docs + 'architecture/protocol-correctness.md'}>协议正确性规范</a></div>
+  </section>
+  <section class="band">
+    <h2 id="compare">版本与同类工具对比</h2>
+    <div class="table-scroll" role="region" aria-labelledby="compare" tabindex="0"><table>
+      <thead><tr>{['能力', '原版 neucn/ipgw', 'ipgw-py-manager', 'IPGW-Meta'].map(s => <th scope="col">{s}</th>)}</tr></thead>
+      <tbody>{rows.map(([name, ...cells]) => <tr><th scope="row">{name}</th>{cells.map(cell => <td>{cell}</td>)}</tr>)}</tbody>
+    </table></div>
+  </section>
+  <section class="band faq"><h2>常见问题</h2>
+    <div>{faq.map(([question, answer, href, link]) => <details><summary>{question}<Plus size={17}/></summary><p>{answer} <a href={href}>{link}</a></p></details>)}
+    <a class="faq-more" href="/faq/">查看完整常见问题与排障指南 →</a></div>
+  </section>
+  <footer class="landing-footer">
+    <div><a class="brand" href="/"><img src="/logo.png" width="36" height="36" alt="" />IPGW-Meta</a>
+      <p>东北大学非官方开源社区项目</p><a href={repo + '/blob/main/LICENSE'}>MIT License</a></div>
+    <nav aria-label="文档"><strong>文档</strong><a href="/getting-started/desktop-gui/">快速开始</a><a href="/guides/auth-methods/">使用指南</a><a href="/guides/network-and-reconnect/">多网卡与重连</a><a href="/guides/devices-and-billing/">设备与账单</a><a href="/faq/">FAQ</a><a href="/changelog/">更新日志</a></nav>
+    <nav aria-label="项目"><strong>项目</strong><a href={repo}>GitHub 仓库</a><a href={repo + '/releases'}>Releases</a><a href={docs + 'architecture/protocol-correctness.md'}>协议规范</a><a href={docs + 'architecture/security.md'}>安全边界</a></nav>
+  </footer>
+</div>

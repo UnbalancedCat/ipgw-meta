@@ -20,6 +20,19 @@ revision: 2026-12-01
 | **v1.6** | CLI 交互打磨与通俗 `README` | 1. `ipgw update` / `install.ps1` 实时下载进度条与速率<br>2. 慢网络操作 TTY 轻量进度行、无参智能引导、常见错误下一步提示与通俗化 `README.md` | 仅作用于人类模式 `stderr`/展示层，`--json` 零破坏 | 已发布 `v1.6.0` |
 | **v1.7** | `ADR-0032`<br>智慧东大 QR + 短信登录抽象 | 1. `--qr-provider neu\|wechat`（智慧东大 App 扫码已设为 CLI 默认，支持 profile 配置）<br>2. 显式 `--qr-image` 私有临时 PNG（`0600`/ACL，退出自动删除）<br>3. SDK 级 `AuthMethodSMS` 与纯人工图形验证码回调（供 CLI 与 WebUI/GUI 复用） | 严禁自动识别/绕过图形验证码；手机号/验证码/QR payload 严禁落盘；严格遵循 `PROTO-LOGIN-001` | 已发布 `v1.7.0`；智慧东大 App 扫码与网关短信登录均已完成校园网现网实测 |
 
+## 生态与官网演进（Website & Interactive Demo）
+
+官方网站与交互式软件模拟器统一维护在仓库 `site/` 子目录，通过 GitHub Actions 部署至 GitHub Pages 并绑定自定义子域名 **`https://ipgw.unbalancedcat.cn`**。详细架构、域名部署与 Codex CLI 协作规范见 [官方网站架构与 Codex 协作手册](../operations/website.md)。
+
+| 里程碑 | 核心目标 | 交付物与技术选型 | 状态 |
+|---|---|---|---|
+| **W0：规划与治理** | 锁定同仓 `site/` 方案、域名托管、技术栈与 Codex CLI 审核协作协议 | 更新 `AGENTS.md`、`docs/README.md`、`roadmap.md`，新增 `docs/operations/website.md` | 已完成 |
+| **W1：工程脚手架与 CI** | 初始化静态官网工程与自动化部署流水线 | `site/`（Astro + Starlight + React 19 + Tailwind v4）、`site/public/CNAME`、`.github/workflows/deploy-site.yml` | 已完成 |
+| **W2：交互式软件模拟器** | 网页内嵌可点击体验的客户端模拟器（全脱敏状态机） | 桌面 GUI 主界面（7 视图）+ 系统托盘快控联动 + CLI 终端交互切换 | 已完成 |
+| **W3：宣传首页与下载中心** | 贴合原生客户端美学的现代开发者工具首页 | Hero + 交互模拟器核心展区 + 四端 Bento + 安全协议亮点 + 一键安装复制 + 首页 FAQ | 已完成 |
+| **W4：中文文档、FAQ 与更新日志** | 面向终端用户精炼文档体系并聚合双版本线更新日志 | `site/src/content/docs/`（快速上手 / 指南 / FAQ / `v1.x` & `ui-v*` 更新日志）+ Pagefind 站内搜索 | 已完成 |
+| **W5：全面验收与上线** | 视觉、交互、响应式、安全与部署端到端验收 | 浏览器实测、SEO/OG、`actionlint`/`astro build` 全绿（待合入 `main` 与配置 DNS `CNAME` 切流上线） | 已完成 |
+
 ## 后续备选（未承诺排期）
 
 - Linux / Nix 声明式分发（`flake.nix`）及包管理器渠道（Homebrew / Scoop / Winget）。
