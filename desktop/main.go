@@ -321,7 +321,7 @@ func run(args []string) int {
 				}
 				switch ev.Type {
 				case webui.EventStatus:
-					if st, ok := ev.Data.(ipgw.Status); ok {
+					if st, ok := webui.ExtractStatusPayload(ev.Data); ok {
 						switch {
 						case st.Session == ipgw.SessionOnline:
 							label := "已在线"
@@ -329,6 +329,8 @@ func run(args []string) int {
 								label = fmt.Sprintf("已在线 (%s)", st.Username)
 							}
 							setTrayStatus(iconOnline, label, "")
+						case st.LocalNetwork == webui.LocalNetworkNone:
+							setTrayStatus(iconOffline, "无网络连接", "（等待网络恢复）")
 						case st.Network == ipgw.NetworkUnreachable:
 							setTrayStatus(iconOffline, "网络不可达", "（等待网络恢复）")
 						default:
@@ -359,14 +361,36 @@ func run(args []string) int {
 	wailsApp.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
 		go func() {
 			time.Sleep(250 * time.Millisecond)
+			if !webui.HasActiveLocalIPv4() {
+				srv.Broker().Publish(webui.EventStatus, webui.StatusPayload{
+					Status: ipgw.Status{
+						Network:    ipgw.NetworkUnreachable,
+						Session:    ipgw.SessionUnknown,
+						ObservedAt: time.Now().UTC(),
+					},
+					LocalNetwork: webui.LocalNetworkNone,
+				})
+				return
+			}
 			ctx, cancel := context.WithTimeout(srvCtx, 10*time.Second)
 			defer cancel()
 			st, err := svc.Status(ctx, app.RequestOptions{})
 			if err != nil {
-				st = ipgw.Status{Network: ipgw.NetworkUnreachable, Session: ipgw.SessionUnknown, ObservedAt: time.Now().UTC()}
+				srv.Broker().Publish(webui.EventStatus, webui.StatusPayload{
+					Status: ipgw.Status{
+						Network:    ipgw.NetworkUnreachable,
+						Session:    ipgw.SessionUnknown,
+						ObservedAt: time.Now().UTC(),
+					},
+					LocalNetwork: webui.LocalNetworkState(),
+				})
 				srv.Broker().RecordActivity("startup_status", "failed", "", "启动时无法探测网关状态")
+				return
 			}
-			srv.Broker().Publish(webui.EventStatus, st)
+			srv.Broker().Publish(webui.EventStatus, webui.StatusPayload{
+				Status:       st,
+				LocalNetwork: webui.LocalNetworkAvailable,
+			})
 		}()
 	})
 

@@ -42,7 +42,7 @@ export function Button({
   return (
     <button
       className={cn(
-        "inline-flex items-center gap-1.5 font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
+        "inline-flex items-center gap-1.5 font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
         variants[variant],
         sizes[size],
         className
@@ -255,7 +255,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium",
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap shrink-0",
         tones[tone],
         className
       )}
@@ -321,6 +321,7 @@ export function ConfirmDialog({
   description,
   confirmLabel = "确认",
   destructive = false,
+  dontAskAgainLabel,
   onConfirm,
   onCancel,
 }: {
@@ -329,9 +330,16 @@ export function ConfirmDialog({
   description: string;
   confirmLabel?: string;
   destructive?: boolean;
-  onConfirm: () => void;
+  dontAskAgainLabel?: string;
+  onConfirm: (dontAskAgain?: boolean) => void;
   onCancel: () => void;
 }) {
+  const [dontAskAgain, setDontAskAgain] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!open) setDontAskAgain(false);
+  }, [open]);
+
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
@@ -340,6 +348,16 @@ export function ConfirmDialog({
           <h3 className="text-sm font-semibold">{title}</h3>
           <p className="text-xs text-muted-foreground leading-relaxed">{description}</p>
         </div>
+        {dontAskAgainLabel && (
+          <div className="pt-0.5">
+            <Checkbox
+              id="confirm-dialog-dont-ask-again"
+              checked={dontAskAgain}
+              onCheckedChange={setDontAskAgain}
+              label={dontAskAgainLabel}
+            />
+          </div>
+        )}
         <div className="flex justify-end gap-2">
           <Button variant="outline" size="sm" onClick={onCancel}>
             取消
@@ -347,7 +365,7 @@ export function ConfirmDialog({
           <Button
             variant={destructive ? "destructive" : "primary"}
             size="sm"
-            onClick={onConfirm}
+            onClick={() => onConfirm(dontAskAgain)}
           >
             {confirmLabel}
           </Button>

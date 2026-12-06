@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/UnbalancedCat/ipgw-meta/internal/config"
@@ -12,22 +13,24 @@ import (
 
 // Preferences stores strictly non-secret UI and desktop startup settings.
 type Preferences struct {
-	SilentStart       bool   `json:"silent_start"`
-	CloseToTray       bool   `json:"close_to_tray"`
-	DefaultQRProvider string `json:"default_qr_provider"` // "neu" | "wechat"
-	LogLevel          string `json:"log_level"`           // "debug" | "info" | "warn" | "error"
-	AutoCheckUpdate   *bool  `json:"auto_check_update,omitempty"`
+	SilentStart         bool   `json:"silent_start"`
+	CloseToTray         bool   `json:"close_to_tray"`
+	DefaultQRProvider   string `json:"default_qr_provider"` // "neu" | "wechat"
+	LogLevel            string `json:"log_level"`           // "debug" | "info" | "warn" | "error"
+	AutoCheckUpdate     *bool  `json:"auto_check_update,omitempty"`
+	ConfirmBeforeLogout *bool  `json:"confirm_before_logout,omitempty"`
 }
 
 func boolPtr(v bool) *bool { return &v }
 
 func DefaultPreferences() Preferences {
 	return Preferences{
-		SilentStart:       false,
-		CloseToTray:       true,
-		DefaultQRProvider: "neu",
-		LogLevel:          "info",
-		AutoCheckUpdate:   boolPtr(true),
+		SilentStart:         false,
+		CloseToTray:         true,
+		DefaultQRProvider:   "neu",
+		LogLevel:            "info",
+		AutoCheckUpdate:     boolPtr(true),
+		ConfirmBeforeLogout: boolPtr(true),
 	}
 }
 
@@ -43,14 +46,18 @@ func (p Preferences) normalized() Preferences {
 	if p.AutoCheckUpdate == nil {
 		p.AutoCheckUpdate = boolPtr(true)
 	}
+	if p.ConfirmBeforeLogout == nil {
+		p.ConfirmBeforeLogout = boolPtr(true)
+	}
 	return p
 }
 
 // UIState is persisted as webui-state.json alongside config.yaml.
 // It MUST NEVER contain passwords, Gateway Keys, phone numbers, cookies, or tickets.
 type UIState struct {
-	Preferences    Preferences     `json:"preferences"`
-	KeepAliveRules []KeepAliveRule `json:"keepalive_rules,omitempty"`
+	Preferences     Preferences     `json:"preferences"`
+	KeepAliveRules  []KeepAliveRule `json:"keepalive_rules,omitempty"`
+	LastSeenVersion string          `json:"last_seen_version,omitempty"`
 }
 
 func DefaultUIState() UIState {
@@ -146,6 +153,21 @@ func (s *StateStore) SetKeepAliveRules(rules []KeepAliveRule) error {
 	}
 	s.mu.Lock()
 	s.state.KeepAliveRules = cp
+	err := s.saveLocked()
+	s.mu.Unlock()
+	return err
+}
+
+func (s *StateStore) LastSeenVersion() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.state.LastSeenVersion
+}
+
+func (s *StateStore) SetLastSeenVersion(ver string) error {
+	ver = strings.TrimSpace(ver)
+	s.mu.Lock()
+	s.state.LastSeenVersion = ver
 	err := s.saveLocked()
 	s.mu.Unlock()
 	return err

@@ -247,19 +247,61 @@ func (s *Server) handleActivities(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
+func isNetworkProbeError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var sdkErr *ipgw.Error
+	if errors.As(err, &sdkErr) {
+		return sdkErr.Code == ipgw.CodeNetwork
+	}
+	return errors.Is(err, context.DeadlineExceeded)
+}
+
+func (s *Server) probeStatusPayload(ctx context.Context, opts app.RequestOptions) (StatusPayload, error) {
+	if opts.BindIP == "" && !HasActiveLocalIPv4() {
+		return StatusPayload{
+			Status: ipgw.Status{
+				Network:    ipgw.NetworkUnreachable,
+				Session:    ipgw.SessionUnknown,
+				ObservedAt: time.Now().UTC(),
+			},
+			LocalNetwork: LocalNetworkNone,
+		}, nil
+	}
+	status, err := s.opts.Gateway.Status(ctx, opts)
+	if err != nil {
+		if isNetworkProbeError(err) {
+			return StatusPayload{
+				Status: ipgw.Status{
+					Network:    ipgw.NetworkUnreachable,
+					Session:    ipgw.SessionUnknown,
+					ObservedAt: time.Now().UTC(),
+				},
+				LocalNetwork: LocalNetworkState(),
+			}, nil
+		}
+		return StatusPayload{}, err
+	}
+	return StatusPayload{
+		Status:       status,
+		LocalNetwork: LocalNetworkAvailable,
+	}, nil
+}
+
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	opts := app.RequestOptions{
 		Profile: strings.TrimSpace(r.URL.Query().Get("profile")),
 		BindIP:  strings.TrimSpace(r.URL.Query().Get("bind_ip")),
 	}
-	status, err := s.opts.Gateway.Status(r.Context(), opts)
+	payload, err := s.probeStatusPayload(r.Context(), opts)
 	if err != nil {
 		st, code, msg, retryable := httpStatusForError(err)
 		writeErrorJSON(w, st, code, msg, retryable)
 		return
 	}
-	s.broker.Publish(EventStatus, status)
-	writeOKJSON(w, http.StatusOK, status)
+	s.broker.Publish(EventStatus, payload)
+	writeOKJSON(w, http.StatusOK, payload)
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -367,6 +409,96 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	s.broker.Publish(EventStatus, res.Status)
 	s.broker.RecordActivity("logout", string(res.Outcome), "", "gateway logout completed")
 	writeOKJSON(w, http.StatusOK, res)
+}
+
+type logoutAllItem struct {
+	InterfaceName string        `json:"interface_name"`
+	BindIP        string        `json:"bind_ip,omitempty"`
+	Outcome       string        `json:"outcome,omitempty"`
+	Error         *apiErrorBody `json:"error,omitempty"`
+}
+
+func (s *Server) handleLogoutAll(w http.ResponseWriter, r *http.Request) {
+	ifaces, ifaceErr := s.opts.Gateway.ListInterfaces(r.Context())
+
+	type target struct {
+		name   string
+		bindIP string
+	}
+	var targets []target
+	seen := make(map[string]struct{})
+	if ifaceErr == nil {
+		for _, iface := range ifaces {
+			if !iface.IP.IsValid() {
+				continue
+			}
+			ip := strings.TrimSpace(iface.IP.String())
+			if ip == "" {
+				continue
+			}
+			if _, ok := seen[ip]; ok {
+				continue
+			}
+			seen[ip] = struct{}{}
+			targets = append(targets, target{name: iface.Name, bindIP: ip})
+		}
+	}
+	if len(targets) == 0 {
+		targets = append(targets, target{name: "默认路由", bindIP: ""})
+	}
+
+	results := make([]logoutAllItem, 0, len(targets))
+	succeeded := 0
+	failed := 0
+	for _, tgt := range targets {
+		res, err := s.opts.Gateway.Logout(r.Context(), app.RequestOptions{BindIP: tgt.bindIP})
+		if err != nil {
+			failed++
+			_, code, msg, retryable := httpStatusForError(err)
+			results = append(results, logoutAllItem{
+				InterfaceName: tgt.name,
+				BindIP:        tgt.bindIP,
+				Error: &apiErrorBody{
+					Code:      code,
+					Message:   msg,
+					Retryable: retryable,
+				},
+			})
+			continue
+		}
+		succeeded++
+		results = append(results, logoutAllItem{
+			InterfaceName: tgt.name,
+			BindIP:        tgt.bindIP,
+			Outcome:       string(res.Outcome),
+		})
+	}
+
+	probeCtx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	statusPayload, probeErr := s.probeStatusPayload(probeCtx, app.RequestOptions{})
+	cancel()
+	if probeErr == nil {
+		s.broker.Publish(EventStatus, statusPayload)
+	}
+
+	outcome := "ok"
+	if succeeded == 0 && failed > 0 {
+		outcome = "failed"
+	} else if failed > 0 {
+		outcome = "partial"
+	}
+	s.broker.RecordActivity("logout_all", outcome, "", fmt.Sprintf("all-interface logout: %d/%d succeeded", succeeded, len(targets)))
+
+	resp := map[string]any{
+		"total":     len(targets),
+		"succeeded": succeeded,
+		"failed":    failed,
+		"results":   results,
+	}
+	if probeErr == nil {
+		resp["status"] = statusPayload
+	}
+	writeOKJSON(w, http.StatusOK, resp)
 }
 
 type profileItem struct {

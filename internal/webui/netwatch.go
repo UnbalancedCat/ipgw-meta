@@ -6,12 +6,74 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	ipgw "github.com/UnbalancedCat/ipgw-meta"
 )
 
 const (
 	defaultNetWatchPollInterval = 3 * time.Second
 	defaultNetWatchDebounce     = 1500 * time.Millisecond
+
+	LocalNetworkAvailable = "available"
+	LocalNetworkNone      = "none"
 )
+
+// StatusPayload extends ipgw.Status for WebUI / Desktop SSE consumers without
+// altering the public SDK ipgw.Status contract.
+type StatusPayload struct {
+	ipgw.Status
+	LocalNetwork string `json:"local_network,omitempty"`
+}
+
+// ExtractStatusPayload normalizes either ipgw.Status or StatusPayload from an
+// EventStatus broker event.
+func ExtractStatusPayload(data any) (StatusPayload, bool) {
+	switch v := data.(type) {
+	case StatusPayload:
+		return v, true
+	case *StatusPayload:
+		if v == nil {
+			return StatusPayload{}, false
+		}
+		return *v, true
+	case ipgw.Status:
+		return StatusPayload{Status: v}, true
+	case *ipgw.Status:
+		if v == nil {
+			return StatusPayload{}, false
+		}
+		return StatusPayload{Status: *v}, true
+	default:
+		return StatusPayload{}, false
+	}
+}
+
+// activeLocalIPv4Lister is overridden in unit tests to simulate offline hosts.
+var activeLocalIPv4Lister = listActiveLocalIPv4Addrs
+
+// HasActiveLocalIPv4 reports whether the host currently has at least one UP,
+// non-loopback, non-link-local IPv4 interface address.
+func HasActiveLocalIPv4() bool {
+	fn := activeLocalIPv4Lister
+	if fn == nil {
+		fn = listActiveLocalIPv4Addrs
+	}
+	addrs, err := fn()
+	if err != nil {
+		// If OS interface inspection fails, don't falsely claim no network.
+		return true
+	}
+	return len(addrs) > 0
+}
+
+// LocalNetworkState returns LocalNetworkNone when no active local IPv4 address
+// exists, and LocalNetworkAvailable otherwise.
+func LocalNetworkState() string {
+	if !HasActiveLocalIPv4() {
+		return LocalNetworkNone
+	}
+	return LocalNetworkAvailable
+}
 
 // NetworkWatcher observes local active non-loopback IPv4 interface changes
 // using purely local OS syscalls (zero network packets, zero CGO) and invokes

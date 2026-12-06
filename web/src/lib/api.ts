@@ -11,11 +11,31 @@ export interface OnlineSummary {
 
 export interface GatewayStatus {
   network: "reachable" | "unreachable";
+  local_network?: "available" | "none";
   session: "online" | "offline" | "unknown";
   username?: string;
   online_ip?: string;
   observed_at: string;
   summary?: OnlineSummary | null;
+}
+
+export interface LogoutAllItem {
+  interface_name: string;
+  bind_ip?: string;
+  outcome?: string;
+  error?: {
+    code: string;
+    message: string;
+    retryable?: boolean;
+  };
+}
+
+export interface LogoutAllResult {
+  total: number;
+  succeeded: number;
+  failed: number;
+  results: LogoutAllItem[];
+  status?: GatewayStatus;
 }
 
 export interface AuthStatus {
@@ -35,6 +55,7 @@ export interface Preferences {
   default_qr_provider: QRProvider;
   log_level?: LogLevel;
   auto_check_update?: boolean;
+  confirm_before_logout?: boolean;
 }
 
 export interface SelfUpdateStatus {
@@ -42,6 +63,23 @@ export interface SelfUpdateStatus {
   target_version?: string;
   progress_percent: number;
   message?: string;
+  error?: string;
+}
+
+export interface ReleaseNoteItem {
+  tag_name: string;
+  name?: string;
+  published_at?: string;
+  body?: string;
+  html_url?: string;
+  prerelease?: boolean;
+}
+
+export interface ChangelogResponse {
+  current_version: string;
+  last_seen_version?: string;
+  should_show_whats_new: boolean;
+  releases: ReleaseNoteItem[];
   error?: string;
 }
 
@@ -364,6 +402,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ profile: profile ?? "", bind_ip: bindIP ?? "" }),
     }),
+  logoutAll: () =>
+    request<LogoutAllResult>("/api/v1/logout/all", {
+      method: "POST",
+    }),
 
   listProfiles: () => request<ProfilesResponse>("/api/v1/profiles"),
   upsertProfile: (payload: {
@@ -542,6 +584,12 @@ export const api = {
     }),
 
   checkUpdate: () => request<DualUpdateCheckResult>("/api/v1/update/check"),
+  getChangelog: (onlyCheck = false) =>
+    request<ChangelogResponse>(`/api/v1/update/changelog${onlyCheck ? "?only_check=1" : ""}`),
+  markChangelogSeen: () =>
+    request<{ last_seen_version: string }>("/api/v1/update/changelog/seen", {
+      method: "POST",
+    }),
   getUpdateStatus: () => request<SelfUpdateStatus>("/api/v1/update/status"),
   applyUpdate: (version: string) =>
     request<SelfUpdateStatus>("/api/v1/update/apply", {
