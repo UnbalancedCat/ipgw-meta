@@ -429,6 +429,158 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 	writeOKJSON(w, http.StatusOK, result)
 }
 
+type ReleaseNoteItem struct {
+	TagName     string `json:"tag_name"`
+	Name        string `json:"name,omitempty"`
+	PublishedAt string `json:"published_at,omitempty"`
+	Body        string `json:"body,omitempty"`
+	HTMLURL     string `json:"html_url,omitempty"`
+	Prerelease  bool   `json:"prerelease,omitempty"`
+}
+
+type ChangelogResponse struct {
+	CurrentVersion     string            `json:"current_version"`
+	LastSeenVersion    string            `json:"last_seen_version,omitempty"`
+	ShouldShowWhatsNew bool              `json:"should_show_whats_new"`
+	Releases           []ReleaseNoteItem `json:"releases"`
+	Error              string            `json:"error,omitempty"`
+}
+
+func isTrackableReleaseVersion(ver string) bool {
+	v := strings.TrimSpace(ver)
+	if v == "" || v == "dev" || strings.HasPrefix(v, "dev-") {
+		return false
+	}
+	return true
+}
+
+// fetchUIChangelogFn can be overridden in unit tests to avoid live network calls.
+var fetchUIChangelogFn = fetchUIChangelog
+
+func (s *Server) handleUpdateChangelog(w http.ResponseWriter, r *http.Request) {
+	currentVersion := strings.TrimSpace(s.opts.Version)
+	lastSeen := strings.TrimSpace(s.stateStore.LastSeenVersion())
+	onlyCheck := strings.TrimSpace(r.URL.Query().Get("only_check")) == "1"
+
+	shouldShow := false
+	if isTrackableReleaseVersion(currentVersion) {
+		if lastSeen == "" {
+			// Fresh install: silently record current version without interrupting the user.
+			_ = s.stateStore.SetLastSeenVersion(currentVersion)
+			lastSeen = currentVersion
+		} else if lastSeen != currentVersion {
+			shouldShow = true
+		}
+	}
+
+	resp := ChangelogResponse{
+		CurrentVersion:     currentVersion,
+		LastSeenVersion:    lastSeen,
+		ShouldShowWhatsNew: shouldShow,
+		Releases:           []ReleaseNoteItem{},
+	}
+
+	if onlyCheck && !shouldShow {
+		writeOKJSON(w, http.StatusOK, resp)
+		return
+	}
+
+	uiURL := s.opts.UIReleasesURL
+	if uiURL == "" {
+		uiURL = defaultUIReleasesURL
+	}
+	fetchCtx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+
+	items, err := fetchUIChangelogFn(fetchCtx, uiURL, 5)
+	if err != nil {
+		resp.Error = err.Error()
+	} else {
+		resp.Releases = items
+	}
+	writeOKJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleUpdateChangelogSeen(w http.ResponseWriter, _ *http.Request) {
+	currentVersion := strings.TrimSpace(s.opts.Version)
+	if isTrackableReleaseVersion(currentVersion) {
+		if err := s.stateStore.SetLastSeenVersion(currentVersion); err != nil {
+			writeErrorJSON(w, http.StatusInternalServerError, "internal", "failed to persist seen version", false)
+			return
+		}
+	}
+	writeOKJSON(w, http.StatusOK, map[string]any{
+		"last_seen_version": s.stateStore.LastSeenVersion(),
+	})
+}
+
+func fetchUIChangelog(ctx context.Context, rawURL string, limit int) ([]ReleaseNoteItem, error) {
+	if limit <= 0 {
+		limit = 5
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") {
+		return nil, errors.New("UI changelog URL must use HTTPS")
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "IPGW-Meta-WebUI/1 (+https://github.com/UnbalancedCat/ipgw-meta)")
+	req.Header.Set("Accept", "application/vnd.github+json")
+
+	httpClient := &http.Client{Timeout: 12 * time.Second}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("release list request failed with status %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+
+	var releases []struct {
+		TagName     string `json:"tag_name"`
+		Name        string `json:"name"`
+		PublishedAt string `json:"published_at"`
+		Body        string `json:"body"`
+		HTMLURL     string `json:"html_url"`
+		Draft       bool   `json:"draft"`
+		Prerelease  bool   `json:"prerelease"`
+	}
+	if err := json.Unmarshal(body, &releases); err != nil {
+		return nil, errors.New("invalid release list JSON")
+	}
+
+	out := make([]ReleaseNoteItem, 0, limit)
+	for _, rel := range releases {
+		if rel.Draft || !strings.HasPrefix(rel.TagName, "ui-v") {
+			continue
+		}
+		notes := strings.TrimSpace(rel.Body)
+		if len(notes) > 4000 {
+			notes = notes[:4000] + "\n…"
+		}
+		out = append(out, ReleaseNoteItem{
+			TagName:     rel.TagName,
+			Name:        strings.TrimSpace(rel.Name),
+			PublishedAt: rel.PublishedAt,
+			Body:        notes,
+			HTMLURL:     rel.HTMLURL,
+			Prerelease:  rel.Prerelease,
+		})
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out, nil
+}
+
 func checkUIRelease(ctx context.Context, rawURL, currentVersion, platform string) (UpdateChannelResult, error) {
 	res := UpdateChannelResult{
 		CurrentVersion: currentVersion,

@@ -302,17 +302,34 @@ func (m *KeepAliveManager) NotifyNetworkChanged() KeepAliveSnapshot {
 
 func (m *KeepAliveManager) handleNetworkChanged(ctx context.Context) {
 	if m.gateway != nil && m.broker != nil {
-		probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		st, err := m.gateway.Status(probeCtx, app.RequestOptions{})
-		cancel()
-		if err == nil {
-			m.broker.Publish(EventStatus, st)
-		} else {
-			m.broker.Publish(EventStatus, ipgw.Status{
-				Network:    ipgw.NetworkUnreachable,
-				Session:    ipgw.SessionUnknown,
-				ObservedAt: time.Now().UTC(),
+		if !HasActiveLocalIPv4() {
+			m.broker.Publish(EventStatus, StatusPayload{
+				Status: ipgw.Status{
+					Network:    ipgw.NetworkUnreachable,
+					Session:    ipgw.SessionUnknown,
+					ObservedAt: time.Now().UTC(),
+				},
+				LocalNetwork: LocalNetworkNone,
 			})
+		} else {
+			probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			st, err := m.gateway.Status(probeCtx, app.RequestOptions{})
+			cancel()
+			if err == nil {
+				m.broker.Publish(EventStatus, StatusPayload{
+					Status:       st,
+					LocalNetwork: LocalNetworkAvailable,
+				})
+			} else {
+				m.broker.Publish(EventStatus, StatusPayload{
+					Status: ipgw.Status{
+						Network:    ipgw.NetworkUnreachable,
+						Session:    ipgw.SessionUnknown,
+						ObservedAt: time.Now().UTC(),
+					},
+					LocalNetwork: LocalNetworkState(),
+				})
+			}
 		}
 	}
 	if m.Snapshot().EnabledCount > 0 {

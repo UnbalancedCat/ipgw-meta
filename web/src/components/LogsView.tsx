@@ -121,10 +121,11 @@ export function LogsView({
 
       {/* Filters bar */}
       <div className="flex flex-wrap items-center gap-2 shrink-0 text-xs">
-        <div className="w-32">
+        <div className="w-24 shrink-0">
           <Select
             value={level}
             onValueChange={(v) => onChangeLevel(v as LogLevel)}
+            className="w-full h-8"
             options={[
               { value: "debug", label: "Debug" },
               { value: "info", label: "Info" },
@@ -133,10 +134,11 @@ export function LogsView({
             ]}
           />
         </div>
-        <div className="w-36">
+        <div className="w-28 shrink-0">
           <Select
             value={sourceFilter}
             onValueChange={setSourceFilter}
+            className="w-full h-8"
             options={[
               { value: "all", label: "全部来源" },
               { value: "core", label: "core（认证）" },
@@ -146,13 +148,13 @@ export function LogsView({
             ]}
           />
         </div>
-        <div className="relative flex-1 min-w-44">
+        <div className="relative flex-1 min-w-32">
           <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="过滤日志关键词…"
-            className="pl-8"
+            className="h-8 pl-8 text-xs"
           />
         </div>
         <Button

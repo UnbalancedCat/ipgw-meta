@@ -227,6 +227,7 @@ func (s *Server) buildHandler() http.Handler {
 	mux.Handle("GET /api/v1/login/sms/status", s.requireAuth(http.HandlerFunc(s.handleSMSStatus)))
 	mux.Handle("DELETE /api/v1/login/sms", s.requireAuth(http.HandlerFunc(s.handleSMSCancel)))
 	mux.Handle("POST /api/v1/logout", s.requireAuth(http.HandlerFunc(s.handleLogout)))
+	mux.Handle("POST /api/v1/logout/all", s.requireAuth(http.HandlerFunc(s.handleLogoutAll)))
 
 	mux.Handle("GET /api/v1/profiles", s.requireAuth(http.HandlerFunc(s.handleProfilesList)))
 	mux.Handle("POST /api/v1/profiles", s.requireAuth(http.HandlerFunc(s.handleProfilesUpsert)))
@@ -248,6 +249,8 @@ func (s *Server) buildHandler() http.Handler {
 	mux.Handle("GET /api/v1/network/interfaces", s.requireAuth(http.HandlerFunc(s.handleNetworkInterfaces)))
 	mux.Handle("POST /api/v1/network/scan", s.requireAuth(http.HandlerFunc(s.handleNetworkScan)))
 	mux.Handle("GET /api/v1/update/check", s.requireAuth(http.HandlerFunc(s.handleUpdateCheck)))
+	mux.Handle("GET /api/v1/update/changelog", s.requireAuth(http.HandlerFunc(s.handleUpdateChangelog)))
+	mux.Handle("POST /api/v1/update/changelog/seen", s.requireAuth(http.HandlerFunc(s.handleUpdateChangelogSeen)))
 	mux.Handle("GET /api/v1/update/status", s.requireAuth(http.HandlerFunc(s.handleUpdateStatus)))
 	mux.Handle("POST /api/v1/update/apply", s.requireAuth(http.HandlerFunc(s.handleUpdateApply)))
 
