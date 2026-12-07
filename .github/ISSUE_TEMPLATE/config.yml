@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 📖 查阅使用文档（WebUI / CLI / 离线安装 / 安全规范）
+    url: https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/README.md
+    about: 常见问题、极空间/群晖反向代理配置与命令参考
+  - name: 📦 下载最新版本（Releases）
+    url: https://github.com/UnbalancedCat/ipgw-meta/releases
+    about: 查看最新 CLI/SDK（v1.x）与桌面/WebUI（ui-v*）版本及更新日志
