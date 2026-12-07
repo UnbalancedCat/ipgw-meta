@@ -21,6 +21,12 @@ revision: 2026-12-02
 |---|---|
 | ![设置与安全](../assets/screenshots/settings.png) | <img src="../assets/screenshots/tray.png" width="260" alt="托盘快控面板" /> |
 
+| 手机端 WebUI 首页（窄屏自适应） | 手机端「关于」与双通道版本 |
+|---|---|
+| <img src="../assets/screenshots/mobile-overview.png" width="260" alt="手机端 WebUI 首页" /> | <img src="../assets/screenshots/mobile-about.png" width="260" alt="手机端关于页" /> |
+
+> 移动端自适应布局仅在非桌面模式的窄屏浏览器（`< 640px`）下启用，桌面端 `ipgw-gui` 始终保持标准桌面侧边栏布局。
+
 ## 一键安装（GUI / WebUI）
 
 UI 与 WebUI 使用独立的 `ui-v*` 版本线，提供独立安装脚本（不影响现有 CLI `install.sh` / `install.ps1`）：

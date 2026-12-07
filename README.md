@@ -7,7 +7,9 @@
 <p align="center">东北大学非官方、跨平台校园网客户端（桌面 GUI / NAS WebUI / 命令行 CLI）与 Go SDK</p>
 
 <p align="center">
-  <img src="https://img.shields.io/github/v/release/UnbalancedCat/ipgw-meta" alt="Release"/>
+  <a href="https://github.com/UnbalancedCat/ipgw-meta/releases"><img src="https://img.shields.io/github/v/release/UnbalancedCat/ipgw-meta?filter=v*&label=CLI%20%2F%20SDK&color=2563eb" alt="CLI / SDK Release"/></a>
+  <a href="https://github.com/UnbalancedCat/ipgw-meta/releases"><img src="https://img.shields.io/github/v/release/UnbalancedCat/ipgw-meta?include_prereleases&filter=ui-v*&label=GUI%20%2F%20WebUI&color=10b981" alt="GUI / WebUI Release"/></a>
+  <a href="https://hub.docker.com/r/unbalancedcat/ipgw-meta"><img src="https://img.shields.io/docker/v/unbalancedcat/ipgw-meta?sort=semver&label=Docker&color=0ea5e9" alt="Docker Image"/></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green" alt="License: MIT"/></a>
   <img src="https://img.shields.io/badge/Go-1.27%2B-00ADD8" alt="Go 1.27+"/>
 </p>
@@ -31,9 +33,9 @@ IPGW-Meta 是原版 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的新一代�
 - **全方式认证**：完整支持 **账号密码托管 / 扫码登录（智慧东大 App & 微信 / 企业微信）/ 短信验证码登录 / 官方 `ipgw-key` 免密登录**，以及免建配置的一次性临时登录（支持指定出口网卡）。
 - **全场景覆盖**：
   - **个人电脑**：轻量桌面客户端（系统托盘状态变色、单击快控面板、双击主界面、开机自启与静默启动）；
-  - **NAS / 软路由 / 服务器**：纯 Go 无头 WebUI 与 `linux/amd64` + `linux/arm64` 多架构 Docker 镜像（支持多网卡自动重连）；
+  - **NAS / 软路由 / 服务器**：纯 Go 无头 WebUI 与 `linux/amd64` + `linux/arm64` 多架构 Docker 镜像（支持多网卡自动重连、手机端自适应布局，以及面向极空间 / 群晖 / Nginx / Caddy 反向代理的 `/data/ipgw-web.yaml` 可视化热配置）；
   - **终端与脚本用户**：零依赖单文件 CLI（保留老版 `ipgw-legacy` 兼容习惯）+ JSON 机器输出 + 公共 Go SDK。
-- **更省心维护**：在线设备查看与远程踢下线、套餐流量余额与账单明细、多网卡状态扫描、分级脱敏日志与轮转、无秘密配置备份恢复，以及内置安全检查更新与一键升级/卸载。
+- **更省心维护**：在线设备查看与远程踢下线、套餐流量余额与账单明细、多网卡状态扫描、分级脱敏日志与轮转、无秘密配置备份恢复，以及内置双通道安全检查更新、Markdown 更新日志弹窗与一键升级/卸载。
 
 ---
 
@@ -57,7 +59,7 @@ IPGW-Meta 是原版 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的新一代�
 </table>
 
 <details>
-<summary>展开查看更多界面截图（多网卡扫描 / 自动重连 / 分级日志 / 设置与备份）</summary>
+<summary>展开查看更多界面截图（多网卡扫描 / 自动重连 / 分级日志 / 设置与安全 / 手机端 WebUI）</summary>
 
 <table>
   <tr>
@@ -77,7 +79,17 @@ IPGW-Meta 是原版 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的新一代�
     </td>
     <td width="50%" align="center">
       <img src="./docs/assets/screenshots/settings.png" alt="设置与安全" />
-      <br /><sub>通用偏好 / 目录备份 / 双通道更新</sub>
+      <br /><sub>通用偏好 / 目录备份 / 双通道更新与反代安全</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/assets/screenshots/mobile-overview.png" width="260" alt="手机端 WebUI 首页" />
+      <br /><sub>手机端 WebUI 首页（无边界渐进模糊顶栏 + 深锌磨砂悬浮 Dock）</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/assets/screenshots/mobile-about.png" width="260" alt="手机端 WebUI 关于页" />
+      <br /><sub>手机端「关于」页（双通道版本卡片 + Docker 升级命令）</sub>
     </td>
   </tr>
 </table>
@@ -113,7 +125,7 @@ cp .env.example .env   # 编辑 .env 设置强随机 IPGW_WEB_TOKEN
 docker compose up -d
 ```
 
-> 推荐 `network_mode: host`，容器可直接枚举宿主机真实多网卡并执行自动重连；跨局域网访问建议配合 Caddy / Nginx 启用 HTTPS 反代。详见 [**WebUI 与桌面端参考**](docs/reference/webui.md)。
+> 推荐 `network_mode: host`，容器可直接枚举宿主机真实多网卡并执行自动重连；通过极空间 / 群晖自带远程访问或 Caddy / Nginx 反向代理访问时，可开启 `IPGW_WEB_TRUST_PROXY=true` 或登录后在「设置与安全」热配置并持久化至 `/data/ipgw-web.yaml`。详见 [**WebUI 与桌面端参考**](docs/reference/webui.md)。
 
 ---
 
