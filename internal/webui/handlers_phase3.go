@@ -496,9 +496,251 @@ func (s *Server) handleUpdateChangelog(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		resp.Error = err.Error()
 	} else {
+		if onlyCheck && shouldShow {
+			items = filterIncrementalReleases(items, lastSeen)
+		}
 		resp.Releases = items
 	}
 	writeOKJSON(w, http.StatusOK, resp)
+}
+
+func filterIncrementalReleases(items []ReleaseNoteItem, lastSeen string) []ReleaseNoteItem {
+	if len(items) == 0 {
+		return items
+	}
+	seen := strings.TrimSpace(lastSeen)
+	if seen == "" {
+		return items[:1]
+	}
+	filtered := make([]ReleaseNoteItem, 0, len(items))
+	for _, item := range items {
+		if strings.EqualFold(strings.TrimSpace(item.TagName), seen) {
+			break
+		}
+		filtered = append(filtered, item)
+	}
+	if len(filtered) == 0 {
+		return items[:1]
+	}
+	return filtered
+}
+
+const (
+	changelogStartMarker    = "<!-- changelog-start -->"
+	changelogEndMarker      = "<!-- changelog-end -->"
+	maxChangelogSummaryRune = 2000
+)
+
+func extractChangelogSummary(raw string) string {
+	normalized := strings.ReplaceAll(raw, "\r\n", "\n")
+	normalized = strings.ReplaceAll(normalized, "\r", "\n")
+	normalized = strings.TrimSpace(normalized)
+	if normalized == "" {
+		return ""
+	}
+
+	lower := strings.ToLower(normalized)
+	if sIdx := strings.Index(lower, changelogStartMarker); sIdx >= 0 {
+		contentStart := sIdx + len(changelogStartMarker)
+		if eIdx := strings.Index(lower[contentStart:], changelogEndMarker); eIdx >= 0 {
+			inner := cleanMarkdownEdges(normalized[contentStart : contentStart+eIdx])
+			if inner != "" {
+				return truncateRunes(inner, maxChangelogSummaryRune)
+			}
+		}
+	}
+
+	lines := strings.Split(normalized, "\n")
+	type mdSection struct {
+		heading string
+		level   int
+		lines   []string
+	}
+	var sections []mdSection
+	cur := mdSection{}
+	inFence := false
+
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+			cur.lines = append(cur.lines, line)
+			continue
+		}
+		if !inFence {
+			if lvl, title, ok := parseMarkdownHeading(trimmed); ok {
+				if isBoilerplateTailHeading(title) {
+					break
+				}
+				sections = append(sections, cur)
+				cur = mdSection{
+					heading: title,
+					level:   lvl,
+					lines:   []string{line},
+				}
+				continue
+			}
+		}
+		cur.lines = append(cur.lines, line)
+	}
+	sections = append(sections, cur)
+
+	hasChangeSection := false
+	for _, sec := range sections {
+		if isChangelogHeading(sec.heading) {
+			hasChangeSection = true
+			break
+		}
+	}
+
+	var kept []string
+	for _, sec := range sections {
+		if sec.level == 0 {
+			// Preamble before the first heading.
+			if !hasChangeSection {
+				cleaned := stripBoilerplatePreamble(sec.lines)
+				if cleaned != "" {
+					kept = append(kept, cleaned)
+				}
+			}
+			continue
+		}
+		// Drop redundant top-level release title (e.g. "## IPGW-Meta 桌面客户端（GUI）与 WebUI ui-v...").
+		if isReleaseTitleHeading(sec.heading) {
+			if !hasChangeSection {
+				cleaned := stripBoilerplatePreamble(sec.lines[1:])
+				if cleaned != "" {
+					kept = append(kept, cleaned)
+				}
+			}
+			continue
+		}
+		if hasChangeSection && isGenericFeatureHeading(sec.heading) {
+			continue
+		}
+		block := cleanMarkdownEdges(strings.Join(sec.lines, "\n"))
+		if block != "" {
+			kept = append(kept, block)
+		}
+	}
+
+	result := cleanMarkdownEdges(strings.Join(kept, "\n\n"))
+	if result == "" {
+		result = cleanMarkdownEdges(normalized)
+	}
+	return truncateRunes(result, maxChangelogSummaryRune)
+}
+
+func parseMarkdownHeading(trimmed string) (int, string, bool) {
+	lvl := 0
+	for lvl < len(trimmed) && lvl < 6 && trimmed[lvl] == '#' {
+		lvl++
+	}
+	if lvl == 0 || lvl >= len(trimmed) || trimmed[lvl] != ' ' {
+		return 0, "", false
+	}
+	return lvl, strings.TrimSpace(trimmed[lvl+1:]), true
+}
+
+func isBoilerplateTailHeading(title string) bool {
+	t := strings.ToLower(strings.TrimSpace(title))
+	for _, kw := range []string{
+		"快速安装", "手动下载", "首次运行提示", "一键安装", "docker 部署",
+		"installation", "quick start", "quick install", "downloads",
+	} {
+		if strings.Contains(t, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+func isChangelogHeading(title string) bool {
+	t := strings.ToLower(strings.TrimSpace(title))
+	for _, kw := range []string{
+		"本次更新", "更新内容", "更新日志", "主要变更", "变更说明", "变更记录", "新增与修复",
+		"what's changed", "changelog", "release notes", "changes",
+	} {
+		if strings.Contains(t, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+func isGenericFeatureHeading(title string) bool {
+	t := strings.ToLower(strings.TrimSpace(title))
+	return strings.Contains(t, "核心功能") || strings.Contains(t, "core features")
+}
+
+func isReleaseTitleHeading(title string) bool {
+	t := strings.ToLower(strings.TrimSpace(title))
+	return strings.HasPrefix(t, "ipgw-meta")
+}
+
+func stripBoilerplatePreamble(lines []string) string {
+	var out []string
+	skippingNote := false
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if skippingNote {
+			if strings.HasPrefix(trimmed, ">") {
+				continue
+			}
+			skippingNote = false
+		}
+		if strings.HasPrefix(trimmed, ">") && strings.Contains(trimmed, "[!NOTE]") {
+			skippingNote = true
+			continue
+		}
+		out = append(out, line)
+	}
+	return cleanMarkdownEdges(strings.Join(out, "\n"))
+}
+
+func cleanMarkdownEdges(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	for len(lines) > 0 {
+		t := strings.TrimSpace(lines[0])
+		if t == "" || t == "---" || t == "***" || t == "___" {
+			lines = lines[1:]
+			continue
+		}
+		break
+	}
+	for len(lines) > 0 {
+		t := strings.TrimSpace(lines[len(lines)-1])
+		if t == "" || t == "---" || t == "***" || t == "___" {
+			lines = lines[:len(lines)-1]
+			continue
+		}
+		break
+	}
+	var compact []string
+	blankRun := 0
+	for _, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			blankRun++
+			if blankRun <= 1 {
+				compact = append(compact, "")
+			}
+			continue
+		}
+		blankRun = 0
+		compact = append(compact, line)
+	}
+	return strings.TrimSpace(strings.Join(compact, "\n"))
+}
+
+func truncateRunes(s string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return s
+	}
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	return strings.TrimSpace(string(runes[:maxRunes])) + "\n…"
 }
 
 func (s *Server) handleUpdateChangelogSeen(w http.ResponseWriter, _ *http.Request) {
@@ -562,10 +804,7 @@ func fetchUIChangelog(ctx context.Context, rawURL string, limit int) ([]ReleaseN
 		if rel.Draft || !strings.HasPrefix(rel.TagName, "ui-v") {
 			continue
 		}
-		notes := strings.TrimSpace(rel.Body)
-		if len(notes) > 4000 {
-			notes = notes[:4000] + "\n…"
-		}
+		notes := extractChangelogSummary(rel.Body)
 		out = append(out, ReleaseNoteItem{
 			TagName:     rel.TagName,
 			Name:        strings.TrimSpace(rel.Name),

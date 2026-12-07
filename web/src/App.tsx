@@ -85,6 +85,13 @@ import {
   ToastBanner,
 } from "./components/ui";
 import { KeepAliveRuleDialog } from "./components/KeepAliveRuleDialog";
+import {
+  MOBILE_NAV_GROUPS,
+  MobileBottomDock,
+  MobileTopBar,
+  groupForTab,
+  type MobileGroupKey,
+} from "./components/MobileNav";
 import { ProfileEditDialog } from "./components/ProfileEditDialog";
 import { WhatsNewModal } from "./components/WhatsNewModal";
 import { QrModal } from "./components/QrModal";
@@ -93,7 +100,7 @@ import { OneTimeLoginDialog, type OneTimeMode } from "./components/OneTimeLoginD
 import { LogsView } from "./components/LogsView";
 import { TrayView } from "./tray/TrayView";
 
-type TabKey = "overview" | "profiles" | "sessions" | "account" | "network" | "reconnect" | "logs" | "settings";
+type TabKey = "overview" | "profiles" | "sessions" | "account" | "network" | "reconnect" | "logs" | "settings" | "about";
 type AccountSubTab = "usage" | "bills" | "recharges";
 type ThemeMode = "system" | "light" | "dark";
 
@@ -131,6 +138,21 @@ export default function App() {
   const [narrowViewport, setNarrowViewport] = useState<boolean>(
     () => typeof window !== "undefined" && window.matchMedia("(max-width: 919px)").matches
   );
+  const [mobileViewport, setMobileViewport] = useState<boolean>(
+    () => typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches
+  );
+  const isMobilePreview = useMemo(
+    () =>
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("preview") === "mobile",
+    []
+  );
+  const mainScrollRef = useRef<HTMLElement | null>(null);
+  const groupLastTabRef = useRef<Record<MobileGroupKey, TabKey>>({
+    status: "overview",
+    config: "profiles",
+    system: "settings",
+  });
   const [auth, setAuth] = useState<AuthStatus | null>(null);
   const [tokenInput, setTokenInput] = useState("");
   const [authError, setAuthError] = useState("");
@@ -269,6 +291,25 @@ export default function App() {
     mq.addEventListener("change", update);
     return () => mq.removeEventListener("change", update);
   }, []);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 639px)");
+    const update = () => setMobileViewport(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    if (!mobileViewport && !isMobilePreview && tab === "about") {
+      setTab("settings");
+    }
+  }, [mobileViewport, isMobilePreview, tab]);
+
+  useEffect(() => {
+    groupLastTabRef.current[groupForTab(tab)] = tab;
+    mainScrollRef.current?.scrollTo({ top: 0 });
+  }, [tab]);
 
   const loadCoreData = useCallback(async () => {
     try {
@@ -1447,6 +1488,7 @@ export default function App() {
         loading={changelogLoading}
         changelog={changelog}
         onRetry={() => void handleOpenChangelog()}
+        onLoadAll={() => void handleOpenChangelog()}
         onClose={handleCloseWhatsNew}
       />
 
@@ -1482,8 +1524,183 @@ export default function App() {
     ],
   ];
 
+  const isMobileLayout = (!auth.desktop_mode && mobileViewport) || isMobilePreview;
   const isCompactSidebar = sidebarCollapsed || narrowViewport;
   const isBetaVersion = /beta/i.test(auth.version || "");
+
+  const handleSelectMobileGroup = (groupKey: MobileGroupKey) => {
+    const currentGroup = groupForTab(tab);
+    const groupDef = MOBILE_NAV_GROUPS.find((g) => g.key === groupKey);
+    if (!groupDef) return;
+    if (currentGroup === groupKey) {
+      setTab(groupDef.tabs[0].key);
+    } else {
+      setTab(groupLastTabRef.current[groupKey] || groupDef.tabs[0].key);
+    }
+  };
+
+  // Shared Dual-Channel Version & Update Card (shown inside Settings on desktop, and inside dedicated About tab on mobile)
+  const versionUpdateCard = (
+    <Card className="@container p-5 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="space-y-0.5 min-w-0">
+          <div className="flex items-center gap-2">
+            <Download className="h-4 w-4 text-muted-foreground shrink-0" />
+            <h2 className="text-sm font-semibold">版本与安全更新</h2>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            独立版本线：客户端界面（<span className="font-mono">ui-v*</span>）与内置协议内核（<span className="font-mono">v1.x</span>）分离检查，仅经系统 PKI HTTPS
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" onClick={() => void handleOpenChangelog()}>
+            <Sparkles className="h-3.5 w-3.5" />
+            查看更新日志
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => void handleCheckUpdate()} disabled={updateChecking}>
+            <RefreshCw className={`h-3.5 w-3.5 ${updateChecking ? "animate-spin" : ""}`} />
+            检查更新
+          </Button>
+        </div>
+      </div>
+
+      <div className="divide-y divide-border rounded-lg border border-border bg-muted/30 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="font-medium">客户端界面 ({auth.desktop_mode ? "Desktop GUI" : "WebUI"})</span>
+            <span className="font-mono text-muted-foreground">{auth.version}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {updateInfo?.ui.error ? (
+              <Badge tone="danger">检查失败</Badge>
+            ) : updateInfo?.ui.update_available ? (
+              <span title={`可更新至 ${updateInfo.ui.latest_version}`}>
+                <Badge tone="warning">
+                  可更新<span className="hidden @[420px]:inline">至 {updateInfo.ui.latest_version}</span>
+                </Badge>
+              </span>
+            ) : updateInfo ? (
+              <span title={updateInfo.ui.latest_version ? `最新 (${updateInfo.ui.latest_version})` : "暂无 ui-v* 发布"}>
+                <Badge tone="success">
+                  {updateInfo.ui.latest_version ? (
+                    <>
+                      最新<span className="hidden @[420px]:inline"> ({updateInfo.ui.latest_version})</span>
+                    </>
+                  ) : (
+                    "暂无发布"
+                  )}
+                </Badge>
+              </span>
+            ) : null}
+            {updateInfo?.ui.update_available &&
+              updateInfo.ui.latest_version &&
+              systemInfo?.runtime_mode !== "docker" && (
+                <Button
+                  size="sm"
+                  disabled={
+                    selfUpdate !== null &&
+                    ["downloading", "verifying", "applying", "restarting"].includes(selfUpdate.state)
+                  }
+                  onClick={() => void handleApplySelfUpdate(updateInfo.ui.latest_version ?? "")}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  {selfUpdate &&
+                  ["downloading", "verifying", "applying", "restarting"].includes(selfUpdate.state)
+                    ? "更新中…"
+                    : "立即更新并重启"}
+                </Button>
+              )}
+            {updateInfo?.ui.release_url && (
+              <a
+                href={updateInfo.ui.release_url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-0.5 font-medium text-foreground hover:underline whitespace-nowrap shrink-0"
+              >
+                Release
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </a>
+            )}
+          </div>
+        </div>
+
+        {selfUpdate && selfUpdate.state !== "idle" && (
+          <div className="px-3.5 py-2.5 space-y-1.5 bg-muted/40">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className={selfUpdate.state === "error" ? "text-destructive" : "text-foreground"}>
+                {selfUpdate.error ? `更新失败：${selfUpdate.error}` : selfUpdate.message}
+              </span>
+              <span className="font-mono text-muted-foreground">{selfUpdate.progress_percent}%</span>
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+              <div
+                className={`h-full transition-all duration-200 ${
+                  selfUpdate.state === "error" ? "bg-destructive" : "bg-emerald-500"
+                }`}
+                style={{ width: `${Math.min(100, Math.max(0, selfUpdate.progress_percent))}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {systemInfo?.runtime_mode === "docker" && updateInfo?.ui.update_available && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[11px] text-muted-foreground bg-muted/20">
+            <span>
+              容器模式不支持应用内直接替换二进制，请执行{" "}
+              <span className="font-mono text-foreground">docker compose pull &amp;&amp; docker compose up -d</span>{" "}
+              完成升级。
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 px-2.5 text-[11px]"
+              onClick={() =>
+                void copyText("docker compose pull && docker compose up -d", "Docker 升级命令")
+              }
+            >
+              <Copy className="h-3 w-3" />
+              复制命令
+            </Button>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="font-medium">内置协议内核 (SDK / CLI)</span>
+            <span className="font-mono text-muted-foreground">{auth.core_version || "v1.7.0"}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {updateInfo?.core.error ? (
+              <Badge tone="danger">检查失败</Badge>
+            ) : updateInfo?.core.update_available ? (
+              <span title={`内核新版 ${updateInfo.core.latest_version}`}>
+                <Badge tone="warning">
+                  可更新<span className="hidden @[420px]:inline"> ({updateInfo.core.latest_version})</span>
+                </Badge>
+              </span>
+            ) : updateInfo ? (
+              <span title={`最新 (${updateInfo.core.latest_version})`}>
+                <Badge tone="success">
+                  最新<span className="hidden @[420px]:inline"> ({updateInfo.core.latest_version})</span>
+                </Badge>
+              </span>
+            ) : null}
+            {updateInfo?.core.release_url && (
+              <a
+                href={updateInfo.core.release_url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-0.5 font-medium text-foreground hover:underline whitespace-nowrap shrink-0"
+              >
+                Release
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </a>
+            )}
+          </div>
+        </div>
+      </div>
+    </Card>
+  );
 
   const toggleSidebar = () => {
     setSidebarCollapsed((prev) => {
@@ -1500,7 +1717,7 @@ export default function App() {
   };
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-row relative">
+    <div className={`h-[100dvh] w-screen overflow-hidden flex relative ${isMobileLayout ? "flex-col" : "flex-row"}`}>
       {/* Native 8-directional resize handles for frameless desktop window */}
       {auth.desktop_mode && (
         <>
@@ -1515,7 +1732,17 @@ export default function App() {
         </>
       )}
 
-      {/* Permanent Left Sidebar (viewport-locked, auto-collapses on narrow width, fixed colorful IPGW-Meta logo) */}
+      {/* Mobile Top Bar (WebUI < 640px or ?preview=mobile; never shown in Desktop GUI) */}
+      {isMobileLayout && (
+        <MobileTopBar
+          activeTab={tab}
+          onSelectTab={setTab}
+          hasUpdate={Boolean(updateInfo?.ui.update_available)}
+        />
+      )}
+
+      {/* Permanent Left Sidebar (Desktop GUI & WebUI >= 640px) */}
+      {!isMobileLayout && (
       <aside
         className={`h-full shrink-0 border-r border-border bg-card/70 p-2.5 flex flex-col justify-between gap-2 transition-[width] duration-150 ${
           isCompactSidebar ? "w-16" : "w-56"
@@ -1615,6 +1842,7 @@ export default function App() {
           </div>
         </div>
       </aside>
+      )}
 
       {/* Main Column (independent viewport-locked scroll container; outer window has no scrollbar) */}
       <div className="flex-1 h-full flex flex-col min-w-0 overflow-hidden">
@@ -1654,8 +1882,11 @@ export default function App() {
         )}
 
         <main
-          className={`flex-1 overflow-y-auto px-5 md:px-6 pb-6 ${
-            auth.desktop_mode ? "pt-1" : "pt-5"
+          ref={mainScrollRef}
+          className={`flex-1 overflow-y-auto ${
+            isMobileLayout
+              ? "px-3 pt-[calc(4.25rem+env(safe-area-inset-top,0px))] pb-28"
+              : `px-5 md:px-6 pb-6 ${auth.desktop_mode ? "pt-1" : "pt-5"}`
           }`}
         >
         <div className="max-w-5xl w-full mx-auto space-y-5">
@@ -1781,116 +2012,150 @@ export default function App() {
               </div>
 
               <div className="space-y-3 pt-3 border-t border-border">
-                {/* Primary Row: Select fills remaining width + container-responsive shrink */}
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-xs text-muted-foreground shrink-0 hidden @[430px]:inline">
-                    目标配置
-                  </span>
-                  <Select
-                    value={selectedProfile}
-                    onValueChange={(val) => {
-                      setSelectedProfile(val);
-                      void refreshStatus(val);
-                    }}
-                    options={profileSelectOptions}
-                    placeholder="请先配置 Profile"
-                    disabled={profiles.length === 0}
-                    className="h-8 flex-1 min-w-32"
-                  />
-                  <Button size="sm" onClick={() => handleLoginClick("password")} disabled={busy}>
-                    <LogIn className="h-3.5 w-3.5 shrink-0" />
-                    {currentProfile?.credential.provider === "prompt" ? (
-                      "输入密码登录"
-                    ) : (
-                      <span>
-                        <span className="hidden @[520px]:inline">托管</span>登录
-                      </span>
-                    )}
-                  </Button>
-                  <div className="relative shrink-0" ref={logoutMenuRef}>
+                {/* Primary Row: Mobile stacks full-width Select + 2-col actions; Desktop keeps single adaptive row */}
+                <div className={isMobileLayout ? "space-y-2" : "flex items-center gap-2 min-w-0"}>
+                  <div className={isMobileLayout ? "flex items-center gap-2" : "contents"}>
+                    <span className={`text-xs text-muted-foreground shrink-0 ${isMobileLayout ? "" : "hidden @[430px]:inline"}`}>
+                      目标配置
+                    </span>
+                    <Select
+                      value={selectedProfile}
+                      onValueChange={(val) => {
+                        setSelectedProfile(val);
+                        void refreshStatus(val);
+                      }}
+                      options={profileSelectOptions}
+                      placeholder="请先配置 Profile"
+                      disabled={profiles.length === 0}
+                      className="h-8 flex-1 min-w-32"
+                    />
+                  </div>
+                  <div className={isMobileLayout ? "grid grid-cols-2 gap-2" : "contents"}>
                     <Button
                       size="sm"
-                      variant="secondary"
-                      onClick={() => setLogoutMenuOpen((prev) => !prev)}
+                      className={isMobileLayout ? "w-full justify-center" : undefined}
+                      onClick={() => handleLoginClick("password")}
                       disabled={busy}
-                      aria-expanded={logoutMenuOpen}
-                      aria-haspopup="menu"
                     >
-                      <LogOut className="h-3.5 w-3.5 shrink-0" />
-                      注销
-                      <ChevronDown className="h-3.5 w-3.5 opacity-75 shrink-0" />
+                      <LogIn className="h-3.5 w-3.5 shrink-0" />
+                      {currentProfile?.credential.provider === "prompt" ? (
+                        "输入密码登录"
+                      ) : isMobileLayout ? (
+                        "托管登录"
+                      ) : (
+                        <span>
+                          <span className="hidden @[520px]:inline">托管</span>登录
+                        </span>
+                      )}
                     </Button>
-                    {logoutMenuOpen && (
-                      <div
-                        role="menu"
-                        className="absolute right-0 mt-1.5 z-40 min-w-56 max-h-72 overflow-y-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+                    <div className={`relative ${isMobileLayout ? "w-full" : "shrink-0"}`} ref={logoutMenuRef}>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        className={isMobileLayout ? "w-full justify-center" : undefined}
+                        onClick={() => setLogoutMenuOpen((prev) => !prev)}
+                        disabled={busy}
+                        aria-expanded={logoutMenuOpen}
+                        aria-haspopup="menu"
                       >
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => requestLogoutWithConfirm(undefined, "默认路由")}
-                          className="flex w-full flex-col items-start rounded-lg px-3 py-2 text-left text-xs transition-colors hover:bg-muted cursor-pointer"
+                        <LogOut className="h-3.5 w-3.5 shrink-0" />
+                        注销
+                        <ChevronDown className="h-3.5 w-3.5 opacity-75 shrink-0" />
+                      </Button>
+                      {logoutMenuOpen && (
+                        <div
+                          role="menu"
+                          className="absolute right-0 mt-1.5 z-40 min-w-56 max-h-72 overflow-y-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg"
                         >
-                          <span className="font-medium">注销 · 默认路由</span>
-                          <span className="text-[10px] text-muted-foreground">系统默认出站路由</span>
-                        </button>
-                        {interfaces.length > 0 && (
-                          <div className="my-1 border-t border-border/60" />
-                        )}
-                        {interfaces.map((iface) => (
                           <button
-                            key={`${iface.index}-${iface.ip}`}
                             type="button"
                             role="menuitem"
-                            onClick={() =>
-                              requestLogoutWithConfirm(iface.ip, `${iface.name} (${iface.ip})`)
-                            }
+                            onClick={() => requestLogoutWithConfirm(undefined, "默认路由")}
                             className="flex w-full flex-col items-start rounded-lg px-3 py-2 text-left text-xs transition-colors hover:bg-muted cursor-pointer"
                           >
-                            <span className="font-medium truncate max-w-full">
-                              注销 · {iface.name}
-                            </span>
-                            <span className="font-mono text-[10px] text-muted-foreground">
-                              {iface.ip}
-                            </span>
+                            <span className="font-medium">注销 · 默认路由</span>
+                            <span className="text-[10px] text-muted-foreground">系统默认出站路由</span>
                           </button>
-                        ))}
-                        <div className="my-1 border-t border-border/60" />
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => requestLogoutAllWithConfirm()}
-                          className="flex w-full flex-col items-start rounded-lg px-3 py-2 text-left text-xs transition-colors hover:bg-destructive/10 text-destructive cursor-pointer"
-                        >
-                          <span className="font-medium">全部注销</span>
-                          <span className="text-[10px] opacity-80">逐一注销本机全部 IPv4 网卡</span>
-                        </button>
-                      </div>
-                    )}
+                          {interfaces.length > 0 && (
+                            <div className="my-1 border-t border-border/60" />
+                          )}
+                          {interfaces.map((iface) => (
+                            <button
+                              key={`${iface.index}-${iface.ip}`}
+                              type="button"
+                              role="menuitem"
+                              onClick={() =>
+                                requestLogoutWithConfirm(iface.ip, `${iface.name} (${iface.ip})`)
+                              }
+                              className="flex w-full flex-col items-start rounded-lg px-3 py-2 text-left text-xs transition-colors hover:bg-muted cursor-pointer"
+                            >
+                              <span className="font-medium truncate max-w-full">
+                                注销 · {iface.name}
+                              </span>
+                              <span className="font-mono text-[10px] text-muted-foreground">
+                                {iface.ip}
+                              </span>
+                            </button>
+                          ))}
+                          <div className="my-1 border-t border-border/60" />
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => requestLogoutAllWithConfirm()}
+                            className="flex w-full flex-col items-start rounded-lg px-3 py-2 text-left text-xs transition-colors hover:bg-destructive/10 text-destructive cursor-pointer"
+                          >
+                            <span className="font-medium">全部注销</span>
+                            <span className="text-[10px] opacity-80">逐一注销本机全部 IPv4 网卡</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="hidden @[600px]:inline-flex"
-                    onClick={() => requestLogoutAllWithConfirm()}
-                    disabled={busy}
-                    title="逐一注销本机全部 IPv4 网卡的校园网会话"
-                  >
-                    <LogOut className="h-3.5 w-3.5 shrink-0" />
-                    全部注销
-                  </Button>
+                  {!isMobileLayout && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="hidden @[600px]:inline-flex"
+                      onClick={() => requestLogoutAllWithConfirm()}
+                      disabled={busy}
+                      title="逐一注销本机全部 IPv4 网卡的校园网会话"
+                    >
+                      <LogOut className="h-3.5 w-3.5 shrink-0" />
+                      全部注销
+                    </Button>
+                  )}
                 </div>
 
-                {/* Secondary Row: Single-line muted bar with unified h-8 text-xs buttons (never wraps) */}
-                <div className="flex items-center gap-2 rounded-lg bg-muted/40 px-3 py-2 min-w-0">
-                  <span className="text-xs font-medium text-muted-foreground shrink-0 pr-1 hidden @[460px]:inline">
+                {/* Secondary Row: 2x2 grid on mobile; single-line bar on desktop */}
+                <div
+                  className={
+                    isMobileLayout
+                      ? "space-y-2 rounded-lg bg-muted/40 p-2.5"
+                      : "flex items-center gap-2 rounded-lg bg-muted/40 px-3 py-2 min-w-0"
+                  }
+                >
+                  <span
+                    className={
+                      isMobileLayout
+                        ? "block text-xs font-medium text-muted-foreground px-0.5"
+                        : "text-xs font-medium text-muted-foreground shrink-0 pr-1 hidden @[460px]:inline"
+                    }
+                  >
                     临时登录
                   </span>
-                  <div className="flex items-center gap-2 flex-1 min-w-0">
+                  <div
+                    className={
+                      isMobileLayout
+                        ? "grid grid-cols-2 gap-2"
+                        : "flex items-center gap-2 flex-1 min-w-0"
+                    }
+                  >
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="flex-1 @[540px]:flex-none justify-center px-2.5 @[540px]:px-3 bg-background/70 border border-border/60 hover:bg-background"
+                      className={`${
+                        isMobileLayout ? "w-full" : "flex-1 @[540px]:flex-none px-2.5 @[540px]:px-3"
+                      } justify-center bg-background/70 border border-border/60 hover:bg-background`}
                       onClick={() => setOneTimeDialog({ mode: "password", allowModeSwitch: true })}
                       disabled={busy}
                     >
@@ -1900,7 +2165,9 @@ export default function App() {
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="flex-1 @[540px]:flex-none justify-center px-2.5 @[540px]:px-3 bg-background/70 border border-border/60 hover:bg-background"
+                      className={`${
+                        isMobileLayout ? "w-full" : "flex-1 @[540px]:flex-none px-2.5 @[540px]:px-3"
+                      } justify-center bg-background/70 border border-border/60 hover:bg-background`}
                       onClick={() => setOneTimeDialog({ mode: "key", allowModeSwitch: true })}
                       disabled={busy}
                     >
@@ -1910,7 +2177,9 @@ export default function App() {
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="flex-1 @[540px]:flex-none justify-center px-2.5 @[540px]:px-3 bg-background/70 border border-border/60 hover:bg-background"
+                      className={`${
+                        isMobileLayout ? "w-full" : "flex-1 @[540px]:flex-none px-2.5 @[540px]:px-3"
+                      } justify-center bg-background/70 border border-border/60 hover:bg-background`}
                       onClick={() => setOneTimeDialog({ mode: "qr", allowModeSwitch: true })}
                       disabled={busy}
                     >
@@ -1920,7 +2189,9 @@ export default function App() {
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="flex-1 @[540px]:flex-none justify-center px-2.5 @[540px]:px-3 bg-background/70 border border-border/60 hover:bg-background"
+                      className={`${
+                        isMobileLayout ? "w-full" : "flex-1 @[540px]:flex-none px-2.5 @[540px]:px-3"
+                      } justify-center bg-background/70 border border-border/60 hover:bg-background`}
                       onClick={() => setOneTimeDialog({ mode: "sms", allowModeSwitch: true })}
                       disabled={busy}
                     >
@@ -2218,6 +2489,37 @@ export default function App() {
               <p className="text-xs text-muted-foreground py-6 text-center">
                 点击「查询在线设备」从校园网自助服务拉取列表
               </p>
+            ) : isMobileLayout ? (
+              <div className="space-y-2.5">
+                {sessions.map((s) => (
+                  <div
+                    key={s.id}
+                    className="rounded-lg border border-border bg-muted/25 p-3 space-y-2 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-mono font-semibold tabular-nums truncate">{s.ip}</span>
+                        {localIPSet.has(s.ip.trim()) && <Badge tone="success">本机</Badge>}
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleKickClick([s.id], false)}
+                        disabled={sessionsLoading}
+                      >
+                        下线
+                      </Button>
+                    </div>
+                    <div className="space-y-0.5 text-[11px] text-muted-foreground">
+                      <div className="tabular-nums">
+                        上线：{s.started_at ? new Date(s.started_at).toLocaleString() : "--"}
+                      </div>
+                      <div className="truncate">位置：{s.location || "--"}</div>
+                      <div className="font-mono tabular-nums">ID：{s.id}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
@@ -2387,6 +2689,25 @@ export default function App() {
                   <p className="text-xs text-muted-foreground py-6 text-center">
                     点击「刷新当前页」拉取第 {usagePage} 页上网明细
                   </p>
+                ) : isMobileLayout ? (
+                  <div className="space-y-2">
+                    {usageRecords.map((r, idx) => (
+                      <div key={idx} className="rounded-lg border border-border bg-muted/25 p-3 space-y-1 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-semibold tabular-nums">{r.ip}</span>
+                          <span className="font-medium tabular-nums">
+                            {formatBytes(r.traffic_bytes)} · {formatDuration(r.duration_seconds)}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-muted-foreground tabular-nums">
+                          上线：{r.started_at ? new Date(r.started_at).toLocaleString() : "--"}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground tabular-nums">
+                          下线：{r.ended_at ? new Date(r.ended_at).toLocaleString() : "--"}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs">
@@ -2443,6 +2764,21 @@ export default function App() {
                   <p className="text-xs text-muted-foreground py-6 text-center">
                     点击「刷新当前页」拉取第 {billsPage} 页结算账单
                   </p>
+                ) : isMobileLayout ? (
+                  <div className="space-y-2">
+                    {billRecords.map((b) => (
+                      <div key={b.id} className="rounded-lg border border-border bg-muted/25 p-3 space-y-1 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium tabular-nums">{b.date}</span>
+                          <span className="font-semibold tabular-nums">{formatMoney(b.cost)}</span>
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
+                          <span>{formatBytes(b.traffic_bytes)} · {formatDuration(b.duration_seconds)}</span>
+                          <span className="font-mono">#{b.id}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs">
@@ -2499,6 +2835,20 @@ export default function App() {
                   <p className="text-xs text-muted-foreground py-6 text-center">
                     点击「刷新当前页」拉取第 {rechargesPage} 页只读缴费记录
                   </p>
+                ) : isMobileLayout ? (
+                  <div className="space-y-2">
+                    {rechargeRecords.map((r) => (
+                      <div key={r.id} className="rounded-lg border border-border bg-muted/25 p-3 space-y-1 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-muted-foreground tabular-nums">#{r.id}</span>
+                          <span className="font-semibold tabular-nums">{formatMoney(r.amount)}</span>
+                        </div>
+                        <div className="text-[11px] text-muted-foreground tabular-nums">
+                          缴费时间：{r.paid_at ? new Date(r.paid_at).toLocaleString() : "--"}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs">
@@ -2572,6 +2922,70 @@ export default function App() {
               <p className="text-xs text-muted-foreground py-6 text-center">
                 点击「枚举网卡」查看本地 IPv4 网卡，或「扫描全部网卡」探测各网卡的校园网在线状态
               </p>
+            ) : isMobileLayout ? (
+              <div className="space-y-2.5">
+                {(scanResults.length > 0
+                  ? scanResults
+                  : interfaces.map((iface) => ({ interface: iface } as NetworkScanItem))
+                ).map((item) => (
+                  <div
+                    key={`${item.interface.index}-${item.interface.ip}`}
+                    className="rounded-lg border border-border bg-muted/25 p-3 space-y-2.5 text-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-medium truncate">{item.interface.name}</div>
+                        <div className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                          {item.interface.ip}
+                        </div>
+                      </div>
+                      {item.error ? (
+                        <Badge tone={item.error.code === "network" ? "neutral" : "danger"}>
+                          {item.error.code === "network"
+                            ? "网关不可达"
+                            : item.error.code === "canceled"
+                            ? "已取消"
+                            : `异常 (${item.error.code})`}
+                        </Badge>
+                      ) : item.status ? (
+                        <Badge tone={item.status.session === "online" ? "success" : "neutral"}>
+                          {item.status.session === "online"
+                            ? `在线 (${item.status.username || "--"})`
+                            : "离线"}
+                        </Badge>
+                      ) : (
+                        <Badge tone="neutral">未扫描</Badge>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button
+                        size="sm"
+                        className="w-full justify-center"
+                        onClick={() =>
+                          setOneTimeDialog({
+                            mode: "password",
+                            bindIP: item.interface.ip,
+                            allowModeSwitch: true,
+                          })
+                        }
+                      >
+                        <LogIn className="h-3.5 w-3.5" />
+                        登录
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="w-full justify-center"
+                        disabled={loggingOutBindIP === item.interface.ip || busy}
+                        onClick={() => void handleNetworkLogout(item.interface.ip)}
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        {loggingOutBindIP === item.interface.ip ? "下线中…" : "下线"}
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
@@ -3128,131 +3542,8 @@ export default function App() {
               </div>
             </Card>
 
-            {/* Dual-Channel Version & Update Card (UI ui-v* + Core v*) */}
-            <Card className="p-5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <Download className="h-4 w-4 text-muted-foreground" />
-                    <h2 className="text-sm font-semibold">版本与安全更新</h2>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    独立版本线：客户端界面（<span className="font-mono">ui-v*</span>）与内置协议内核（<span className="font-mono">v1.x</span>）分离检查，仅经系统 PKI HTTPS
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button size="sm" variant="outline" onClick={() => void handleOpenChangelog()}>
-                    <Sparkles className="h-3.5 w-3.5" />
-                    查看更新日志
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => void handleCheckUpdate()} disabled={updateChecking}>
-                    <RefreshCw className={`h-3.5 w-3.5 ${updateChecking ? "animate-spin" : ""}`} />
-                    检查更新
-                  </Button>
-                </div>
-              </div>
-
-              <div className="divide-y divide-border rounded-lg border border-border bg-muted/30 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium">客户端界面 ({auth.desktop_mode ? "Desktop GUI" : "WebUI"})</span>
-                    <span className="font-mono text-muted-foreground">{auth.version}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {updateInfo?.ui.error ? (
-                      <Badge tone="danger">检查失败</Badge>
-                    ) : updateInfo?.ui.update_available ? (
-                      <Badge tone="warning">可更新至 {updateInfo.ui.latest_version}</Badge>
-                    ) : updateInfo ? (
-                      <Badge tone="success">
-                        {updateInfo.ui.latest_version ? `最新 (${updateInfo.ui.latest_version})` : "暂无 ui-v* 发布"}
-                      </Badge>
-                    ) : null}
-                    {updateInfo?.ui.update_available &&
-                      updateInfo.ui.latest_version &&
-                      systemInfo?.runtime_mode !== "docker" && (
-                        <Button
-                          size="sm"
-                          disabled={
-                            selfUpdate !== null &&
-                            ["downloading", "verifying", "applying", "restarting"].includes(selfUpdate.state)
-                          }
-                          onClick={() => void handleApplySelfUpdate(updateInfo.ui.latest_version ?? "")}
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                          {selfUpdate &&
-                          ["downloading", "verifying", "applying", "restarting"].includes(selfUpdate.state)
-                            ? "更新中…"
-                            : "立即更新并重启"}
-                        </Button>
-                      )}
-                    {updateInfo?.ui.release_url && (
-                      <a
-                        href={updateInfo.ui.release_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-0.5 font-medium text-foreground hover:underline"
-                      >
-                        Release
-                        <ArrowUpRight className="h-3.5 w-3.5" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-
-                {selfUpdate && selfUpdate.state !== "idle" && (
-                  <div className="px-3.5 py-2.5 space-y-1.5 bg-muted/40">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className={selfUpdate.state === "error" ? "text-destructive" : "text-foreground"}>
-                        {selfUpdate.error ? `更新失败：${selfUpdate.error}` : selfUpdate.message}
-                      </span>
-                      <span className="font-mono text-muted-foreground">{selfUpdate.progress_percent}%</span>
-                    </div>
-                    <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
-                      <div
-                        className={`h-full transition-all duration-200 ${
-                          selfUpdate.state === "error" ? "bg-destructive" : "bg-emerald-500"
-                        }`}
-                        style={{ width: `${Math.min(100, Math.max(0, selfUpdate.progress_percent))}%` }}
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {systemInfo?.runtime_mode === "docker" && updateInfo?.ui.update_available && (
-                  <div className="px-3.5 py-2 text-[11px] text-muted-foreground bg-muted/20">
-                    容器模式请执行 <span className="font-mono">docker compose pull &amp;&amp; docker compose up -d</span> 完成升级。
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium">内置协议内核 (SDK / CLI)</span>
-                    <span className="font-mono text-muted-foreground">{auth.core_version || "v1.7.0"}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {updateInfo?.core.error ? (
-                      <Badge tone="danger">检查失败</Badge>
-                    ) : updateInfo?.core.update_available ? (
-                      <Badge tone="warning">内核新版 {updateInfo.core.latest_version}</Badge>
-                    ) : updateInfo ? (
-                      <Badge tone="success">最新 ({updateInfo.core.latest_version})</Badge>
-                    ) : null}
-                    {updateInfo?.core.release_url && (
-                      <a
-                        href={updateInfo.core.release_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-0.5 font-medium text-foreground hover:underline"
-                      >
-                        Release
-                        <ArrowUpRight className="h-3.5 w-3.5" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </Card>
+            {/* Dual-Channel Version & Update Card (desktop only here; mobile shows it in dedicated About tab) */}
+            {!isMobileLayout && versionUpdateCard}
 
             <Card className="p-5 space-y-3">
               <h2 className="text-sm font-semibold">传输与凭据安全</h2>
@@ -3300,6 +3591,30 @@ export default function App() {
                 </Button>
               </Card>
             )}
+          </div>
+        )}
+
+        {tab === "about" && (
+          <div className="space-y-5">
+            <div className="py-6 flex flex-col items-center text-center gap-3">
+              <img
+                src="/logo.png"
+                alt="IPGW-Meta"
+                className="h-24 w-24 object-contain drop-shadow-md"
+              />
+              <div className="flex items-center gap-2 pt-1">
+                <h2 className="text-2xl font-bold tracking-tight">IPGW-Meta</h2>
+                {isBetaVersion && (
+                  <span className="rounded bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold tracking-wide text-amber-600 dark:text-amber-400">
+                    BETA
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                东北大学校园网跨平台认证与自动重连客户端
+              </p>
+            </div>
+            {versionUpdateCard}
           </div>
         )}
         </div>
@@ -3434,8 +3749,17 @@ export default function App() {
         loading={changelogLoading}
         changelog={changelog}
         onRetry={() => void handleOpenChangelog()}
+        onLoadAll={() => void handleOpenChangelog()}
         onClose={handleCloseWhatsNew}
       />
+
+      {isMobileLayout && (
+        <MobileBottomDock
+          activeTab={tab}
+          onSelectGroup={handleSelectMobileGroup}
+          hasUpdate={Boolean(updateInfo?.ui.update_available)}
+        />
+      )}
 
       <ToastBanner toast={toast} onClose={() => setToast(null)} />
     </div>

@@ -287,7 +287,7 @@ export function ToastBanner({
   if (!toast) return null;
   const isError = toast.tone === "error";
   return (
-    <div className="fixed bottom-4 right-4 z-50 max-w-md animate-in fade-in">
+    <div className="fixed bottom-24 left-3 right-3 sm:bottom-4 sm:left-auto sm:right-4 z-50 sm:max-w-md animate-in fade-in">
       <div
         className={cn(
           "flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-xs shadow-lg backdrop-blur-sm",
@@ -342,8 +342,9 @@ export function ConfirmDialog({
 
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-      <Card className="w-full max-w-sm p-5 space-y-4">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 backdrop-blur-xs">
+      <Card className="w-full sm:max-w-sm rounded-t-2xl rounded-b-none sm:rounded-xl p-5 safe-bottom-sheet sm:pb-5 max-h-[88dvh] overflow-y-auto space-y-4">
+        <div className="mx-auto -mt-1 mb-1 h-1 w-10 rounded-full bg-muted-foreground/30 sm:hidden" />
         <div className="space-y-1">
           <h3 className="text-sm font-semibold">{title}</h3>
           <p className="text-xs text-muted-foreground leading-relaxed">{description}</p>
@@ -399,8 +400,9 @@ export function PasswordPromptDialog({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-      <Card className="w-full max-w-sm p-5 space-y-4">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 backdrop-blur-xs">
+      <Card className="w-full sm:max-w-sm rounded-t-2xl rounded-b-none sm:rounded-xl p-5 safe-bottom-sheet sm:pb-5 max-h-[88dvh] overflow-y-auto space-y-4">
+        <div className="mx-auto -mt-1 mb-1 h-1 w-10 rounded-full bg-muted-foreground/30 sm:hidden" />
         <div className="space-y-1">
           <h3 className="text-sm font-semibold">输入一次性密码</h3>
           <p className="text-xs text-muted-foreground leading-relaxed">
