@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -319,8 +320,21 @@ func TestChangelogFreshInstallUpgradeAndMarkSeen(t *testing.T) {
 	if err := json.Unmarshal(rec2.Body.Bytes(), &env2); err != nil {
 		t.Fatalf("unmarshal upgrade: %v", err)
 	}
-	if !env2.Data.ShouldShowWhatsNew || len(env2.Data.Releases) != 2 {
-		t.Fatalf("expected should_show_whats_new=true with 2 releases, got %+v", env2.Data)
+	if !env2.Data.ShouldShowWhatsNew || len(env2.Data.Releases) != 1 || env2.Data.Releases[0].TagName != "ui-v0.1.7-beta" {
+		t.Fatalf("expected should_show_whats_new=true with 1 incremental release (ui-v0.1.7-beta), got %+v", env2.Data)
+	}
+
+	// Manual changelog request (without only_check=1) should return the full recent release list.
+	recManual := httptest.NewRecorder()
+	srv2.Handler().ServeHTTP(recManual, httptest.NewRequest(http.MethodGet, "/api/v1/update/changelog", nil))
+	var envManual struct {
+		Data ChangelogResponse `json:"data"`
+	}
+	if err := json.Unmarshal(recManual.Body.Bytes(), &envManual); err != nil {
+		t.Fatalf("unmarshal manual changelog: %v", err)
+	}
+	if len(envManual.Data.Releases) != 2 {
+		t.Fatalf("expected manual changelog to return all 2 releases, got %d", len(envManual.Data.Releases))
 	}
 
 	// 3. Marking seen should suppress subsequent auto-prompts.
@@ -340,6 +354,41 @@ func TestChangelogFreshInstallUpgradeAndMarkSeen(t *testing.T) {
 	if env3.Data.ShouldShowWhatsNew {
 		t.Fatal("expected should_show_whats_new=false after marking seen")
 	}
+}
+
+func TestExtractChangelogSummary(t *testing.T) {
+	t.Run("explicit markers win", func(t *testing.T) {
+		raw := "## IPGW-Meta UI ui-v0.1.8-beta\n\n<!-- changelog-start -->\n### 本次更新\n- 新增移动端自适应\n<!-- changelog-end -->\n\n### 快速安装\n```bash\ncurl ...\n```"
+		got := extractChangelogSummary(raw)
+		if !strings.Contains(got, "新增移动端自适应") {
+			t.Fatalf("expected marker content, got %q", got)
+		}
+		if strings.Contains(got, "快速安装") || strings.Contains(got, "IPGW-Meta UI") {
+			t.Fatalf("expected boilerplate stripped, got %q", got)
+		}
+	})
+
+	t.Run("legacy template strips install and first-run boilerplate", func(t *testing.T) {
+		raw := "## IPGW-Meta 桌面客户端（GUI）与 WebUI `ui-v0.1.7-beta`\n\n> [!NOTE]\n> 本版本属于 UI 独立版本线。\n\n### 本次更新\n- 修复断网恢复感知\n\n### 核心功能\n- 跨平台桌面端\n\n---\n\n### 快速安装\n```powershell\nirm https://example.com/install.ps1 | iex\n```\n\n### 首次运行提示\n- macOS xattr"
+		got := extractChangelogSummary(raw)
+		if !strings.Contains(got, "修复断网恢复感知") {
+			t.Fatalf("expected change summary kept, got %q", got)
+		}
+		if strings.Contains(got, "核心功能") || strings.Contains(got, "快速安装") || strings.Contains(got, "首次运行提示") {
+			t.Fatalf("expected generic features and install boilerplate removed, got %q", got)
+		}
+	})
+
+	t.Run("utf8 safe truncation", func(t *testing.T) {
+		longZH := strings.Repeat("更新日志测试", 500) // 3000 runes
+		got := extractChangelogSummary(longZH)
+		if !strings.HasSuffix(got, "\n…") {
+			t.Fatalf("expected ellipsis suffix on truncated text")
+		}
+		if len([]rune(got)) > maxChangelogSummaryRune+5 {
+			t.Fatalf("truncated rune length too large: %d", len([]rune(got)))
+		}
+	})
 }
 
 func TestProfileEditPreservesReferenceWithoutSecretAndKeepAliveRuleEdit(t *testing.T) {

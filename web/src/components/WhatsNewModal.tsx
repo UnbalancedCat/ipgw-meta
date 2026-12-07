@@ -1,6 +1,10 @@
-import { ArrowUpRight, RefreshCw, Sparkles, X } from "lucide-react";
-import type { ChangelogResponse } from "../lib/api";
+import { useEffect, useRef, useState } from "react";
+import { ArrowUpRight, ChevronDown, History, RefreshCw, Sparkles, X } from "lucide-react";
+import type { ChangelogResponse, ReleaseNoteItem } from "../lib/api";
+import { MarkdownView } from "./MarkdownView";
 import { Badge, Button, Card } from "./ui";
+
+const COLLAPSED_BODY_MAX_PX = 224; // Tailwind max-h-56 (14rem)
 
 function formatReleaseDate(raw?: string): string {
   if (!raw) return "";
@@ -9,26 +13,166 @@ function formatReleaseDate(raw?: string): string {
   return d.toLocaleDateString();
 }
 
+function ReleaseBlock({
+  rel,
+  isCurrent,
+  expanded,
+  onToggleExpand,
+}: {
+  rel: ReleaseNoteItem;
+  isCurrent: boolean;
+  expanded: boolean;
+  onToggleExpand: () => void;
+}) {
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const [showFullBody, setShowFullBody] = useState(false);
+  const [isOverflowing, setIsOverflowing] = useState(false);
+
+  useEffect(() => {
+    setShowFullBody(false);
+  }, [rel.tag_name, rel.body]);
+
+  useEffect(() => {
+    if (!expanded || !rel.body) {
+      setIsOverflowing(false);
+      return;
+    }
+    const el = bodyRef.current;
+    if (!el) return;
+
+    const measure = () => {
+      setIsOverflowing(el.scrollHeight > COLLAPSED_BODY_MAX_PX + 8);
+    };
+    measure();
+
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    return undefined;
+  }, [expanded, rel.body]);
+
+  return (
+    <div className="rounded-lg border border-border bg-muted/25 overflow-hidden">
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={expanded}
+        onClick={onToggleExpand}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onToggleExpand();
+          }
+        }}
+        className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 cursor-pointer select-none hover:bg-muted/40 transition-colors"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <ChevronDown
+            className={`h-3.5 w-3.5 text-muted-foreground shrink-0 transition-transform duration-150 ${
+              expanded ? "rotate-0" : "-rotate-90"
+            }`}
+          />
+          <span className="font-mono font-semibold text-foreground">{rel.tag_name}</span>
+          {isCurrent && <Badge tone="success">当前版本</Badge>}
+          {rel.prerelease && <Badge tone="warning">Beta</Badge>}
+          {rel.published_at && (
+            <span className="text-[11px] text-muted-foreground">
+              {formatReleaseDate(rel.published_at)}
+            </span>
+          )}
+        </div>
+        {rel.html_url && (
+          <a
+            href={rel.html_url}
+            target="_blank"
+            rel="noreferrer noopener"
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline shrink-0"
+          >
+            详情
+            <ArrowUpRight className="h-3 w-3" />
+          </a>
+        )}
+      </div>
+
+      {expanded && (
+        <div className="border-t border-border/60 px-3.5 py-3">
+          {rel.body ? (
+            <div className="space-y-2">
+              <div className="relative">
+                <div
+                  ref={bodyRef}
+                  className={showFullBody ? "" : "max-h-56 overflow-hidden"}
+                >
+                  <MarkdownView content={rel.body} />
+                </div>
+                {!showFullBody && isOverflowing && (
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-card via-card/85 to-transparent" />
+                )}
+              </div>
+              {isOverflowing && (
+                <button
+                  type="button"
+                  onClick={() => setShowFullBody((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline cursor-pointer"
+                >
+                  {showFullBody ? "收起部分内容" : "展开全部说明"}
+                </button>
+              )}
+            </div>
+          ) : (
+            <p className="text-muted-foreground">该版本未附带正文摘要。</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function WhatsNewModal({
   open,
   loading,
   changelog,
   onRetry,
+  onLoadAll,
   onClose,
 }: {
   open: boolean;
   loading: boolean;
   changelog: ChangelogResponse | null;
   onRetry: () => void;
+  onLoadAll?: () => void;
   onClose: () => void;
 }) {
+  const releases = changelog?.releases ?? [];
+  const [expandedTags, setExpandedTags] = useState<Record<string, boolean>>({});
+  const [loadedAll, setLoadedAll] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setLoadedAll(false);
+    }
+  }, [open]);
+
+  // Default: expand only the first (latest/current) release; fold older history releases.
+  useEffect(() => {
+    if (!open || releases.length === 0) return;
+    const firstTag = releases[0].tag_name;
+    setExpandedTags({ [firstTag]: true });
+  }, [open, releases.map((r) => r.tag_name).join("|")]);
+
   if (!open) return null;
 
-  const releases = changelog?.releases ?? [];
+  const toggleTag = (tag: string) => {
+    setExpandedTags((prev) => ({ ...prev, [tag]: !prev[tag] }));
+  };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-      <Card className="w-full max-w-xl max-h-[82vh] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 backdrop-blur-xs">
+      <Card className="w-full sm:max-w-xl rounded-t-2xl rounded-b-none sm:rounded-xl max-h-[86dvh] sm:max-h-[82vh] flex flex-col overflow-hidden">
+        <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-muted-foreground/30 sm:hidden shrink-0" />
         <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-4 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Sparkles className="h-4 w-4 text-emerald-500 shrink-0" />
@@ -46,7 +190,7 @@ export function WhatsNewModal({
           </Button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3 text-xs">
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-2.5 text-xs">
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-10 text-muted-foreground">
               <RefreshCw className="h-4 w-4 animate-spin" />
@@ -65,7 +209,7 @@ export function WhatsNewModal({
                 <a
                   href="https://github.com/UnbalancedCat/ipgw-meta/releases"
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noreferrer noopener"
                   className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                 >
                   前往 GitHub Releases
@@ -77,48 +221,33 @@ export function WhatsNewModal({
             <p className="py-8 text-center text-muted-foreground">暂无可展示的版本更新日志。</p>
           ) : (
             releases.map((rel) => (
-              <div
+              <ReleaseBlock
                 key={rel.tag_name}
-                className="rounded-lg border border-border bg-muted/25 p-3.5 space-y-2"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-mono font-semibold text-foreground">{rel.tag_name}</span>
-                    {rel.tag_name === changelog?.current_version && (
-                      <Badge tone="success">当前版本</Badge>
-                    )}
-                    {rel.prerelease && <Badge tone="warning">Beta</Badge>}
-                    {rel.published_at && (
-                      <span className="text-[11px] text-muted-foreground">
-                        {formatReleaseDate(rel.published_at)}
-                      </span>
-                    )}
-                  </div>
-                  {rel.html_url && (
-                    <a
-                      href={rel.html_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline shrink-0"
-                    >
-                      详情
-                      <ArrowUpRight className="h-3 w-3" />
-                    </a>
-                  )}
-                </div>
-                {rel.body ? (
-                  <pre className="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-muted-foreground">
-                    {rel.body}
-                  </pre>
-                ) : (
-                  <p className="text-muted-foreground">该版本未附带正文摘要。</p>
-                )}
-              </div>
+                rel={rel}
+                isCurrent={rel.tag_name === changelog?.current_version}
+                expanded={Boolean(expandedTags[rel.tag_name])}
+                onToggleExpand={() => toggleTag(rel.tag_name)}
+              />
             ))
           )}
         </div>
 
-        <div className="flex items-center justify-end border-t border-border px-5 py-3 shrink-0">
+        <div className="safe-bottom-sheet sm:pb-3 flex items-center justify-between gap-2 border-t border-border px-5 pt-3 shrink-0">
+          <div>
+            {changelog?.should_show_whats_new && onLoadAll && !loading && !loadedAll && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setLoadedAll(true);
+                  onLoadAll();
+                }}
+              >
+                <History className="h-3.5 w-3.5" />
+                查看最近 5 个版本
+              </Button>
+            )}
+          </div>
           <Button size="sm" onClick={onClose}>
             知道了
           </Button>

@@ -166,32 +166,34 @@ export function LogsView({
         </Button>
       </div>
 
-      {/* Monospace log stream */}
-      <div className="flex-1 overflow-y-auto rounded-lg border border-border bg-muted/30 p-3 font-mono text-[11px] leading-relaxed space-y-1">
+      {/* Monospace log stream (single-line horizontal scroll, no wrapping) */}
+      <div className="flex-1 overflow-x-auto overflow-y-auto rounded-lg border border-border bg-muted/30 p-3 font-mono text-[11px] leading-relaxed">
         {filtered.length === 0 ? (
           <div className="h-full flex items-center justify-center text-muted-foreground text-xs">
             暂无符合条件的日志记录
           </div>
         ) : (
-          filtered.map((entry) => (
-            <div
-              key={entry.id}
-              className="flex items-start gap-2 rounded px-1.5 py-0.5 hover:bg-muted/60"
-            >
-              <span className="text-muted-foreground shrink-0 select-none">
-                {new Date(entry.timestamp).toLocaleTimeString()}
-              </span>
-              <span
-                className={`rounded px-1.5 py-0 text-[10px] font-semibold uppercase shrink-0 ${
-                  LEVEL_STYLES[entry.level] ?? LEVEL_STYLES.info
-                }`}
+          <div className="w-max min-w-full space-y-1">
+            {filtered.map((entry) => (
+              <div
+                key={entry.id}
+                className="flex items-center gap-2 rounded px-1.5 py-0.5 hover:bg-muted/60 whitespace-nowrap"
               >
-                {entry.level}
-              </span>
-              <span className="text-muted-foreground shrink-0">[{entry.source}]</span>
-              <span className="break-all text-foreground">{entry.message}</span>
-            </div>
-          ))
+                <span className="text-muted-foreground shrink-0 select-none tabular-nums">
+                  {new Date(entry.timestamp).toLocaleTimeString()}
+                </span>
+                <span
+                  className={`rounded px-1.5 py-0 text-[10px] font-semibold uppercase shrink-0 ${
+                    LEVEL_STYLES[entry.level] ?? LEVEL_STYLES.info
+                  }`}
+                >
+                  {entry.level}
+                </span>
+                <span className="text-muted-foreground shrink-0">[{entry.source}]</span>
+                <span className="text-foreground whitespace-nowrap">{entry.message}</span>
+              </div>
+            ))}
+          </div>
         )}
         <div ref={bottomRef} />
       </div>

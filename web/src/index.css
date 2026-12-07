@@ -61,8 +61,10 @@ html,
 body,
 #root {
   height: 100%;
+  height: 100dvh;
   width: 100%;
   overflow: hidden;
+  overscroll-behavior-y: none;
 }
 
 body {
@@ -102,6 +104,100 @@ input[type="number"] {
 *::-webkit-scrollbar-thumb {
   background-color: var(--scrollbar-thumb);
   border-radius: 9999px;
+}
+
+/* Immersive Progressive-Blur Top Bar (sheer translucent top -> smooth invisible fade below title) */
+.harmony-topbar-bg {
+  background: linear-gradient(
+    to bottom,
+    rgba(248, 250, 252, 0.58) 0%,
+    rgba(248, 250, 252, 0.44) 60%,
+    rgba(248, 250, 252, 0.14) 84%,
+    rgba(248, 250, 252, 0) 100%
+  );
+  -webkit-backdrop-filter: blur(18px) saturate(190%);
+  backdrop-filter: blur(18px) saturate(190%);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 62%,
+    rgba(0, 0, 0, 0.45) 84%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 62%,
+    rgba(0, 0, 0, 0.45) 84%,
+    transparent 100%
+  );
+}
+
+.dark .harmony-topbar-bg {
+  background: linear-gradient(
+    to bottom,
+    rgba(9, 9, 11, 0.56) 0%,
+    rgba(9, 9, 11, 0.42) 60%,
+    rgba(9, 9, 11, 0.14) 84%,
+    rgba(9, 9, 11, 0) 100%
+  );
+}
+
+/* Apple Liquid Glass Floating Dock (high-transparency glass + delicate 0.5px hairline) */
+.apple-liquid-dock {
+  background: rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(8px) saturate(180%);
+  backdrop-filter: blur(8px) saturate(180%);
+  border: 0.5px solid rgba(15, 23, 42, 0.08);
+  box-shadow:
+    0 8px 24px -6px rgba(15, 23, 42, 0.1),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.42);
+}
+
+.dark .apple-liquid-dock {
+  background: rgba(255, 255, 255, 0.035);
+  border: 0.5px solid rgba(255, 255, 255, 0.1);
+  box-shadow:
+    0 10px 28px -8px rgba(0, 0, 0, 0.42),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Feather-light active indicator capsule */
+.apple-liquid-pill {
+  background: rgba(255, 255, 255, 0.36);
+  border: 0.5px solid rgba(15, 23, 42, 0.06);
+  box-shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.06);
+}
+
+.dark .apple-liquid-pill {
+  background: rgba(255, 255, 255, 0.065);
+  border: 0.5px solid rgba(255, 255, 255, 0.075);
+  box-shadow: none;
+}
+
+/* Softly magnified capsule while pressing & scrubbing */
+.apple-liquid-pill-dragging {
+  background: rgba(255, 255, 255, 0.52);
+  border: 0.5px solid rgba(15, 23, 42, 0.09);
+  box-shadow: 0 6px 18px -4px rgba(15, 23, 42, 0.12);
+}
+
+.dark .apple-liquid-pill-dragging {
+  background: rgba(255, 255, 255, 0.11);
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 6px 18px -4px rgba(0, 0, 0, 0.36);
+}
+
+.safe-top-bar {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom-dock {
+  bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+.safe-bottom-sheet {
+  padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
 }
 
 *::-webkit-scrollbar-thumb:hover {
