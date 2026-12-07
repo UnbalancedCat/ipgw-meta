@@ -91,7 +91,7 @@ func (s *Server) handleSystemInfo(w http.ResponseWriter, r *http.Request) {
 		LogDir:                    logDir,
 		DataWritable:              checkDirWritable(configDir),
 		AuthRequired:              s.auth.required(),
-		SecureCredentialTransport: IsSecureCredentialTransport(r, s.opts.TrustProxyHTTPS),
+		SecureCredentialTransport: s.isSecureTransport(r),
 		CanOpenPaths:              desktopMode && s.opts.OpenPath != nil,
 	})
 }
@@ -268,7 +268,7 @@ func (s *Server) handleSystemDiagnostics(w http.ResponseWriter, r *http.Request)
 	fmt.Fprintf(&b, "Timestamp: %s\n", time.Now().UTC().Format(time.RFC3339))
 	fmt.Fprintf(&b, "App Version: %s (Core: %s)\n", s.opts.Version, s.opts.CoreVersion)
 	fmt.Fprintf(&b, "Runtime: %s (%s/%s)\n", detectRuntimeMode(desktopMode), runtime.GOOS, runtime.GOARCH)
-	fmt.Fprintf(&b, "Listen: %s (AuthRequired: %v, SecureTransport: %v)\n", s.opts.ListenAddr, s.auth.required(), IsSecureCredentialTransport(r, s.opts.TrustProxyHTTPS))
+	fmt.Fprintf(&b, "Listen: %s (AuthRequired: %v, SecureTransport: %v)\n", s.opts.ListenAddr, s.auth.required(), s.isSecureTransport(r))
 	fmt.Fprintf(&b, "ConfigDirWritable: %v (ConfigDir set: %v, LogDir set: %v)\n", checkDirWritable(configDir), configDir != "", logDir != "")
 	fmt.Fprintf(&b, "AutoReconnect: state=%s enabled=%d/%d online=%d\n", kaSnap.State, kaSnap.EnabledCount, len(kaSnap.Rules), kaSnap.OnlineCount)
 	fmt.Fprintf(&b, "Logger: level=%s recording=%v file_bytes=%d buffered=%d\n", logSnap.Level, logSnap.Recording, logSnap.FileSizeBytes, len(logSnap.Entries))
@@ -282,6 +282,95 @@ func (s *Server) handleSystemDiagnostics(w http.ResponseWriter, r *http.Request)
 	}
 
 	writeOKJSON(w, http.StatusOK, map[string]any{"text": b.String()})
+}
+
+// --- WebUI Server Security Config API (ipgw-web.yaml) ---
+
+type WebConfigResponse struct {
+	ConfigPath string         `json:"config_path"`
+	Writable   bool           `json:"writable"`
+	Config     WebConfig      `json:"config"`
+	Locks      WebConfigLocks `json:"locks"`
+}
+
+func (s *Server) resolvedWebConfigPath() string {
+	if strings.TrimSpace(s.opts.WebConfigPath) != "" {
+		return s.opts.WebConfigPath
+	}
+	configDir, _, _, _ := s.resolvedConfigPaths()
+	return DefaultWebConfigPath(configDir)
+}
+
+func (s *Server) handleWebConfigGet(w http.ResponseWriter, _ *http.Request) {
+	cfgPath := s.resolvedWebConfigPath()
+	snap := s.securityPolicy.Snapshot()
+	snap.Listen = s.opts.ListenAddr
+	writeOKJSON(w, http.StatusOK, WebConfigResponse{
+		ConfigPath: cfgPath,
+		Writable:   cfgPath != "" && checkDirWritable(filepath.Dir(cfgPath)),
+		Config:     snap,
+		Locks:      s.opts.WebConfigLocks,
+	})
+}
+
+func (s *Server) handleWebConfigPut(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		TrustProxy             *bool     `json:"trust_proxy"`
+		TrustedProxies         *[]string `json:"trusted_proxies"`
+		AllowedOrigins         *[]string `json:"allowed_origins"`
+		ClickjackingProtection *bool     `json:"clickjacking_protection"`
+	}
+	if err := decodeJSONBody(r, &req); err != nil {
+		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "invalid JSON request body", false)
+		return
+	}
+
+	cur := s.securityPolicy.Snapshot()
+	cur.Listen = s.opts.ListenAddr
+	next := cur
+	locks := s.opts.WebConfigLocks
+	if req.TrustProxy != nil && !locks.TrustProxy {
+		next.TrustProxy = *req.TrustProxy
+	}
+	if req.TrustedProxies != nil && !locks.TrustedProxies {
+		next.TrustedProxies = *req.TrustedProxies
+	}
+	if req.AllowedOrigins != nil && !locks.AllowedOrigins {
+		next.AllowedOrigins = *req.AllowedOrigins
+	}
+	if req.ClickjackingProtection != nil && !locks.ClickjackingProtection {
+		v := *req.ClickjackingProtection
+		next.ClickjackingProtection = &v
+	}
+
+	next = next.Normalized()
+	if err := ValidateWebConfig(next); err != nil {
+		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", err.Error(), false)
+		return
+	}
+
+	cfgPath := s.resolvedWebConfigPath()
+	if cfgPath != "" {
+		if err := SaveWebConfig(cfgPath, next); err != nil {
+			writeErrorJSON(w, http.StatusInternalServerError, "config_save_failed", fmt.Sprintf("保存配置失败: %v", err), false)
+			return
+		}
+	}
+	if err := s.securityPolicy.Update(next); err != nil {
+		writeErrorJSON(w, http.StatusInternalServerError, "policy_update_failed", err.Error(), false)
+		return
+	}
+	s.logger.Logf(LogInfo, "webui", "web security config updated (trust_proxy=%v, trusted_proxies=%d, allowed_origins=%d, clickjacking=%v)",
+		next.TrustProxy, len(next.TrustedProxies), len(next.AllowedOrigins), next.ClickjackingEnabled())
+
+	snap := s.securityPolicy.Snapshot()
+	snap.Listen = s.opts.ListenAddr
+	writeOKJSON(w, http.StatusOK, WebConfigResponse{
+		ConfigPath: cfgPath,
+		Writable:   cfgPath != "" && checkDirWritable(filepath.Dir(cfgPath)),
+		Config:     snap,
+		Locks:      locks,
+	})
 }
 
 // --- Logs API ---

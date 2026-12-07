@@ -328,6 +328,28 @@ interface ApiEnvelope<T> {
   };
 }
 
+export interface WebServerConfig {
+  listen?: string;
+  trust_proxy: boolean;
+  trusted_proxies: string[];
+  allowed_origins: string[];
+  clickjacking_protection: boolean;
+}
+
+export interface WebConfigLocks {
+  trust_proxy: boolean;
+  trusted_proxies: boolean;
+  allowed_origins: boolean;
+  clickjacking_protection: boolean;
+}
+
+export interface WebConfigResponse {
+  config_path: string;
+  writable: boolean;
+  config: WebServerConfig;
+  locks: WebConfigLocks;
+}
+
 export class ApiError extends Error {
   code: string;
   status: number;
@@ -598,6 +620,17 @@ export const api = {
     }),
 
   getSystemInfo: () => request<SystemInfo>("/api/v1/system/info"),
+  getWebConfig: () => request<WebConfigResponse>("/api/v1/system/web-config"),
+  saveWebConfig: (payload: {
+    trust_proxy: boolean;
+    trusted_proxies: string[];
+    allowed_origins: string[];
+    clickjacking_protection: boolean;
+  }) =>
+    request<WebConfigResponse>("/api/v1/system/web-config", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
   openDesktopPath: (target: "config_dir" | "config_file" | "state_file" | "log_dir") =>
     request<{ opened: string }>("/api/v1/desktop/open-path", {
       method: "POST",

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -31,16 +32,29 @@ func shouldStartHidden(forceShow, startMinimized, silentStart bool) bool {
 	return !forceShow && (startMinimized || silentStart)
 }
 
+func filterLaunchArgs(args []string) []string {
+	out := make([]string, 0, len(args))
+	for _, a := range args {
+		// macOS LaunchServices may inject -psn_0_xxxxx when launching .app bundles.
+		if strings.HasPrefix(a, "-psn_") {
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
 func run(args []string) int {
 	fs := flag.NewFlagSet("ipgw-gui", flag.ContinueOnError)
 	configPath := fs.String("config", os.Getenv("IPGW_CONFIG"), "Path to ipgw-meta config.yaml")
 	startMinimized := fs.Bool("minimized", false, "Start minimized in the system tray")
 	forceShow := fs.Bool("show", false, "Show main window on startup, overriding silent start")
+	waitPID := fs.Int("wait-pid", 0, "Wait for a previous ipgw-gui process ID to exit before starting")
 	keepAliveEnabled := fs.Bool("keepalive", false, "Enable background gateway keep-alive on startup")
 	showVersion := fs.Bool("version", false, "Print version and exit")
 	showVersionShort := fs.Bool("V", false, "Print version and exit")
 
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(filterLaunchArgs(args)); err != nil {
 		if err == flag.ErrHelp {
 			return 0
 		}
@@ -51,6 +65,9 @@ func run(args []string) int {
 		return 0
 	}
 
+	if *waitPID > 0 {
+		waitForParentExit(*waitPID, 10*time.Second)
+	}
 	webui.CleanupOldExecutable()
 
 	paths, err := config.DefaultPaths()

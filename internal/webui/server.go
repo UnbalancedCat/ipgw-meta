@@ -34,6 +34,9 @@ type Options struct {
 	ListenAddr      string
 	AdminToken      string
 	TrustProxyHTTPS bool
+	WebConfig       *WebConfig
+	WebConfigPath   string
+	WebConfigLocks  WebConfigLocks
 	Version         string
 	CoreVersion     string
 	ConfigBaseDir   string
@@ -54,9 +57,10 @@ type Options struct {
 }
 
 type Server struct {
-	opts        Options
-	auth        *authManager
-	broker      *EventBroker
+	opts           Options
+	auth           *authManager
+	securityPolicy *SecurityPolicy
+	broker         *EventBroker
 	stateStore  *StateStore
 	logger      *LogManager
 	selfUpdater *SelfUpdater
@@ -88,6 +92,21 @@ func NewServer(opts Options) (*Server, error) {
 	stateStore := opts.StateStore
 	if stateStore == nil {
 		stateStore = NewStateStore(opts.ConfigBaseDir)
+	}
+
+	effectiveWebCfg := DefaultWebConfig()
+	if opts.WebConfig != nil {
+		effectiveWebCfg = opts.WebConfig.Normalized()
+	} else {
+		effectiveWebCfg.Listen = opts.ListenAddr
+		effectiveWebCfg.TrustProxy = opts.TrustProxyHTTPS
+	}
+	if opts.TrustProxyHTTPS {
+		effectiveWebCfg.TrustProxy = true
+	}
+	secPolicy, err := NewSecurityPolicy(effectiveWebCfg)
+	if err != nil {
+		return nil, fmt.Errorf("webui: invalid security policy: %w", err)
 	}
 
 	broker := NewEventBroker(50)
@@ -127,9 +146,10 @@ func NewServer(opts Options) (*Server, error) {
 
 	desktopMode := opts.OnOpenDashboard != nil || opts.Autostart != nil || opts.Window != nil
 	s := &Server{
-		opts:        opts,
-		auth:        newAuthManager(opts.AdminToken),
-		broker:      broker,
+		opts:           opts,
+		auth:           newAuthManager(opts.AdminToken),
+		securityPolicy: secPolicy,
+		broker:         broker,
 		stateStore:  stateStore,
 		logger:      logger,
 		selfUpdater: NewSelfUpdater(broker, logger, desktopMode, opts.OnRequestRestart),
@@ -140,6 +160,10 @@ func NewServer(opts Options) (*Server, error) {
 	s.logger.Logf(LogInfo, "webui", "server initialized (version=%s, core=%s, listen=%s)", opts.Version, opts.CoreVersion, opts.ListenAddr)
 	s.handler = s.buildHandler()
 	return s, nil
+}
+
+func (s *Server) isSecureTransport(r *http.Request) bool {
+	return IsSecureCredentialTransportWithPolicy(r, s.securityPolicy)
 }
 
 func (s *Server) Logger() *LogManager {
@@ -269,6 +293,8 @@ func (s *Server) buildHandler() http.Handler {
 	mux.Handle("POST /api/v1/desktop/window", s.requireAuth(http.HandlerFunc(s.handleDesktopWindow)))
 
 	mux.Handle("GET /api/v1/system/info", s.requireAuth(http.HandlerFunc(s.handleSystemInfo)))
+	mux.Handle("GET /api/v1/system/web-config", s.requireAuth(http.HandlerFunc(s.handleWebConfigGet)))
+	mux.Handle("PUT /api/v1/system/web-config", s.requireAuth(http.HandlerFunc(s.handleWebConfigPut)))
 	mux.Handle("GET /api/v1/system/backup", s.requireAuth(http.HandlerFunc(s.handleSystemBackup)))
 	mux.Handle("POST /api/v1/system/restore", s.requireAuth(http.HandlerFunc(s.handleSystemRestore)))
 	mux.Handle("GET /api/v1/system/diagnostics", s.requireAuth(http.HandlerFunc(s.handleSystemDiagnostics)))
@@ -288,12 +314,16 @@ func (s *Server) buildHandler() http.Handler {
 func (s *Server) securityHeadersMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'")
+		if s.securityPolicy.ClickjackingEnabled() {
+			w.Header().Set("X-Frame-Options", "DENY")
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+		} else {
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'")
+		}
 
-		if !verifySameOrigin(r) {
-			writeErrorJSON(w, http.StatusForbidden, "forbidden", "cross-origin mutating request rejected", false)
+		if !verifySameOriginWithPolicy(r, s.securityPolicy) {
+			writeErrorJSON(w, http.StatusForbidden, "forbidden", "跨站/反代来源校验未通过（cross-origin mutating request rejected）：若通过极空间/Nginx 等反向代理访问，请在环境变量设置 IPGW_WEB_TRUST_PROXY=true，或在 ipgw-web.yaml 中开启 trust_proxy / 配置 allowed_origins", false)
 			return
 		}
 		next.ServeHTTP(w, r)

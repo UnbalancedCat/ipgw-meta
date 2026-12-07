@@ -94,6 +94,7 @@ import {
 } from "./components/MobileNav";
 import { ProfileEditDialog } from "./components/ProfileEditDialog";
 import { WhatsNewModal } from "./components/WhatsNewModal";
+import { WebSecurityCard } from "./components/WebSecurityCard";
 import { QrModal } from "./components/QrModal";
 import { SmsModal } from "./components/SmsModal";
 import { OneTimeLoginDialog, type OneTimeMode } from "./components/OneTimeLoginDialog";
@@ -2268,20 +2269,20 @@ export default function App() {
                       return (
                         <div
                           key={item.rule.id}
-                          className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-2.5 py-2"
+                          className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2.5"
                         >
-                          <div className="flex items-center gap-2 min-w-0">
+                          <div className="flex items-center gap-2.5 min-w-0">
                             <span className={`h-2 w-2 rounded-full shrink-0 ${dotColor}`} />
-                            <div className="min-w-0">
-                              <div className="font-medium truncate">
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="text-sm font-semibold leading-snug truncate">
                                 {item.rule.name || item.rule.bind_ip || "默认网卡"}
                                 {item.rule.bind_ip && (
-                                  <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">
+                                  <span className="ml-1.5 font-mono text-xs font-normal text-muted-foreground tabular-nums">
                                     {item.rule.bind_ip}
                                   </span>
                                 )}
                               </div>
-                              <div className="text-[10px] text-muted-foreground truncate">
+                              <div className="text-xs text-muted-foreground truncate">
                                 {item.rule.profile || "默认配置"} · {item.last_message || item.state}
                               </div>
                             </div>
@@ -2310,13 +2311,13 @@ export default function App() {
                     activities.slice(0, 20).map((a) => (
                       <div
                         key={a.id}
-                        className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5"
+                        className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-3 py-2"
                       >
-                        <span className="truncate">
-                          <span className="font-mono font-medium">{a.action}</span> ·{" "}
-                          {a.message || a.outcome}
+                        <span className="text-[13px] truncate">
+                          <span className="font-mono font-medium text-foreground">{a.action}</span> ·{" "}
+                          <span className="text-muted-foreground">{a.message || a.outcome}</span>
                         </span>
-                        <span className="text-[10px] text-muted-foreground shrink-0">
+                        <span className="text-[11px] text-muted-foreground shrink-0 tabular-nums">
                           {new Date(a.timestamp).toLocaleTimeString()}
                         </span>
                       </div>
@@ -2362,19 +2363,23 @@ export default function App() {
                 </Button>
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 {profiles.map((p) => (
                   <div
                     key={p.name}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3.5"
                   >
-                    <div className="space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold">{p.name}</span>
-                        <span className="font-mono text-muted-foreground">{p.username}</span>
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[15px] font-semibold leading-snug text-foreground">
+                          {p.name}
+                        </span>
+                        <span className="font-mono text-[13px] font-medium text-foreground/80 tabular-nums">
+                          {p.username}
+                        </span>
                         {p.is_default && <Badge tone="success">默认</Badge>}
                       </div>
-                      <div className="text-muted-foreground">
+                      <div className="text-xs text-muted-foreground leading-relaxed break-all">
                         凭据托管：{p.credential.provider}
                         {p.credential.reference ? ` (${p.credential.reference})` : ""}
                         {p.bind_ip ? ` · 绑定 IP: ${p.bind_ip}` : ""}
@@ -2385,6 +2390,7 @@ export default function App() {
                         <Button
                           size="sm"
                           variant="outline"
+                          className="h-7 px-2.5 text-xs"
                           disabled={busy}
                           onClick={async () => {
                             setBusy(true);
@@ -2406,6 +2412,7 @@ export default function App() {
                       <Button
                         size="sm"
                         variant="outline"
+                        className="h-7 px-2.5 text-xs"
                         disabled={busy}
                         onClick={() => setProfileDialog({ open: true, editing: p })}
                         title="编辑配置"
@@ -2494,23 +2501,26 @@ export default function App() {
                 {sessions.map((s) => (
                   <div
                     key={s.id}
-                    className="rounded-lg border border-border bg-muted/25 p-3 space-y-2 text-xs"
+                    className="rounded-lg border border-border bg-muted/25 p-3.5 space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="font-mono font-semibold tabular-nums truncate">{s.ip}</span>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-mono text-[15px] font-semibold leading-snug tabular-nums truncate">
+                          {s.ip}
+                        </span>
                         {localIPSet.has(s.ip.trim()) && <Badge tone="success">本机</Badge>}
                       </div>
                       <Button
                         size="sm"
                         variant="outline"
+                        className="h-7 px-2.5 text-xs"
                         onClick={() => handleKickClick([s.id], false)}
                         disabled={sessionsLoading}
                       >
                         下线
                       </Button>
                     </div>
-                    <div className="space-y-0.5 text-[11px] text-muted-foreground">
+                    <div className="space-y-0.5 text-xs text-muted-foreground">
                       <div className="tabular-nums">
                         上线：{s.started_at ? new Date(s.started_at).toLocaleString() : "--"}
                       </div>
@@ -2522,9 +2532,9 @@ export default function App() {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-xs">
+                <table className="w-full text-[13px]">
                   <thead>
-                    <tr className="border-b border-border text-left text-muted-foreground">
+                    <tr className="border-b border-border text-left text-xs text-muted-foreground">
                       <th className="py-2 pr-3 whitespace-nowrap">Session ID</th>
                       <th className="py-2 pr-3 whitespace-nowrap">IP 地址</th>
                       <th className="py-2 pr-3 whitespace-nowrap">上线时间</th>
@@ -2535,8 +2545,8 @@ export default function App() {
                   <tbody>
                     {sessions.map((s) => (
                       <tr key={s.id} className="border-b border-border/60">
-                        <td className="py-2.5 pr-3 font-mono tabular-nums whitespace-nowrap">{s.id}</td>
-                        <td className="py-2.5 pr-3 font-mono tabular-nums whitespace-nowrap">
+                        <td className="py-2.5 pr-3 font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">{s.id}</td>
+                        <td className="py-2.5 pr-3 font-mono font-medium tabular-nums whitespace-nowrap">
                           <div className="inline-flex items-center gap-1.5">
                             <span>{s.ip}</span>
                             {localIPSet.has(s.ip.trim()) && (
@@ -2552,6 +2562,7 @@ export default function App() {
                           <Button
                             size="sm"
                             variant="outline"
+                            className="h-7 px-2.5 text-xs"
                             onClick={() => handleKickClick([s.id], false)}
                             disabled={sessionsLoading}
                           >
@@ -2690,19 +2701,21 @@ export default function App() {
                     点击「刷新当前页」拉取第 {usagePage} 页上网明细
                   </p>
                 ) : isMobileLayout ? (
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     {usageRecords.map((r, idx) => (
-                      <div key={idx} className="rounded-lg border border-border bg-muted/25 p-3 space-y-1 text-xs">
+                      <div key={idx} className="rounded-lg border border-border bg-muted/25 p-3.5 space-y-1">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono font-semibold tabular-nums">{r.ip}</span>
-                          <span className="font-medium tabular-nums">
+                          <span className="font-mono text-[15px] font-semibold leading-snug tabular-nums">
+                            {r.ip}
+                          </span>
+                          <span className="text-[13px] font-medium tabular-nums text-foreground/85">
                             {formatBytes(r.traffic_bytes)} · {formatDuration(r.duration_seconds)}
                           </span>
                         </div>
-                        <div className="text-[11px] text-muted-foreground tabular-nums">
+                        <div className="text-xs text-muted-foreground tabular-nums">
                           上线：{r.started_at ? new Date(r.started_at).toLocaleString() : "--"}
                         </div>
-                        <div className="text-[11px] text-muted-foreground tabular-nums">
+                        <div className="text-xs text-muted-foreground tabular-nums">
                           下线：{r.ended_at ? new Date(r.ended_at).toLocaleString() : "--"}
                         </div>
                       </div>
@@ -2710,9 +2723,9 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
+                    <table className="w-full text-[13px]">
                       <thead>
-                        <tr className="border-b border-border text-left text-muted-foreground">
+                        <tr className="border-b border-border text-left text-xs text-muted-foreground">
                           <th className="py-2 pr-3">上线时间</th>
                           <th className="py-2 pr-3">下线时间</th>
                           <th className="py-2 pr-3">IP 地址</th>
@@ -2765,14 +2778,14 @@ export default function App() {
                     点击「刷新当前页」拉取第 {billsPage} 页结算账单
                   </p>
                 ) : isMobileLayout ? (
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     {billRecords.map((b) => (
-                      <div key={b.id} className="rounded-lg border border-border bg-muted/25 p-3 space-y-1 text-xs">
+                      <div key={b.id} className="rounded-lg border border-border bg-muted/25 p-3.5 space-y-1">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-medium tabular-nums">{b.date}</span>
-                          <span className="font-semibold tabular-nums">{formatMoney(b.cost)}</span>
+                          <span className="text-sm font-semibold tabular-nums">{b.date}</span>
+                          <span className="text-[15px] font-semibold tabular-nums">{formatMoney(b.cost)}</span>
                         </div>
-                        <div className="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
+                        <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
                           <span>{formatBytes(b.traffic_bytes)} · {formatDuration(b.duration_seconds)}</span>
                           <span className="font-mono">#{b.id}</span>
                         </div>
@@ -2781,9 +2794,9 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
+                    <table className="w-full text-[13px]">
                       <thead>
-                        <tr className="border-b border-border text-left text-muted-foreground">
+                        <tr className="border-b border-border text-left text-xs text-muted-foreground">
                           <th className="py-2 pr-3">账单号</th>
                           <th className="py-2 pr-3">结算日期</th>
                           <th className="py-2 pr-3">费用</th>
@@ -2836,14 +2849,14 @@ export default function App() {
                     点击「刷新当前页」拉取第 {rechargesPage} 页只读缴费记录
                   </p>
                 ) : isMobileLayout ? (
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     {rechargeRecords.map((r) => (
-                      <div key={r.id} className="rounded-lg border border-border bg-muted/25 p-3 space-y-1 text-xs">
+                      <div key={r.id} className="rounded-lg border border-border bg-muted/25 p-3.5 space-y-1">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-muted-foreground tabular-nums">#{r.id}</span>
-                          <span className="font-semibold tabular-nums">{formatMoney(r.amount)}</span>
+                          <span className="font-mono text-[13px] text-muted-foreground tabular-nums">#{r.id}</span>
+                          <span className="text-[15px] font-semibold tabular-nums">{formatMoney(r.amount)}</span>
                         </div>
-                        <div className="text-[11px] text-muted-foreground tabular-nums">
+                        <div className="text-xs text-muted-foreground tabular-nums">
                           缴费时间：{r.paid_at ? new Date(r.paid_at).toLocaleString() : "--"}
                         </div>
                       </div>
@@ -2851,9 +2864,9 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
+                    <table className="w-full text-[13px]">
                       <thead>
-                        <tr className="border-b border-border text-left text-muted-foreground">
+                        <tr className="border-b border-border text-left text-xs text-muted-foreground">
                           <th className="py-2 pr-3">流水号</th>
                           <th className="py-2 pr-3">金额</th>
                           <th className="py-2">缴费时间</th>
@@ -2933,9 +2946,11 @@ export default function App() {
                     className="rounded-lg border border-border bg-muted/25 p-3 space-y-2.5 text-xs"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-medium truncate">{item.interface.name}</div>
-                        <div className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="text-[15px] font-semibold leading-snug text-foreground truncate">
+                          {item.interface.name}
+                        </div>
+                        <div className="font-mono text-[13px] text-muted-foreground tabular-nums">
                           {item.interface.ip}
                         </div>
                       </div>
@@ -2957,10 +2972,11 @@ export default function App() {
                         <Badge tone="neutral">未扫描</Badge>
                       )}
                     </div>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-2 gap-2 pt-0.5">
                       <Button
                         size="sm"
-                        className="w-full justify-center"
+                        variant="secondary"
+                        className="h-7.5 w-full justify-center text-xs"
                         onClick={() =>
                           setOneTimeDialog({
                             mode: "password",
@@ -2975,7 +2991,7 @@ export default function App() {
                       <Button
                         size="sm"
                         variant="outline"
-                        className="w-full justify-center"
+                        className="h-7.5 w-full justify-center text-xs"
                         disabled={loggingOutBindIP === item.interface.ip || busy}
                         onClick={() => void handleNetworkLogout(item.interface.ip)}
                       >
@@ -2988,9 +3004,9 @@ export default function App() {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-xs">
+                <table className="w-full text-[13px]">
                   <thead>
-                    <tr className="border-b border-border text-left text-muted-foreground">
+                    <tr className="border-b border-border text-left text-xs text-muted-foreground">
                       <th className="py-2 pr-3 whitespace-nowrap">网卡名称</th>
                       <th className="py-2 pr-3 whitespace-nowrap">IPv4 地址</th>
                       <th className="py-2 px-3 text-center whitespace-nowrap">网关状态</th>
@@ -3036,6 +3052,8 @@ export default function App() {
                           <div className="inline-flex items-center justify-center gap-1.5">
                             <Button
                               size="sm"
+                              variant="secondary"
+                              className="h-7 px-2.5 text-xs"
                               onClick={() =>
                                 setOneTimeDialog({
                                   mode: "password",
@@ -3050,6 +3068,7 @@ export default function App() {
                             <Button
                               size="sm"
                               variant="outline"
+                              className="h-7 px-2.5 text-xs"
                               disabled={loggingOutBindIP === item.interface.ip || busy}
                               onClick={() => void handleNetworkLogout(item.interface.ip)}
                             >
@@ -3097,15 +3116,15 @@ export default function App() {
                 暂无自动重连规则，点击右上角「添加规则」创建。
               </p>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 {keepAlive.rules.map((item) => (
                   <div
                     key={item.rule.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3.5"
                   >
-                    <div className="space-y-0.5 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[15px] font-semibold leading-snug text-foreground">
                           {item.rule.name || item.rule.bind_ip || "默认网卡"}
                         </span>
                         <Badge
@@ -3122,7 +3141,7 @@ export default function App() {
                           {item.rule.enabled ? item.state : "已关闭"}
                         </Badge>
                       </div>
-                      <div className="text-muted-foreground font-mono text-[11px]">
+                      <div className="text-muted-foreground font-mono text-xs leading-relaxed">
                         网卡：{item.rule.bind_ip || "默认路由"} · 配置：{item.rule.profile || "默认"} · 间隔 {item.rule.interval_seconds}s · 自动切换账号：{item.rule.auto_switch ? "开" : "关"}
                       </div>
                     </div>
@@ -3135,6 +3154,7 @@ export default function App() {
                       <Button
                         size="sm"
                         variant="outline"
+                        className="h-7 px-2.5 text-xs"
                         disabled={busy}
                         onClick={() => setRuleDialog({ open: true, editing: item.rule })}
                         title="编辑规则参数"
@@ -3145,6 +3165,7 @@ export default function App() {
                       <Button
                         size="sm"
                         variant="outline"
+                        className="h-7 px-2.5 text-xs"
                         disabled={!item.rule.enabled || triggeringRule === item.rule.id}
                         onClick={async () => {
                           setTriggeringRule(item.rule.id);
@@ -3565,6 +3586,15 @@ export default function App() {
                 </div>
               </div>
             </Card>
+
+            {!auth.desktop_mode && (
+              <WebSecurityCard
+                onNotify={notify}
+                onSaved={() => {
+                  void api.authStatus().then((st) => setAuth(st)).catch(() => {});
+                }}
+              />
+            )}
 
             {auth.auth_required && (
               <Card className="p-5 flex flex-wrap items-center justify-between gap-3">
