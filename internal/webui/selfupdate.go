@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -457,28 +458,37 @@ func replaceMacAppBundle(zipPath, exePath, tmpDir string) error {
 	return nil
 }
 
-func buildLaunchUpdatedAppCommand(goos, exePath string, desktopMode bool) (string, []string) {
+func buildLaunchUpdatedAppCommand(goos, exePath string, desktopMode bool, waitPID int) (string, []string) {
+	var desktopArgs []string
+	if desktopMode {
+		desktopArgs = append(desktopArgs, "--show")
+		if waitPID > 0 {
+			desktopArgs = append(desktopArgs, "--wait-pid", strconv.Itoa(waitPID))
+		}
+	}
 	if goos == "darwin" {
 		if idx := strings.Index(exePath, ".app/"); idx >= 0 {
 			appBundle := exePath[:idx+4]
-			if desktopMode {
-				return "open", []string{"-n", appBundle, "--args", "--show"}
+			if len(desktopArgs) > 0 {
+				return "open", append([]string{"-n", appBundle, "--args"}, desktopArgs...)
 			}
 			return "open", []string{"-n", appBundle}
 		}
 	}
-	if desktopMode {
-		return exePath, []string{"--show"}
+	if len(desktopArgs) > 0 {
+		return exePath, desktopArgs
 	}
 	return exePath, nil
 }
 
 func launchUpdatedApp(exePath string, desktopMode bool) error {
-	name, args := buildLaunchUpdatedAppCommand(runtime.GOOS, filepath.ToSlash(exePath), desktopMode)
+	name, args := buildLaunchUpdatedAppCommand(runtime.GOOS, filepath.ToSlash(exePath), desktopMode, os.Getpid())
 	if name == filepath.ToSlash(exePath) {
 		name = exePath
 	}
-	return exec.Command(name, args...).Start()
+	cmd := exec.Command(name, args...)
+	configureDetachedLaunch(cmd)
+	return cmd.Start()
 }
 
 func extractSingleFromZip(zipPath, wantedName, destPath string) error {

@@ -23,7 +23,7 @@ import (
 // --- 1.7.0 CAS SMS Login Handlers (ADR-0032) ---
 
 func (s *Server) handleSMSStart(w http.ResponseWriter, r *http.Request) {
-	if !IsSecureCredentialTransport(r, s.opts.TrustProxyHTTPS) {
+	if !s.isSecureTransport(r) {
 		writeErrorJSON(w, http.StatusForbidden, "insecure_transport", "SMS login over plaintext non-loopback HTTP is forbidden; use loopback or HTTPS", false)
 		return
 	}
@@ -55,7 +55,7 @@ func (s *Server) handleSMSStart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSMSCaptcha(w http.ResponseWriter, r *http.Request) {
-	if !IsSecureCredentialTransport(r, s.opts.TrustProxyHTTPS) {
+	if !s.isSecureTransport(r) {
 		writeErrorJSON(w, http.StatusForbidden, "insecure_transport", "submitting phone or CAPTCHA over plaintext non-loopback HTTP is forbidden", false)
 		return
 	}
@@ -82,7 +82,7 @@ func (s *Server) handleSMSCaptcha(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSMSCode(w http.ResponseWriter, r *http.Request) {
-	if !IsSecureCredentialTransport(r, s.opts.TrustProxyHTTPS) {
+	if !s.isSecureTransport(r) {
 		writeErrorJSON(w, http.StatusForbidden, "insecure_transport", "submitting SMS verification code over plaintext non-loopback HTTP is forbidden", false)
 		return
 	}

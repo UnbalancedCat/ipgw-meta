@@ -122,7 +122,7 @@ export function MobileTopBar({
       {/* Extended progressive-blur immersive backdrop: stays solid behind title text, fades smoothly lower down */}
       <div className="harmony-topbar-bg absolute inset-0 -bottom-9 pointer-events-none" />
 
-      <div className="relative z-10 pointer-events-auto flex items-baseline gap-5 px-4 pt-4 pb-3 overflow-x-auto">
+      <div className="relative z-10 pointer-events-auto flex h-[56px] items-end gap-5 px-4 pb-3 overflow-x-auto">
         {activeGroup.tabs.map((item) => {
           const active = item.key === activeTab;
           return (
@@ -130,15 +130,15 @@ export function MobileTopBar({
               key={item.key}
               type="button"
               onClick={() => onSelectTab(item.key)}
-              className={`relative shrink-0 whitespace-nowrap transition-all duration-200 cursor-pointer select-none ${
+              className={`relative inline-flex items-end shrink-0 whitespace-nowrap leading-none transition-all duration-200 cursor-pointer select-none ${
                 active
-                  ? "text-[26px] leading-none font-bold tracking-tight text-foreground"
-                  : "text-[18px] leading-none font-medium text-muted-foreground/80 hover:text-foreground"
+                  ? "text-[26px] font-bold tracking-tight text-foreground"
+                  : "text-[18px] font-medium text-muted-foreground/80 hover:text-foreground"
               }`}
             >
               <span>{item.label}</span>
               {item.key === "about" && hasUpdate && (
-                <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-amber-500 align-top" />
+                <span className="pointer-events-none absolute -top-0.5 -right-2 h-1.5 w-1.5 rounded-full bg-amber-500" />
               )}
             </button>
           );
@@ -295,13 +295,13 @@ export function MobileBottomDock({
     dragging && dragLeftPx !== null
       ? {
           width: `calc(100% / ${count})`,
-          transform: `translate3d(${dragLeftPx}px, 0, 0) scale(1.05)`,
-          transition: "transform 38ms linear, box-shadow 160ms ease, background 160ms ease",
+          transform: `translate3d(${dragLeftPx}px, 0, 0) scale(1.04)`,
+          transition: "transform 38ms linear, background 160ms ease",
         }
       : {
           width: `calc(100% / ${count})`,
           transform: `translate3d(${activeIdx * 100}%, 0, 0) scale(1)`,
-          transition: "transform 360ms cubic-bezier(0.32, 0.72, 0, 1), box-shadow 220ms ease",
+          transition: "transform 340ms cubic-bezier(0.32, 0.72, 0, 1), background 200ms ease",
         };
 
   const bottomOffset = needsGestureAvoidance
@@ -312,7 +312,7 @@ export function MobileBottomDock({
     <nav
       aria-label="主导航"
       style={{ bottom: bottomOffset }}
-      className="fixed left-1/2 -translate-x-1/2 z-40 w-[min(calc(100%-3.5rem),284px)] transition-[bottom] duration-200"
+      className="fixed left-1/2 -translate-x-1/2 z-40 w-[min(calc(100%-4rem),204px)] transition-[bottom] duration-200"
     >
       <div className="apple-liquid-dock rounded-full p-1">
         <div
@@ -323,7 +323,7 @@ export function MobileBottomDock({
           onPointerCancel={(e) => finishPointer(e, true)}
           className="relative grid grid-cols-3 touch-none select-none"
         >
-          {/* Apple Liquid Glass active / scrubbing indicator capsule */}
+          {/* Soft borderless active / scrubbing capsule strictly aligned to 1/3 slot */}
           <div
             aria-hidden="true"
             style={pillStyle}
@@ -342,7 +342,7 @@ export function MobileBottomDock({
                 onClick={(e) => {
                   if (e.detail === 0) onSelectGroup(group.key);
                 }}
-                className={`relative z-10 flex h-[48px] flex-col items-center justify-center gap-1 rounded-full px-2 transition-colors duration-150 cursor-pointer select-none ${
+                className={`relative z-10 flex h-[44px] flex-col items-center justify-center gap-0.5 rounded-full transition-colors duration-150 cursor-pointer select-none ${
                   active
                     ? "text-[#007AFF] dark:text-[#4ca6ff] font-semibold"
                     : "text-foreground/70 dark:text-foreground/75 hover:text-foreground"

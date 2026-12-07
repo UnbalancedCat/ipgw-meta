@@ -143,49 +143,47 @@ input[type="number"] {
   );
 }
 
-/* Apple Liquid Glass Floating Dock (high-transparency glass + delicate 0.5px hairline) */
+/* Cohesive Frosted Glass Floating Dock (harmonized with zinc dark/slate light card palette) */
 .apple-liquid-dock {
-  background: rgba(255, 255, 255, 0.14);
-  -webkit-backdrop-filter: blur(8px) saturate(180%);
-  backdrop-filter: blur(8px) saturate(180%);
-  border: 0.5px solid rgba(15, 23, 42, 0.08);
-  box-shadow:
-    0 8px 24px -6px rgba(15, 23, 42, 0.1),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.42);
+  background: rgba(255, 255, 255, 0.78);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 8px 24px -6px rgba(15, 23, 42, 0.1);
 }
 
 .dark .apple-liquid-dock {
-  background: rgba(255, 255, 255, 0.035);
-  border: 0.5px solid rgba(255, 255, 255, 0.1);
-  box-shadow:
-    0 10px 28px -8px rgba(0, 0, 0, 0.42),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
+  background: rgba(24, 24, 27, 0.72);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 10px 28px -6px rgba(0, 0, 0, 0.55);
 }
 
-/* Feather-light active indicator capsule */
+/* Subtle borderless active indicator capsule */
 .apple-liquid-pill {
-  background: rgba(255, 255, 255, 0.36);
-  border: 0.5px solid rgba(15, 23, 42, 0.06);
-  box-shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.06);
+  background: rgba(15, 23, 42, 0.065);
+  border: none;
+  box-shadow: none;
 }
 
 .dark .apple-liquid-pill {
-  background: rgba(255, 255, 255, 0.065);
-  border: 0.5px solid rgba(255, 255, 255, 0.075);
+  background: rgba(255, 255, 255, 0.09);
+  border: none;
   box-shadow: none;
 }
 
 /* Softly magnified capsule while pressing & scrubbing */
 .apple-liquid-pill-dragging {
-  background: rgba(255, 255, 255, 0.52);
-  border: 0.5px solid rgba(15, 23, 42, 0.09);
-  box-shadow: 0 6px 18px -4px rgba(15, 23, 42, 0.12);
+  background: rgba(15, 23, 42, 0.1);
+  border: none;
+  box-shadow: none;
 }
 
 .dark .apple-liquid-pill-dragging {
-  background: rgba(255, 255, 255, 0.11);
-  border: 0.5px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 6px 18px -4px rgba(0, 0, 0, 0.36);
+  background: rgba(255, 255, 255, 0.14);
+  border: none;
+  box-shadow: none;
 }
 
 .safe-top-bar {

@@ -42,8 +42,12 @@ UI 与 WebUI 使用独立的 `ui-v*` 版本线，提供独立安装脚本（不�
 |---|---|---|---|
 | `--listen` | `IPGW_WEB_LISTEN` | `127.0.0.1:19234` | 监听地址；绑定非回环地址时必须设置 Admin Token |
 | `--config` | `IPGW_CONFIG` | 用户默认配置路径 | `config.yaml` 路径 |
-| `--token-file` | `IPGW_WEB_TOKEN` | 无 | Admin Token 来源（禁止通过命令行参数明文传 Token） |
-| `--trust-proxy-https` | `IPGW_WEB_TRUST_PROXY_HTTPS` | `false` | 置于 HTTPS 反向代理后时信任 `X-Forwarded-Proto: https` |
+| `--web-config` | `IPGW_WEB_CONFIG` | `<config-dir>/ipgw-web.yaml` | WebUI 服务端配置文件（非秘密项，首次启动自动生成，支持在「设置与安全」热编辑） |
+| `--token-file` | `IPGW_WEB_TOKEN` | 无 | Admin Token 来源（禁止通过命令行参数明文传 Token，也不写入 `ipgw-web.yaml`） |
+| `--trust-proxy` / `--trust-proxy-https` | `IPGW_WEB_TRUST_PROXY` / `IPGW_WEB_TRUST_PROXY_HTTPS` | `false` | 启用反向代理支持，自动识别 `X-Forwarded-Host` 与 `X-Forwarded-Proto` / `X-Forwarded-Scheme` / `Forwarded` |
+| `--trusted-proxies` | `IPGW_WEB_TRUSTED_PROXIES` | 空（信任所有代理头） | 受信任反向代理 IP 或 CIDR（逗号分隔，如 `127.0.0.1,172.16.0.0/12`） |
+| `--allowed-origins` | `IPGW_WEB_ALLOWED_ORIGINS` | 空 | 允许的来源/域名白名单（逗号分隔，支持通配如 `https://*.zspace.cn`） |
+| `--clickjacking-protection` | `IPGW_WEB_CLICKJACKING_PROTECTION` | `true` | 是否输出 `X-Frame-Options: DENY`；NAS iframe 嵌入被拦截时可设为 `false` |
 | — | `IPGW_WEB_PORT` | `19234` | Docker 镜像与 Compose 端口变量（同时用于容器健康检查） |
 | — | `PUID` / `PGID` | `1000` / `1000` | Docker 镜像运行 UID/GID（禁止为 `0`），启动时自动修正 `/data` 属主与 `0700` 权限后降权运行 |
 | `--keepalive` | — | `false` | 启动时自动开启后台自动重连 |
@@ -94,13 +98,14 @@ docker run -d --name ipgw-web \
 2. **`/data` 权限自动修正与兜底**：容器入口脚本会按 `PUID`/`PGID`（默认 `1000:1000`，拒绝 `0`）自动对 `/data` 执行 `chown` + `chmod 700` 再降权运行。若使用旧版镜像或显式 `--user` 触发 `open config: config directory is not owned by the current user`，可在容器 `root` 终端执行 `chown -R 1000:1000 /data && chmod 700 /data`（旧版 `0.1.0-beta.3` 为 `chown -R ipgw:ipgw /data && chmod 700 /data`）。
 3. **Docker 容器无系统钥匙串（`keyring`）**：无头容器内不支持 `keyring`，新增 Profile 请选 **`file`**（自动存为 `/data/secrets/` 下 `0600` 权限受限文件）或 **`env`**（通过环境变量托管）。
 
-### 反向代理 HTTPS 配置（Nginx Proxy Manager / Caddy / Nginx）
+### 反向代理与 NAS 远程访问配置（极空间 / 群晖 / Nginx Proxy Manager / Caddy）
 
 > [!IMPORTANT]
 > 局域网明文 HTTP 访问时，`ipgw-web` 会自动启用凭据写保护（拒绝通过网页表单提交明文密码）。推荐通过环境变量 `env`、`file` 托管密码，或配置 HTTPS 反向代理访问。
 
-1. 在 Compose 的 `environment` 中开启 `IPGW_WEB_TRUST_PROXY_HTTPS: "true"` 并重建容器。
-2. 若使用 **Nginx Proxy Manager（NPM）**，尤其是通过**非标准 HTTPS 端口（如 `:8443`）**访问时，NPM 默认的 `proxy_set_header Host $host;` 会丢弃端口号，导致同源校验报 `cross-origin mutating request rejected`。请保持「自定义位置」为空，并在 **「高级（Advanced）」** 标签页填入：
+1. **推荐做法**：在 Compose 的 `environment` 中开启 `IPGW_WEB_TRUST_PROXY: "true"`（或登录后在 WebUI「设置与安全 → 反向代理与访问安全」中开启并自动持久化到 `/data/ipgw-web.yaml`，立即热生效）。开启后会自动识别 `X-Forwarded-Host`、`X-Forwarded-Proto` / `X-Forwarded-Scheme` 与标准 `Forwarded` 头。
+2. **极空间等代理未透传 `X-Forwarded-Host` 时**：可在 `IPGW_WEB_ALLOWED_ORIGINS` 或 `ipgw-web.yaml` 的 `allowed_origins` 中加入通配域名（如 `https://*.zspace.cn`）；若通过 NAS 门户 iframe 嵌入打开被拦截，可同时设置 `IPGW_WEB_CLICKJACKING_PROTECTION: "false"`。
+3. 若使用 **Nginx Proxy Manager（NPM）**，尤其是通过**非标准 HTTPS 端口（如 `:8443`）**访问时，也可在 **「高级（Advanced）」** 标签页显式透传完整 Host：
 
 ```nginx
 location ~ ^/ {

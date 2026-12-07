@@ -20,8 +20,14 @@ services:
       IPGW_WEB_LISTEN: "0.0.0.0:${IPGW_WEB_PORT:-19234}"
       # 必填：请填入真实随机字符串（极空间/群晖等图形化 Compose 不会执行 $(openssl rand -hex 24)）
       IPGW_WEB_TOKEN: "${IPGW_WEB_TOKEN:?Please set a strong random IPGW_WEB_TOKEN in .env}"
-      # 置于 Nginx Proxy Manager / Caddy / Nginx 等 HTTPS 反向代理后时取消注释：
-      # IPGW_WEB_TRUST_PROXY_HTTPS: "true"
+      # 置于极空间/群晖自带远程访问、Nginx Proxy Manager / Caddy 等反向代理后时取消注释（也可登录后在「设置与安全」热配置并持久化至 /data/ipgw-web.yaml）：
+      # IPGW_WEB_TRUST_PROXY: "true"
+      # 可选：受信任代理 IP / CIDR（逗号分隔，留空表示信任所有代理转发头）
+      # IPGW_WEB_TRUSTED_PROXIES: "127.0.0.1,172.16.0.0/12,192.168.0.0/16"
+      # 可选：若代理既改写 Host 又不透传 X-Forwarded-Host，可配置允许的来源/域名白名单（支持通配如 https://*.zspace.cn）
+      # IPGW_WEB_ALLOWED_ORIGINS: "https://*.zspace.cn"
+      # 可选：若需通过 NAS iframe 嵌套打开 WebUI，可关闭点击劫持保护（默认 true）
+      # IPGW_WEB_CLICKJACKING_PROTECTION: "false"
       # 可选：采用 env 凭据托管模式时取消注释：
       # IPGW_PASSWORD: "${IPGW_PASSWORD:-}"
     volumes:

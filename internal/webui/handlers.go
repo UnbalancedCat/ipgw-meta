@@ -128,7 +128,7 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 	writeOKJSON(w, http.StatusOK, map[string]any{
 		"auth_required":               s.auth.required(),
 		"authenticated":               s.auth.isAuthenticated(r),
-		"secure_credential_transport": IsSecureCredentialTransport(r, s.opts.TrustProxyHTTPS),
+		"secure_credential_transport": s.isSecureTransport(r),
 		"desktop_mode":                s.opts.Window != nil,
 		"version":                     s.opts.Version,
 		"core_version":                s.opts.CoreVersion,
@@ -156,7 +156,7 @@ func (s *Server) handleAuthSessionCreate(w http.ResponseWriter, r *http.Request)
 		writeErrorJSON(w, http.StatusInternalServerError, "internal", "failed to create session", false)
 		return
 	}
-	secureCookie := r.TLS != nil || (s.opts.TrustProxyHTTPS && strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"))
+	secureCookie := r.TLS != nil || (s.securityPolicy.isTrustedProxyRequest(r) && extractForwardedProto(r) == "https")
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    sessionID,
@@ -321,7 +321,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// SEC-TRANSPORT-001 guard: reject raw password submission over non-loopback plaintext HTTP.
-	if req.Password != "" && !IsSecureCredentialTransport(r, s.opts.TrustProxyHTTPS) {
+	if req.Password != "" && !s.isSecureTransport(r) {
 		writeErrorJSON(w, http.StatusForbidden, "insecure_transport", "submitting credentials over plaintext non-loopback HTTP is forbidden; use a pre-configured profile, QR login, or HTTPS", false)
 		return
 	}
@@ -559,7 +559,7 @@ func (s *Server) handleProfilesUpsert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Secret != "" && !IsSecureCredentialTransport(r, s.opts.TrustProxyHTTPS) {
+	if req.Secret != "" && !s.isSecureTransport(r) {
 		writeErrorJSON(w, http.StatusForbidden, "insecure_transport", "saving credentials over plaintext non-loopback HTTP is forbidden; use loopback, HTTPS, or CLI", false)
 		return
 	}
@@ -667,7 +667,7 @@ func (s *Server) dashboardOptionsFromRequest(r *http.Request) (app.DashboardOpti
 		if err := decodeJSONBody(r, &req); err != nil && !errors.Is(err, io.EOF) {
 			return opts, http.StatusBadRequest, "invalid_argument", "invalid JSON request body"
 		}
-		if req.Password != "" && !IsSecureCredentialTransport(r, s.opts.TrustProxyHTTPS) {
+		if req.Password != "" && !s.isSecureTransport(r) {
 			return opts, http.StatusForbidden, "insecure_transport", "submitting credentials over plaintext non-loopback HTTP is forbidden"
 		}
 		if strings.TrimSpace(req.Profile) != "" {
@@ -722,7 +722,7 @@ func (s *Server) handleSessionsKick(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "invalid JSON request body", false)
 		return
 	}
-	if req.Password != "" && !IsSecureCredentialTransport(r, s.opts.TrustProxyHTTPS) {
+	if req.Password != "" && !s.isSecureTransport(r) {
 		writeErrorJSON(w, http.StatusForbidden, "insecure_transport", "submitting credentials over plaintext non-loopback HTTP is forbidden", false)
 		return
 	}
