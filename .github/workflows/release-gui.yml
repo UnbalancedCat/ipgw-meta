@@ -58,7 +58,7 @@ jobs:
             goos: darwin
             goarch: arm64
             archive: ipgw-gui-darwin-arm64.zip
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             goos: linux
             goarch: amd64
             archive: ipgw-gui-linux-amd64.tar.gz
@@ -147,11 +147,80 @@ jobs:
           cp assets/logo-256.png dist/pkg-linux/ipgw-meta.png
           cp LICENSE dist/pkg-linux/LICENSE
           tar -czf "dist/${{ matrix.archive }}" -C dist/pkg-linux .
+
+          # Build Debian/Ubuntu .deb package with AppArmor userns profile and auto-computed shlib deps.
+          if [[ "${GITHUB_REF}" == refs/tags/ui-v* ]]; then
+            RAW_VER="${GITHUB_REF_NAME#ui-v}"
+            DEB_VER="${RAW_VER/-/\~}"
+          else
+            DEB_VER="0.0.0~dev"
+          fi
+          DEB_ROOT="dist/deb-root"
+          rm -rf "${DEB_ROOT}"
+          mkdir -p \
+            "${DEB_ROOT}/DEBIAN" \
+            "${DEB_ROOT}/usr/bin" \
+            "${DEB_ROOT}/usr/share/applications" \
+            "${DEB_ROOT}/usr/share/icons/hicolor/256x256/apps" \
+            "${DEB_ROOT}/usr/share/doc/ipgw-gui" \
+            "${DEB_ROOT}/etc/apparmor.d"
+          install -m 0755 dist/pkg-linux/ipgw-gui "${DEB_ROOT}/usr/bin/ipgw-gui"
+          tr -d '\r' < desktop/packaging/linux/ipgw-meta.desktop \
+            | awk 'BEGIN{OFS="="} /^Exec=/{print "Exec", "/usr/bin/ipgw-gui"; next} {print}' \
+            > "${DEB_ROOT}/usr/share/applications/ipgw-meta.desktop"
+          chmod 0644 "${DEB_ROOT}/usr/share/applications/ipgw-meta.desktop"
+          install -m 0644 assets/logo-256.png "${DEB_ROOT}/usr/share/icons/hicolor/256x256/apps/ipgw-meta.png"
+          install -m 0644 LICENSE "${DEB_ROOT}/usr/share/doc/ipgw-gui/copyright"
+          tr -d '\r' < desktop/packaging/linux/deb/ipgw-gui.apparmor > "${DEB_ROOT}/etc/apparmor.d/ipgw-gui"
+          chmod 0644 "${DEB_ROOT}/etc/apparmor.d/ipgw-gui"
+          tr -d '\r' < desktop/packaging/linux/deb/conffiles > "${DEB_ROOT}/DEBIAN/conffiles"
+          chmod 0644 "${DEB_ROOT}/DEBIAN/conffiles"
+          tr -d '\r' < desktop/packaging/linux/deb/postinst > "${DEB_ROOT}/DEBIAN/postinst"
+          chmod 0755 "${DEB_ROOT}/DEBIAN/postinst"
+          tr -d '\r' < desktop/packaging/linux/deb/postrm > "${DEB_ROOT}/DEBIAN/postrm"
+          chmod 0755 "${DEB_ROOT}/DEBIAN/postrm"
+
+          SHLIBS_DIR="$(mktemp -d)"
+          mkdir -p "${SHLIBS_DIR}/debian"
+          cat > "${SHLIBS_DIR}/debian/control" <<'EOF'
+          Source: ipgw-gui
+
+          Package: ipgw-gui
+          Architecture: amd64
+          EOF
+          BIN_ABS="$(readlink -f "${DEB_ROOT}/usr/bin/ipgw-gui")"
+          DEB_DEPENDS="$(cd "${SHLIBS_DIR}" && dpkg-shlibdeps -O "${BIN_ABS}" | sed 's/^shlibs:Depends=//')"
+          rm -rf "${SHLIBS_DIR}"
+          INSTALLED_KB="$(du -sk "${DEB_ROOT}" | awk '{print $1}')"
+          cat > "${DEB_ROOT}/DEBIAN/control" <<EOF
+          Package: ipgw-gui
+          Version: ${DEB_VER}
+          Section: net
+          Priority: optional
+          Architecture: amd64
+          Maintainer: UnbalancedCat <https://github.com/UnbalancedCat/ipgw-meta>
+          Homepage: https://github.com/UnbalancedCat/ipgw-meta
+          Installed-Size: ${INSTALLED_KB}
+          Depends: ${DEB_DEPENDS}
+          Description: IPGW-Meta Desktop Client for NEU Campus Network
+           Cross-platform desktop GUI for Northeastern University (NEU) campus
+           network authentication, multi-NIC keep-alive, and self-service portal.
+           Includes an AppArmor userns profile for Ubuntu 24.04+ WebKitGTK sandbox.
+          EOF
+          dpkg-deb --root-owner-group --build "${DEB_ROOT}" dist/ipgw-gui-linux-amd64.deb
+          dpkg-deb --info dist/ipgw-gui-linux-amd64.deb
+          dpkg-deb --contents dist/ipgw-gui-linux-amd64.deb
       - name: Upload GUI package artifact
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.archive }}
           path: dist/${{ matrix.archive }}
+      - name: Upload Linux deb package artifact
+        if: matrix.goos == 'linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ipgw-gui-linux-amd64.deb
+          path: dist/ipgw-gui-linux-amd64.deb
 
   build-web:
     needs: build-frontend
@@ -246,6 +315,7 @@ jobs:
             release-assets/ipgw-gui-windows-amd64.zip \
             release-assets/ipgw-gui-darwin-arm64.zip \
             release-assets/ipgw-gui-linux-amd64.tar.gz \
+            release-assets/ipgw-gui-linux-amd64.deb \
             release-assets/ipgw-web-windows-amd64.zip \
             release-assets/ipgw-web-darwin-arm64.tar.gz \
             release-assets/ipgw-web-linux-amd64.tar.gz \

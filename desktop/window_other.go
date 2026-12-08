@@ -2,7 +2,22 @@
 
 package main
 
-import "unsafe"
+import "github.com/wailsapp/wails/v3/pkg/application"
 
-func nativeStartDrag(_ unsafe.Pointer)          {}
-func nativeStartResize(_ unsafe.Pointer, _ string) {}
+func nativeStartDrag(win *application.WebviewWindow) {
+	if win == nil {
+		return
+	}
+	win.HandleMessage("wails:drag")
+}
+
+func nativeStartResize(win *application.WebviewWindow, edge string) {
+	if win == nil {
+		return
+	}
+	border, ok := wailsResizeBorder(edge)
+	if !ok {
+		return
+	}
+	win.HandleMessage("wails:resize:" + border)
+}

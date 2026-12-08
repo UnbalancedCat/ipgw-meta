@@ -471,14 +471,23 @@ func (w *desktopWindowController) Close() {
 	}
 }
 
+func wailsResizeBorder(edge string) (string, bool) {
+	switch edge {
+	case "n", "s", "w", "e", "nw", "ne", "sw", "se":
+		return edge + "-resize", true
+	default:
+		return "", false
+	}
+}
+
 func (w *desktopWindowController) StartDrag() {
 	if win := w.getWin(); win != nil {
-		nativeStartDrag(win.NativeWindow())
+		nativeStartDrag(win)
 	}
 }
 
 func (w *desktopWindowController) StartResize(edge string) {
 	if win := w.getWin(); win != nil {
-		nativeStartResize(win.NativeWindow(), edge)
+		nativeStartResize(win, edge)
 	}
 }

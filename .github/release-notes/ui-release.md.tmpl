@@ -6,15 +6,13 @@
 <!-- changelog-start -->
 ### 本次更新
 
-- **三端桌面自更新重启可靠拉起修复（Windows / macOS / Linux）**：
-  - 修复点击应用内更新重启后新版本因撞上旧进程单实例锁（`SingleInstance`）而自动退出、需要手动重新打开的问题；新进程通过 `--wait-pid` 等待旧实例彻底退出后再启动并清理 `.old` 文件（Windows 脱离父进程组并走 `WaitForSingleObject`，Linux/macOS 走 `Setsid` 独立会话并兼容过滤 macOS `-psn_*` 参数）。
-- **WebUI / Docker 反向代理支持、白名单与 `/data/ipgw-web.yaml` 持久化配置**：
-  - 解决极空间 / 群晖远程代理或 Nginx / Caddy 改写 `Host` 触发 `cross-origin mutating request rejected` 的问题，并将拒绝提示升级为可读中文排障指引；
-  - 新增非秘密服务端配置文件 `/data/ipgw-web.yaml`（首次启动自动生成带注释模板；优先级：`CLI > 环境变量 IPGW_WEB_* > ipgw-web.yaml > 默认值`），支持反向代理开关（`trust_proxy` + 可选 `trusted_proxies` IP/CIDR，兼容 `X-Forwarded-Host` 与 `X-Forwarded-Proto` / `X-Forwarded-Scheme` / `Forwarded`）、来源/域名白名单（`allowed_origins`，支持通配如 `https://*.zspace.cn`）与点击劫持保护开关（`clickjacking_protection`）；
-  - 非桌面模式「设置与安全」页新增「反向代理与访问安全」可视化卡片，保存后原子写回 `ipgw-web.yaml` 并实时热生效。
-- **移动端导航与全端列表字号层级优化**：
-  - 手机顶栏固定底部对齐并绝对定位更新圆点，彻底消除切换 `日志 ↔ 关于` 时的纵向跳跃；底部悬浮 Dock 收紧为 `204×52px` 深锌磨砂玻璃，与深色卡片体系更协调；
-  - 全端「状态」与「配置」全部 6 页列表核心信息（配置名、学号、网卡名、IPv4、重连规则、在线设备、账单金额）升级为 `15px` 主标题 / `13px` 副值，并适度收轻卡片内次级操作按钮视觉比重。
+- **Ubuntu 24.04+ Linux 桌面端 `.deb` 安装包与 AppArmor 适配（#57）**：
+  - 新增 `ipgw-gui-linux-amd64.deb` 发行包（基于 `ubuntu-24.04` 构建，`dpkg-shlibdeps` 自动声明 GTK4 / WebKitGTK 运行时依赖），将二进制安装至 `/usr/bin/ipgw-gui` 并内置 `/etc/apparmor.d/ipgw-gui`（`abi <abi/4.0>` `userns` 放行），彻底解决 Ubuntu 24.04 默认 AppArmor 限制导致 WebKitGTK `bwrap` 沙箱启动崩溃的问题；
+  - 升级 `install-ui.sh`：Debian / Ubuntu 桌面环境默认自动下载校验并安装 `.deb`，同时自动清理可能遮蔽系统应用菜单的旧用户级 `~/.local/bin/ipgw-gui`、`~/.local/share/applications/ipgw-meta.desktop` 残留并迁移 `~/.config/autostart/ipgw-meta.desktop` 指向 `/usr/bin/ipgw-gui`；`--uninstall` 同步支持卸载 `.deb` 包。
+- **Linux / macOS 无边框主窗口拖拽与 8 向缩放修复（#58）**：
+  - 非 Windows 桌面端接入 Wails v3.1.0 原生 `HandleMessage("wails:drag")` 与 `HandleMessage("wails:resize:<dir>-resize")`（Linux GTK4 下走 `gdk_toplevel_begin_move` / `gdk_toplevel_begin_resize`，macOS 下走 `performWindowDragWithEvent:`），修复无边框主窗口标题栏无法拖动与边缘无法缩放的问题，并为前端 8 向缩放条补充左键过滤。
+- **托盘快控小面板与「已更新至新版本」弹窗排版优化（`BL-015`）**：
+  - 托盘小面板（`/tray`）不再自动触发或渲染 `WhatsNewModal`，仅在主窗口/常规 WebUI 展示；修复窄容器下版本号折行与正文滚动区过小的问题。
 <!-- changelog-end -->
 
 ### 核心功能
@@ -49,7 +47,7 @@ curl -fsSL https://github.com/UnbalancedCat/ipgw-meta/releases/download/__TAG__/
 |---|---|---|
 | Windows (`amd64`) | `ipgw-gui-windows-amd64.zip` | `ipgw-web-windows-amd64.zip` |
 | macOS (`arm64`) | `ipgw-gui-darwin-arm64.zip`（含 `IPGW-Meta.app`） | `ipgw-web-darwin-arm64.tar.gz` |
-| Linux (`amd64`) | `ipgw-gui-linux-amd64.tar.gz`（含 `.desktop` 与图标） | `ipgw-web-linux-amd64.tar.gz` |
+| Linux (`amd64`) | `ipgw-gui-linux-amd64.deb`（Debian / Ubuntu 24.04+ 推荐，含运行时依赖与 AppArmor 配置）<br>`ipgw-gui-linux-amd64.tar.gz`（含 `.desktop` 与图标） | `ipgw-web-linux-amd64.tar.gz` |
 | Linux (`arm64`) | — | `ipgw-web-linux-arm64.tar.gz` |
 
 #### NAS / 软路由 Docker 部署（`linux/amd64` + `linux/arm64`）
