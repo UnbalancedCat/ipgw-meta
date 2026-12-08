@@ -15,6 +15,10 @@ import (
 )
 
 type systemInfoResponse struct {
+	CanSelfUpdate             bool   `json:"can_self_update"`
+	UpdateMethod              string `json:"update_method"`
+	SelfUpdateDisabledReason  string `json:"self_update_disabled_reason,omitempty"`
+	InstallDir                string `json:"install_dir,omitempty"`
 	RuntimeMode               string `json:"runtime_mode"` // "desktop" | "docker" | "local_web"
 	Version                   string `json:"version"`
 	CoreVersion               string `json:"core_version"`
@@ -35,13 +39,18 @@ func detectRuntimeMode(desktopMode bool) string {
 	if desktopMode {
 		return "desktop"
 	}
-	if strings.EqualFold(strings.TrimSpace(os.Getenv("IPGW_RUNTIME")), "docker") {
-		return "docker"
-	}
-	if _, err := os.Stat("/.dockerenv"); err == nil {
+	if isRunningInDocker() {
 		return "docker"
 	}
 	return "local_web"
+}
+
+func isRunningInDocker() bool {
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("IPGW_RUNTIME")), "docker") {
+		return true
+	}
+	_, err := os.Stat("/.dockerenv")
+	return err == nil
 }
 
 func checkDirWritable(dir string) bool {
@@ -78,7 +87,12 @@ func (s *Server) handleSystemInfo(w http.ResponseWriter, r *http.Request) {
 	desktopMode := s.opts.OnOpenDashboard != nil || s.opts.Autostart != nil || s.opts.Window != nil
 	configDir, configFile, stateFile, logDir := s.resolvedConfigPaths()
 
+	capability := DetectSelfUpdateCapability(desktopMode)
 	writeOKJSON(w, http.StatusOK, systemInfoResponse{
+		CanSelfUpdate:             capability.CanSelfUpdate,
+		UpdateMethod:              capability.UpdateMethod,
+		SelfUpdateDisabledReason:  capability.DisabledReason,
+		InstallDir:                capability.InstallDir,
 		RuntimeMode:               detectRuntimeMode(desktopMode),
 		Version:                   s.opts.Version,
 		CoreVersion:               s.opts.CoreVersion,

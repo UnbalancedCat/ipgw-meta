@@ -1,27 +1,55 @@
-import { ExternalLink, LogIn, LogOut, QrCode, RefreshCw, ShieldCheck } from "lucide-react";
+import React from "react";
+import {
+  ExternalLink,
+  LogIn,
+  LogOut,
+  Maximize2,
+  Pin,
+  PinOff,
+  QrCode,
+  RefreshCw,
+  ShieldCheck,
+  X,
+} from "lucide-react";
 import type { GatewayStatus, KeepAliveSnapshot, ProfileItem } from "../lib/api";
 import { Badge, Button, Switch } from "../components/ui";
 import { formatBytes, formatDuration } from "../lib/utils";
 
+const TEAR_OFF_THRESHOLD_PX = 6;
+
 export function TrayView({
+  variant = "popover",
   status,
   profiles,
   selectedProfile,
   onSelectProfile,
   keepAlive,
   busy,
+  alwaysOnTop = false,
+  onToggleAlwaysOnTop,
+  onStartDrag,
+  onDetachDrag,
+  onExpandFull,
+  onCloseWindow,
   onRefresh,
   onLogin,
   onQRLogin,
   onLogout,
   onToggleKeepAlive,
 }: {
+  variant?: "popover" | "detached" | "mini";
   status: GatewayStatus | null;
   profiles: ProfileItem[];
   selectedProfile: string;
   onSelectProfile: (name: string) => void;
   keepAlive: KeepAliveSnapshot | null;
   busy: boolean;
+  alwaysOnTop?: boolean;
+  onToggleAlwaysOnTop?: (enabled: boolean) => void;
+  onStartDrag?: () => void;
+  onDetachDrag?: () => void;
+  onExpandFull?: () => void;
+  onCloseWindow?: () => void;
   onRefresh: () => void;
   onLogin: () => void;
   onQRLogin: () => void;
@@ -29,48 +57,118 @@ export function TrayView({
   onToggleKeepAlive: (enabled: boolean) => void;
 }) {
   const online = status?.session === "online";
+  const isFloatingMini = variant === "mini" || variant === "detached";
+
+  const handleHeaderMouseDown = (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest("button, a, input, select")) return;
+
+    if (isFloatingMini) {
+      onStartDrag?.();
+      return;
+    }
+
+    if (!onDetachDrag) return;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const cleanup = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    const onMove = (me: MouseEvent) => {
+      if (Math.hypot(me.clientX - startX, me.clientY - startY) >= TEAR_OFF_THRESHOLD_PX) {
+        cleanup();
+        onDetachDrag();
+      }
+    };
+    const onUp = () => {
+      cleanup();
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
+  const handleExpandClick = async () => {
+    if (onExpandFull) {
+      onExpandFull();
+      return;
+    }
+    try {
+      const res = await fetch("/api/v1/desktop/open-dashboard", {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      const body = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        data?: { handled?: boolean };
+      } | null;
+      if (body?.ok && body.data?.handled) return;
+    } catch {}
+    window.open("/", "_blank");
+  };
 
   return (
     <div className="min-h-screen w-full bg-background p-3 flex flex-col justify-between gap-3">
       {/* Header */}
       <div className="space-y-3">
-        <div className="flex items-center justify-between pb-2 border-b border-border">
-          <div className="flex items-center gap-2">
+        <div
+          onMouseDown={handleHeaderMouseDown}
+          title={
+            variant === "popover" && onDetachDrag
+              ? "拖动顶栏可脱离为独立 Mini 窗口"
+              : "按住拖动窗口"
+          }
+          className="flex items-center justify-between pb-2 border-b border-border select-none cursor-grab active:cursor-grabbing"
+        >
+          <div className="flex items-center gap-2 min-w-0">
             <img
               src="/logo.png"
               alt="IPGW-Meta"
               className="h-5 w-5 shrink-0 object-contain"
             />
-            <span className="text-sm font-semibold">IPGW-Meta</span>
-            <Badge tone={online ? "success" : "neutral"}>
+            <span className="text-sm font-semibold truncate">IPGW-Meta</span>
+            <Badge tone={online ? "success" : "neutral"} className="shrink-0">
               {online ? "已在线" : "离线"}
             </Badge>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-0.5 shrink-0">
             <Button variant="ghost" size="icon" onClick={onRefresh} disabled={busy} title="刷新状态">
               <RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin" : ""}`} />
             </Button>
+            {isFloatingMini && onToggleAlwaysOnTop && (
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => onToggleAlwaysOnTop(!alwaysOnTop)}
+                title={alwaysOnTop ? "取消置顶" : "窗口置顶"}
+                className={alwaysOnTop ? "text-primary" : ""}
+              >
+                {alwaysOnTop ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="icon"
-              onClick={async () => {
-                try {
-                  const res = await fetch("/api/v1/desktop/open-dashboard", {
-                    method: "POST",
-                    credentials: "same-origin",
-                  });
-                  const body = (await res.json().catch(() => null)) as {
-                    ok?: boolean;
-                    data?: { handled?: boolean };
-                  } | null;
-                  if (body?.ok && body.data?.handled) return;
-                } catch {}
-                window.open("/", "_blank");
-              }}
-              title="打开完整仪表盘"
+              onClick={() => void handleExpandClick()}
+              title={isFloatingMini ? "切换完整窗口" : "打开完整仪表盘"}
             >
-              <ExternalLink className="h-3.5 w-3.5" />
+              {isFloatingMini ? (
+                <Maximize2 className="h-3.5 w-3.5" />
+              ) : (
+                <ExternalLink className="h-3.5 w-3.5" />
+              )}
             </Button>
+            {isFloatingMini && onCloseWindow && (
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={onCloseWindow}
+                title="关闭 Mini 窗口"
+                className="hover:bg-destructive hover:text-destructive-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </Button>
+            )}
           </div>
         </div>
 

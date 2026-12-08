@@ -17,6 +17,7 @@ import {
   LogIn,
   LogOut,
   MessageSquareText,
+  Minimize2,
   Minus,
   Moon,
   Network,
@@ -242,6 +243,7 @@ export default function App() {
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const [changelogLoading, setChangelogLoading] = useState(false);
   const [changelog, setChangelog] = useState<ChangelogResponse | null>(null);
+  const [trayDetached, setTrayDetached] = useState(false);
   const changelogCheckedRef = useRef(false);
 
   const currentProfile = useMemo(
@@ -464,6 +466,28 @@ export default function App() {
         if (parsed?.data) {
           setStatus(parsed.data);
           setStatusError("");
+        }
+      } catch {}
+    });
+    es.addEventListener("autostart", (ev) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data);
+        if (parsed?.data && typeof parsed.data.enabled === "boolean") {
+          setAutostart({
+            available: Boolean(parsed.data.available ?? true),
+            enabled: parsed.data.enabled,
+          });
+        }
+      } catch {}
+    });
+    es.addEventListener("preferences", (ev) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data);
+        if (parsed?.data) {
+          setPrefs(parsed.data);
+          if (parsed.data.default_qr_provider) {
+            setQrProvider(parsed.data.default_qr_provider);
+          }
         }
       } catch {}
     });
@@ -902,21 +926,10 @@ export default function App() {
   };
 
   const handleToggleKeepAlive = async (enabled: boolean) => {
-    const base = keepAlive?.config ?? {
-      enabled: false,
-      profile: selectedProfile,
-      interval_seconds: 60,
-      max_backoff_seconds: 300,
-      auto_switch: false,
-    };
     try {
-      const snap = await api.updateKeepAlive({
-        ...base,
-        enabled,
-        profile: base.profile || selectedProfile,
-      });
+      const snap = await api.toggleAllKeepAlive(enabled);
       setKeepAlive(snap);
-      notify("info", enabled ? "自动重连已开启" : "自动重连已关闭");
+      notify("info", snap.enabled_count > 0 ? "自动重连已开启" : "自动重连已关闭");
     } catch (e) {
       notify("error", e instanceof Error ? e.message : "更新自动重连设置失败");
     }
@@ -1417,21 +1430,68 @@ export default function App() {
     );
   }
 
-  // Tray Compact Mode (/tray)
-  if (isTrayRoute) {
+  const isMainMiniMode = !isTrayRoute && Boolean(auth.desktop_mode) && prefs.window_mode === "mini";
+
+  // Tray Compact Mode (/tray) & Desktop Main Window Mini Mode
+  if (isTrayRoute || isMainMiniMode) {
+    const compactVariant = isMainMiniMode ? "mini" : trayDetached ? "detached" : "popover";
     return (
       <>
         <TrayView
+          variant={compactVariant}
           status={status}
           profiles={profiles}
           selectedProfile={selectedProfile}
           onSelectProfile={setSelectedProfile}
           keepAlive={keepAlive}
           busy={busy}
+          alwaysOnTop={Boolean(prefs.mini_always_on_top)}
+          onToggleAlwaysOnTop={(enabled) => {
+            setPrefs((prev) => ({ ...prev, mini_always_on_top: enabled }));
+            void api.windowAction("set_always_on_top", undefined, { enabled });
+          }}
+          onStartDrag={() => {
+            void api.windowAction(isMainMiniMode ? "drag" : "tray_drag");
+          }}
+          onDetachDrag={
+            isTrayRoute
+              ? () => {
+                  setTrayDetached(true);
+                  void api.windowAction("tray_drag");
+                }
+              : undefined
+          }
+          onExpandFull={
+            auth.desktop_mode
+              ? () => {
+                  if (isMainMiniMode) {
+                    setPrefs((prev) => ({ ...prev, window_mode: "full" }));
+                    void api.windowAction("set_mode", undefined, { mode: "full" });
+                  } else {
+                    setTrayDetached(false);
+                    void api.windowAction("tray_expand");
+                  }
+                }
+              : undefined
+          }
+          onCloseWindow={() => {
+            if (isMainMiniMode) {
+              void api.windowAction("close");
+            } else {
+              setTrayDetached(false);
+              void api.windowAction("tray_close");
+            }
+          }}
           onRefresh={() => void refreshStatus()}
           onLogin={() => handleLoginClick("password")}
           onQRLogin={() => handleLoginClick("qr")}
-          onLogout={() => void executeLogoutTarget(undefined, "默认路由")}
+          onLogout={() => {
+            if (isMainMiniMode) {
+              requestLogoutWithConfirm(undefined, "默认路由");
+            } else {
+              void executeLogoutTarget(undefined, "默认路由");
+            }
+          }}
           onToggleKeepAlive={(enabled) => void handleToggleKeepAlive(enabled)}
         />
         <QrModal
@@ -1482,6 +1542,35 @@ export default function App() {
         busy={busy}
         onSave={handleSaveKeepAliveRule}
         onCancel={() => setRuleDialog({ open: false, editing: null })}
+      />
+
+      <OneTimeLoginDialog
+        open={oneTimeDialog !== null}
+        mode={oneTimeDialog?.mode ?? "password"}
+        bindIP={oneTimeDialog?.bindIP}
+        interfaces={interfaces}
+        allowModeSwitch={oneTimeDialog?.allowModeSwitch}
+        canSaveSecret={Boolean(auth.secure_credential_transport)}
+        defaultUsername={
+          currentProfile?.username || localStorage.getItem("ipgw_last_username") || status?.username || ""
+        }
+        onSubmit={(payload) => void handleOneTimeSubmit(payload)}
+        onCancel={() => setOneTimeDialog(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingConfirm)}
+        title={pendingConfirm?.title ?? ""}
+        description={pendingConfirm?.description ?? ""}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        destructive={pendingConfirm?.destructive}
+        dontAskAgainLabel={pendingConfirm?.dontAskAgainLabel}
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={(dontAskAgain) => {
+          const action = pendingConfirm;
+          setPendingConfirm(null);
+          if (action) void action.run(dontAskAgain);
+        }}
       />
 
       <ToastBanner toast={toast} onClose={() => setToast(null)} />
@@ -1586,7 +1675,8 @@ export default function App() {
             ) : null}
             {updateInfo?.ui.update_available &&
               updateInfo.ui.latest_version &&
-              systemInfo?.runtime_mode !== "docker" && (
+              systemInfo?.can_self_update === true &&
+              systemInfo.update_method === "in_place" && (
                 <Button
                   size="sm"
                   disabled={
@@ -1635,24 +1725,62 @@ export default function App() {
           </div>
         )}
 
-        {systemInfo?.runtime_mode === "docker" && updateInfo?.ui.update_available && (
+        {updateInfo?.ui.update_available && systemInfo && systemInfo.can_self_update === false && (
           <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[11px] text-muted-foreground bg-muted/20">
-            <span>
-              容器模式不支持应用内直接替换二进制，请执行{" "}
-              <span className="font-mono text-foreground">docker compose pull &amp;&amp; docker compose up -d</span>{" "}
-              完成升级。
-            </span>
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 px-2.5 text-[11px]"
-              onClick={() =>
-                void copyText("docker compose pull && docker compose up -d", "Docker 升级命令")
-              }
-            >
-              <Copy className="h-3 w-3" />
-              复制命令
-            </Button>
+            {systemInfo.update_method === "docker" ? (
+              <>
+                <span>
+                  容器模式不支持应用内直接替换二进制，请执行{" "}
+                  <span className="font-mono text-foreground">docker compose pull &amp;&amp; docker compose up -d</span>{" "}
+                  完成升级。
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2.5 text-[11px]"
+                  onClick={() =>
+                    void copyText("docker compose pull && docker compose up -d", "Docker 升级命令")
+                  }
+                >
+                  <Copy className="h-3 w-3" />
+                  复制命令
+                </Button>
+              </>
+            ) : systemInfo.update_method === "deb" ? (
+              <>
+                <span>
+                  当前通过 Debian / Ubuntu 系统包（位于{" "}
+                  <span className="font-mono text-foreground">{systemInfo.install_dir || "/usr/bin"}</span>
+                  ）安装，请运行一键安装脚本或下载新版 `.deb` 由 `apt` 升级。
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2.5 text-[11px]"
+                  onClick={() =>
+                    void copyText(
+                      "curl -fsSL https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.sh | bash",
+                      "Linux 升级命令"
+                    )
+                  }
+                >
+                  <Copy className="h-3 w-3" />
+                  复制升级命令
+                </Button>
+              </>
+            ) : systemInfo.update_method === "rpm" ? (
+              <span>
+                当前通过 RPM 系统包（位于{" "}
+                <span className="font-mono text-foreground">{systemInfo.install_dir || "/usr/bin"}</span>
+                ）安装，请通过右侧 Release 页面下载新版包并使用系统包管理器（如 `dnf` / `rpm`）升级。
+              </span>
+            ) : (
+              <span>
+                {systemInfo.self_update_disabled_reason === "install_dir_not_writable"
+                  ? `当前安装目录（${systemInfo.install_dir || "系统目录"}）不可写，普通用户无法应用内就地替换；请使用安装脚本、管理员权限或右侧 Release 页面手动升级。`
+                  : "当前运行平台不支持应用内自动替换，请通过右侧 Release 页面下载新版本手动升级。"}
+              </span>
+            )}
           </div>
         )}
 
@@ -1853,6 +1981,17 @@ export default function App() {
             className="h-9 shrink-0 flex items-center justify-end pl-2 pr-0 select-none"
           >
             <div className="flex items-stretch h-full">
+              <button
+                type="button"
+                onClick={() => {
+                  setPrefs((prev) => ({ ...prev, window_mode: "mini" }));
+                  void api.windowAction("set_mode", undefined, { mode: "mini" });
+                }}
+                title="切换 Mini 模式"
+                className="flex h-full w-11 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+              >
+                <Minimize2 className="h-3.5 w-3.5" />
+              </button>
               <button
                 type="button"
                 onClick={() => void api.windowAction("minimize")}

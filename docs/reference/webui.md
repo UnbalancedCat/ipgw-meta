@@ -136,7 +136,7 @@ location ~ ^/ {
 
 - `GET /api/v1/health`：健康检查（免鉴权）
 - `GET /api/v1/auth/status`、`POST /api/v1/auth/session`、`DELETE /api/v1/auth/session`：WebUI Token 鉴权与 `HttpOnly; SameSite=Strict` 会话管理
-- `GET /api/v1/events`：SSE 实时推送（`status`、`keepalive`、`qr_prompt`、`qr_status`、`sms_captcha`、`sms_status`、`dashboard_data`、`activity`）
+- `GET /api/v1/events`：SSE 实时推送（`status`、`keepalive`、`autostart`、`preferences`、`qr_prompt`、`qr_status`、`sms_captcha`、`sms_status`、`dashboard_data`、`activity`）
 - `GET /api/v1/status`：网关实时状态探测
 - `POST /api/v1/login`（支持 `password` / `qr` + `qr_provider: neu|wechat` / `key`）、`GET /api/v1/login/qr/status`、`DELETE /api/v1/login/qr`、`POST /api/v1/logout`
 - `POST /api/v1/login/sms/start`、`POST /api/v1/login/sms/captcha`、`POST /api/v1/login/sms/code`、`GET /api/v1/login/sms/status`、`DELETE /api/v1/login/sms`：1.7.0 人工交互式 CAS 短信登录（`ADR-0032`，仅回环或 HTTPS）
@@ -146,9 +146,9 @@ location ~ ^/ {
 - `GET/POST /api/v1/account/summary`、`GET/POST /api/v1/account/usage?page=N`、`GET/POST /api/v1/account/bills?page=N`、`GET/POST /api/v1/account/recharges?page=N`
 - `GET /api/v1/network/interfaces`、`POST /api/v1/network/scan`
 - `GET /api/v1/update/check`、`GET /api/v1/update/status`、`POST /api/v1/update/apply`：只读双版本线更新检查（客户端界面 `ui-v*` + 内置协议内核 `v1.x`，HTTPS-only）及桌面/本机 WebUI 应用内 SHA256 校验自更新（Docker 模式自动禁用）
-- `GET/PUT /api/v1/preferences`：读写无秘密本地偏好（`silent_start`、`close_to_tray`、`default_qr_provider`、`log_level`、`auto_check_update`，持久化至 `webui-state.json`）
-- `GET/PUT /api/v1/keepalive`、`POST /api/v1/keepalive/rules`、`DELETE /api/v1/keepalive/rules/{id}`、`POST /api/v1/keepalive/trigger`：多网卡、多/同账号独立自动重连规则调度
+- `GET/PUT /api/v1/preferences`：读写无秘密本地偏好（`silent_start`、`close_to_tray`、`default_qr_provider`、`log_level`、`auto_check_update`、`confirm_before_logout`、`window_mode: full|mini`、`mini_always_on_top`，持久化至 `webui-state.json`）
+- `GET/PUT /api/v1/keepalive`、`POST /api/v1/keepalive/rules`、`DELETE /api/v1/keepalive/rules/{id}`、`POST /api/v1/keepalive/toggle-all`、`POST /api/v1/keepalive/trigger`：多网卡、多/同账号独立自动重连规则调度与原子批量暂停/恢复
 - `GET /api/v1/activities`：最近活动记录
-- `GET /api/v1/system/info`、`GET /api/v1/system/backup`、`POST /api/v1/system/restore`、`GET /api/v1/system/diagnostics`：运行模式识别（`desktop` / `local_web` / `docker`）、目录可写状态、无秘密配置备份/恢复与脱敏诊断摘要
+- `GET /api/v1/system/info`、`GET /api/v1/system/backup`、`POST /api/v1/system/restore`、`GET /api/v1/system/diagnostics`：运行模式识别（`desktop` / `local_web` / `docker`）、自更新能力探测（`can_self_update`、`update_method`、`self_update_disabled_reason`、`install_dir`）、目录可写状态、无秘密配置备份/恢复与脱敏诊断摘要
 - `GET /api/v1/logs`、`POST /api/v1/logs/recording`、`PUT /api/v1/logs/level`、`DELETE /api/v1/logs`、`GET /api/v1/logs/download`：分级脱敏日志（内存 500 条环形缓冲 + 手动开启/暂停磁盘 5 MB × 3 轮转记录 + 导出）
-- `POST /api/v1/desktop/open-dashboard`、`POST /api/v1/desktop/open-path`、`GET/PUT /api/v1/desktop/autostart`、`POST /api/v1/desktop/window`：桌面壳专用控制接口（含白名单本地目录/文件打开、原生拖拽与 8 向缩放）
+- `POST /api/v1/desktop/open-dashboard`、`POST /api/v1/desktop/open-path`、`GET/PUT /api/v1/desktop/autostart`、`POST /api/v1/desktop/window`：桌面壳专用控制接口（含白名单本地目录/文件打开、原生拖拽/8 向缩放、完整↔Mini 模式切换、置顶开关与快控拖出脱离）

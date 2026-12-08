@@ -30,6 +30,77 @@ const (
 
 var reUITag = regexp.MustCompile(`^ui-v\d+\.\d+\.\d+([.-][0-9A-Za-z.]+)?$`)
 
+type SelfUpdateCapability struct {
+	CanSelfUpdate  bool   `json:"can_self_update"`
+	UpdateMethod   string `json:"update_method"`
+	DisabledReason string `json:"self_update_disabled_reason,omitempty"`
+	InstallDir     string `json:"install_dir,omitempty"`
+}
+
+var (
+	detectDockerFn      = isRunningInDocker
+	resolveExecutableFn = func() (string, error) {
+		exe, err := os.Executable()
+		if err != nil {
+			return "", err
+		}
+		return filepath.EvalSymlinks(exe)
+	}
+	detectLinuxPkgOwnerFn = func(exe string) string {
+		if exec.Command("dpkg-query", "-S", exe).Run() == nil {
+			return "deb"
+		}
+		if exec.Command("rpm", "-qf", exe).Run() == nil {
+			return "rpm"
+		}
+		return ""
+	}
+	dirWritableFn    = checkDirWritable
+	selfUpdateGOOS   = runtime.GOOS
+	selfUpdateGOARCH = runtime.GOARCH
+)
+
+func DetectSelfUpdateCapability(desktopMode bool) SelfUpdateCapability {
+	capability, _ := detectSelfUpdateCapability(desktopMode)
+	return capability
+}
+
+// Return the checked executable alongside the public capability so Start uses
+// the same resolved path for the ownership check and replacement.
+func detectSelfUpdateCapability(desktopMode bool) (SelfUpdateCapability, string) {
+	if detectDockerFn() {
+		return SelfUpdateCapability{UpdateMethod: "docker", DisabledReason: "docker"}, ""
+	}
+	exe, err := resolveExecutableFn()
+	if err != nil {
+		return SelfUpdateCapability{UpdateMethod: "manual", DisabledReason: "executable_path_unavailable"}, ""
+	}
+	dir := filepath.Dir(exe)
+	if selfUpdateGOOS == "linux" {
+		switch detectLinuxPkgOwnerFn(exe) {
+		case "deb":
+			return SelfUpdateCapability{InstallDir: dir, UpdateMethod: "deb", DisabledReason: "managed_by_dpkg"}, exe
+		case "rpm":
+			return SelfUpdateCapability{InstallDir: dir, UpdateMethod: "rpm", DisabledReason: "managed_by_rpm"}, exe
+		}
+	}
+	if _, _, err := selfUpdateAssetName(desktopMode, selfUpdateGOOS, selfUpdateGOARCH); err != nil {
+		return SelfUpdateCapability{InstallDir: dir, UpdateMethod: "unsupported", DisabledReason: "unsupported_platform"}, exe
+	}
+	if selfUpdateGOOS == "darwin" && desktopMode {
+		slashExe := filepath.ToSlash(exe)
+		idx := strings.Index(slashExe, ".app/")
+		if idx < 0 {
+			return SelfUpdateCapability{InstallDir: dir, UpdateMethod: "manual", DisabledReason: "unsupported_layout"}, exe
+		}
+		dir = filepath.Dir(exe[:idx+4])
+	}
+	if !dirWritableFn(dir) {
+		return SelfUpdateCapability{InstallDir: dir, UpdateMethod: "manual", DisabledReason: "install_dir_not_writable"}, exe
+	}
+	return SelfUpdateCapability{InstallDir: dir, CanSelfUpdate: true, UpdateMethod: "in_place"}, exe
+}
+
 type SelfUpdateState string
 
 const (
@@ -134,28 +205,30 @@ func selfUpdateAssetName(desktopMode bool, goos, goarch string) (archiveName, bi
 }
 
 func (u *SelfUpdater) Start(targetVersion string) (SelfUpdateStatus, error) {
-	if detectRuntimeMode(u.desktopMode) == "docker" {
-		return SelfUpdateStatus{}, errors.New("in-app self-update is disabled in Docker containers; run docker compose pull && docker compose up -d")
-	}
+
 	ver := strings.TrimSpace(targetVersion)
 	if !reUITag.MatchString(ver) {
 		return SelfUpdateStatus{}, fmt.Errorf("invalid UI release tag: %q", ver)
 	}
 
-	archiveName, binaryName, err := selfUpdateAssetName(u.desktopMode, runtime.GOOS, runtime.GOARCH)
+	capability, exePath := detectSelfUpdateCapability(u.desktopMode)
+	if !capability.CanSelfUpdate {
+		switch capability.DisabledReason {
+		case "docker":
+			return SelfUpdateStatus{}, errors.New("in-app self-update is disabled in Docker containers; run docker compose pull && docker compose up -d")
+		case "install_dir_not_writable":
+			return SelfUpdateStatus{}, fmt.Errorf("install directory %s is not writable; please update manually or via install script", capability.InstallDir)
+		case "executable_path_unavailable":
+			return SelfUpdateStatus{}, errors.New("cannot resolve executable path; please update manually")
+		case "unsupported_platform":
+			return SelfUpdateStatus{}, fmt.Errorf("no prebuilt update for %s/%s", selfUpdateGOOS, selfUpdateGOARCH)
+		default:
+			return SelfUpdateStatus{}, fmt.Errorf("executable is managed by the %s package manager; update the installed package", capability.UpdateMethod)
+		}
+	}
+	archiveName, binaryName, err := selfUpdateAssetName(u.desktopMode, selfUpdateGOOS, selfUpdateGOARCH)
 	if err != nil {
 		return SelfUpdateStatus{}, err
-	}
-
-	exePath, err := os.Executable()
-	if err != nil {
-		return SelfUpdateStatus{}, fmt.Errorf("resolve executable path: %w", err)
-	}
-	if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
-		exePath = resolved
-	}
-	if !checkDirWritable(filepath.Dir(exePath)) {
-		return SelfUpdateStatus{}, fmt.Errorf("install directory %s is not writable; please update manually or via install script", filepath.Dir(exePath))
 	}
 
 	u.mu.Lock()

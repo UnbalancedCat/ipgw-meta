@@ -13,6 +13,8 @@ import (
 
 // Preferences stores strictly non-secret UI and desktop startup settings.
 type Preferences struct {
+	WindowMode          string `json:"window_mode,omitempty"`
+	MiniAlwaysOnTop     bool   `json:"mini_always_on_top,omitempty"`
 	SilentStart         bool   `json:"silent_start"`
 	CloseToTray         bool   `json:"close_to_tray"`
 	DefaultQRProvider   string `json:"default_qr_provider"` // "neu" | "wechat"
@@ -25,6 +27,7 @@ func boolPtr(v bool) *bool { return &v }
 
 func DefaultPreferences() Preferences {
 	return Preferences{
+		WindowMode:          "full",
 		SilentStart:         false,
 		CloseToTray:         true,
 		DefaultQRProvider:   "neu",
@@ -35,6 +38,9 @@ func DefaultPreferences() Preferences {
 }
 
 func (p Preferences) normalized() Preferences {
+	if p.WindowMode != "mini" {
+		p.WindowMode = "full"
+	}
 	if p.DefaultQRProvider != "wechat" {
 		p.DefaultQRProvider = "neu"
 	}
@@ -55,9 +61,10 @@ func (p Preferences) normalized() Preferences {
 // UIState is persisted as webui-state.json alongside config.yaml.
 // It MUST NEVER contain passwords, Gateway Keys, phone numbers, cookies, or tickets.
 type UIState struct {
-	Preferences     Preferences     `json:"preferences"`
-	KeepAliveRules  []KeepAliveRule `json:"keepalive_rules,omitempty"`
-	LastSeenVersion string          `json:"last_seen_version,omitempty"`
+	PausedKeepAliveRuleIDs []string        `json:"paused_keepalive_rule_ids,omitempty"`
+	Preferences            Preferences     `json:"preferences"`
+	KeepAliveRules         []KeepAliveRule `json:"keepalive_rules,omitempty"`
+	LastSeenVersion        string          `json:"last_seen_version,omitempty"`
 }
 
 func DefaultUIState() UIState {
@@ -147,15 +154,45 @@ func (s *StateStore) KeepAliveRules() []KeepAliveRule {
 }
 
 func (s *StateStore) SetKeepAliveRules(rules []KeepAliveRule) error {
+	return s.setKeepAliveRules(rules, nil)
+}
+
+// A non-nil paused pointer commits the pause memory and rules in one write.
+func (s *StateStore) setKeepAliveRules(rules []KeepAliveRule, paused *[]string) error {
 	cp := make([]KeepAliveRule, len(rules))
 	for i, r := range rules {
 		cp[i] = r.normalized()
 	}
 	s.mu.Lock()
+	if paused != nil {
+		s.state.PausedKeepAliveRuleIDs = append([]string(nil), (*paused)...)
+	}
 	s.state.KeepAliveRules = cp
 	err := s.saveLocked()
 	s.mu.Unlock()
 	return err
+}
+
+func (s *StateStore) PausedKeepAliveRuleIDs() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return append([]string(nil), s.state.PausedKeepAliveRuleIDs...)
+}
+
+func (s *StateStore) SetPausedKeepAliveRuleIDs(ids []string) error {
+	var unique []string
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id != "" && !seen[id] {
+			unique = append(unique, id)
+			seen[id] = true
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.PausedKeepAliveRuleIDs = unique
+	return s.saveLocked()
 }
 
 func (s *StateStore) LastSeenVersion() string {

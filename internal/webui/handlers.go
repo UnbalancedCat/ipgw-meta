@@ -878,20 +878,51 @@ func (s *Server) handleDesktopAutostartPut(w http.ResponseWriter, r *http.Reques
 	writeOKJSON(w, http.StatusOK, map[string]any{"available": true, "enabled": req.Enabled})
 }
 
+func (s *Server) handleKeepAliveToggleAll(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := decodeJSONBody(r, &req); err != nil || req.Enabled == nil {
+		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "enabled must be a boolean", false)
+		return
+	}
+	writeOKJSON(w, http.StatusOK, s.keepAlive.SetAllEnabled(*req.Enabled))
+}
+
 func (s *Server) handleDesktopWindow(w http.ResponseWriter, r *http.Request) {
 	if s.opts.Window == nil {
 		writeErrorJSON(w, http.StatusBadRequest, "unsupported", "window controls are only available in desktop mode", false)
 		return
 	}
 	var req struct {
-		Action string `json:"action"`
-		Edge   string `json:"edge,omitempty"`
+		Action  string `json:"action"`
+		Edge    string `json:"edge,omitempty"`
+		Mode    string `json:"mode,omitempty"`
+		Enabled *bool  `json:"enabled,omitempty"`
 	}
 	if err := decodeJSONBody(r, &req); err != nil {
 		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "invalid JSON request body", false)
 		return
 	}
 	switch strings.ToLower(strings.TrimSpace(req.Action)) {
+	case "set_mode":
+		if req.Mode != "mini" && req.Mode != "full" {
+			writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "mode must be full or mini", false)
+			return
+		}
+		s.opts.Window.SetMode(req.Mode)
+	case "set_always_on_top":
+		if req.Enabled == nil {
+			writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "enabled is required", false)
+			return
+		}
+		s.opts.Window.SetAlwaysOnTop(*req.Enabled)
+	case "tray_drag":
+		s.opts.Window.TrayDrag()
+	case "tray_close":
+		s.opts.Window.TrayClose()
+	case "tray_expand":
+		s.opts.Window.TrayExpand()
 	case "minimize":
 		s.opts.Window.Minimize()
 	case "maximize", "toggle_maximize":

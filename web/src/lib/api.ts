@@ -56,6 +56,8 @@ export interface Preferences {
   log_level?: LogLevel;
   auto_check_update?: boolean;
   confirm_before_logout?: boolean;
+  window_mode?: "full" | "mini";
+  mini_always_on_top?: boolean;
 }
 
 export interface SelfUpdateStatus {
@@ -98,6 +100,10 @@ export interface SystemInfo {
   auth_required: boolean;
   secure_credential_transport: boolean;
   can_open_paths: boolean;
+  can_self_update?: boolean;
+  update_method?: "in_place" | "deb" | "rpm" | "docker" | "manual" | "unsupported";
+  self_update_disabled_reason?: string;
+  install_dir?: string;
 }
 
 export interface LogEntry {
@@ -523,13 +529,30 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ enabled }),
     }),
+  toggleAllKeepAlive: (enabled: boolean) =>
+    request<KeepAliveSnapshot>("/api/v1/keepalive/toggle-all", {
+      method: "POST",
+      body: JSON.stringify({ enabled }),
+    }),
+
   windowAction: (
-    action: "minimize" | "maximize" | "close" | "drag" | "resize",
-    edge?: "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw"
+    action:
+      | "minimize"
+      | "maximize"
+      | "close"
+      | "drag"
+      | "resize"
+      | "set_mode"
+      | "set_always_on_top"
+      | "tray_drag"
+      | "tray_close"
+      | "tray_expand",
+    edge?: "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw",
+    extra?: { mode?: "full" | "mini"; enabled?: boolean }
   ) =>
     request<{ ok: boolean }>("/api/v1/desktop/window", {
       method: "POST",
-      body: JSON.stringify({ action, edge }),
+      body: JSON.stringify({ action, edge, ...extra }),
     }),
 
   startSMSLogin: (params: {

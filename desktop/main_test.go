@@ -42,3 +42,20 @@ func TestWailsResizeBorder(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeWindowMode(t *testing.T) {
+	for _, tc := range []struct {
+		in, want string
+	}{
+		{"mini", "mini"},
+		{"MINI", "mini"},
+		{" mini ", "mini"},
+		{"full", "full"},
+		{"", "full"},
+		{"unknown", "full"},
+	} {
+		if got := normalizeWindowMode(tc.in); got != tc.want {
+			t.Errorf("normalizeWindowMode(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
