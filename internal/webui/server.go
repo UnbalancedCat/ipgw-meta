@@ -28,27 +28,32 @@ type WindowController interface {
 	Close()
 	StartDrag()
 	StartResize(edge string)
+	SetMode(mode string)
+	SetAlwaysOnTop(enabled bool)
+	TrayDrag()
+	TrayClose()
+	TrayExpand()
 }
 
 type Options struct {
-	ListenAddr      string
-	AdminToken      string
-	TrustProxyHTTPS bool
-	WebConfig       *WebConfig
-	WebConfigPath   string
-	WebConfigLocks  WebConfigLocks
-	Version         string
-	CoreVersion     string
-	ConfigBaseDir   string
-	ConfigFilePath  string
-	StateStore      *StateStore
-	Logger          *LogManager
-	KeepAlive       KeepAliveConfig
-	Gateway         Gateway
-	Store           ProfileStore
-	Keyring         config.KeyringBackend
-	Updater         *updater.Client
-	UIReleasesURL   string
+	ListenAddr       string
+	AdminToken       string
+	TrustProxyHTTPS  bool
+	WebConfig        *WebConfig
+	WebConfigPath    string
+	WebConfigLocks   WebConfigLocks
+	Version          string
+	CoreVersion      string
+	ConfigBaseDir    string
+	ConfigFilePath   string
+	StateStore       *StateStore
+	Logger           *LogManager
+	KeepAlive        KeepAliveConfig
+	Gateway          Gateway
+	Store            ProfileStore
+	Keyring          config.KeyringBackend
+	Updater          *updater.Client
+	UIReleasesURL    string
 	OnOpenDashboard  func()
 	OpenPath         func(path string) error
 	OnRequestRestart func()
@@ -61,14 +66,14 @@ type Server struct {
 	auth           *authManager
 	securityPolicy *SecurityPolicy
 	broker         *EventBroker
-	stateStore  *StateStore
-	logger      *LogManager
-	selfUpdater *SelfUpdater
-	keepAlive   *KeepAliveManager
-	qr          *QRLoginCoordinator
-	sms         *SMSLoginCoordinator
-	handler     http.Handler
-	httpSrv     *http.Server
+	stateStore     *StateStore
+	logger         *LogManager
+	selfUpdater    *SelfUpdater
+	keepAlive      *KeepAliveManager
+	qr             *QRLoginCoordinator
+	sms            *SMSLoginCoordinator
+	handler        http.Handler
+	httpSrv        *http.Server
 }
 
 func NewServer(opts Options) (*Server, error) {
@@ -150,12 +155,12 @@ func NewServer(opts Options) (*Server, error) {
 		auth:           newAuthManager(opts.AdminToken),
 		securityPolicy: secPolicy,
 		broker:         broker,
-		stateStore:  stateStore,
-		logger:      logger,
-		selfUpdater: NewSelfUpdater(broker, logger, desktopMode, opts.OnRequestRestart),
-		keepAlive:   NewKeepAliveManager(opts.Gateway, opts.Store, broker, opts.KeepAlive, stateStore),
-		qr:          NewQRLoginCoordinator(opts.Gateway, broker),
-		sms:         NewSMSLoginCoordinator(opts.Gateway, broker),
+		stateStore:     stateStore,
+		logger:         logger,
+		selfUpdater:    NewSelfUpdater(broker, logger, desktopMode, opts.OnRequestRestart),
+		keepAlive:      NewKeepAliveManager(opts.Gateway, opts.Store, broker, opts.KeepAlive, stateStore),
+		qr:             NewQRLoginCoordinator(opts.Gateway, broker),
+		sms:            NewSMSLoginCoordinator(opts.Gateway, broker),
 	}
 	s.logger.Logf(LogInfo, "webui", "server initialized (version=%s, core=%s, listen=%s)", opts.Version, opts.CoreVersion, opts.ListenAddr)
 	s.handler = s.buildHandler()
@@ -285,6 +290,7 @@ func (s *Server) buildHandler() http.Handler {
 	mux.Handle("PUT /api/v1/keepalive", s.requireAuth(http.HandlerFunc(s.handleKeepAlivePut)))
 	mux.Handle("POST /api/v1/keepalive/rules", s.requireAuth(http.HandlerFunc(s.handleKeepAliveRuleUpsert)))
 	mux.Handle("DELETE /api/v1/keepalive/rules/{id}", s.requireAuth(http.HandlerFunc(s.handleKeepAliveRuleDelete)))
+	mux.Handle("POST /api/v1/keepalive/toggle-all", s.requireAuth(http.HandlerFunc(s.handleKeepAliveToggleAll)))
 	mux.Handle("POST /api/v1/keepalive/trigger", s.requireAuth(http.HandlerFunc(s.handleKeepAliveTrigger)))
 	mux.Handle("POST /api/v1/desktop/open-dashboard", s.requireAuth(http.HandlerFunc(s.handleDesktopOpenDashboard)))
 	mux.Handle("POST /api/v1/desktop/open-path", s.requireAuth(http.HandlerFunc(s.handleDesktopOpenPath)))

@@ -147,6 +147,7 @@ type KeepAliveManager struct {
 	stateStore *StateStore
 	broker     *EventBroker
 
+	configMu    sync.Mutex // serializes rule mutations, persistence and toggle broadcasts
 	mu          sync.Mutex
 	workers     map[string]*ruleWorker
 	order       []string
@@ -157,6 +158,9 @@ type KeepAliveManager struct {
 }
 
 func NewKeepAliveManager(gateway Gateway, store ProfileStore, broker *EventBroker, initial KeepAliveConfig, stateStore *StateStore) *KeepAliveManager {
+	if stateStore == nil {
+		stateStore = NewStateStore("")
+	}
 	m := &KeepAliveManager{
 		gateway:    gateway,
 		store:      store,
@@ -433,21 +437,22 @@ func (m *KeepAliveManager) snapshotLocked() KeepAliveSnapshot {
 	return snap
 }
 
-func (m *KeepAliveManager) persistLocked() {
-	if m.stateStore == nil {
-		return
+func (m *KeepAliveManager) persistSnapshot(snap KeepAliveSnapshot, paused *[]string) {
+	rules := make([]KeepAliveRule, 0, len(snap.Rules))
+	for _, status := range snap.Rules {
+		rules = append(rules, status.Rule)
 	}
-	rules := make([]KeepAliveRule, 0, len(m.order))
-	for _, id := range m.order {
-		if w, ok := m.workers[id]; ok {
-			rules = append(rules, w.rule)
-		}
-	}
-	_ = m.stateStore.SetKeepAliveRules(rules)
+	_ = m.stateStore.setKeepAliveRules(rules, paused)
 }
 
 // UpsertRule creates or updates a keep-alive rule by ID and persists state.
 func (m *KeepAliveManager) UpsertRule(rule KeepAliveRule) (KeepAliveSnapshot, error) {
+	m.configMu.Lock()
+	defer m.configMu.Unlock()
+	return m.upsertRule(rule)
+}
+
+func (m *KeepAliveManager) upsertRule(rule KeepAliveRule) (KeepAliveSnapshot, error) {
 	rule = rule.normalized()
 	if err := rule.Validate(); err != nil {
 		return KeepAliveSnapshot{}, err
@@ -481,9 +486,9 @@ func (m *KeepAliveManager) UpsertRule(rule KeepAliveRule) (KeepAliveSnapshot, er
 			signalWake(w.wakeCh)
 		}
 	}
-	m.persistLocked()
 	snap := m.snapshotLocked()
 	m.mu.Unlock()
+	m.persistSnapshot(snap, nil)
 
 	if waitDone != nil {
 		<-waitDone
@@ -494,6 +499,8 @@ func (m *KeepAliveManager) UpsertRule(rule KeepAliveRule) (KeepAliveSnapshot, er
 
 // DeleteRule stops and removes a keep-alive rule by ID.
 func (m *KeepAliveManager) DeleteRule(id string) (KeepAliveSnapshot, error) {
+	m.configMu.Lock()
+	defer m.configMu.Unlock()
 	id = strings.TrimSpace(id)
 	m.mu.Lock()
 	w, ok := m.workers[id]
@@ -510,9 +517,9 @@ func (m *KeepAliveManager) DeleteRule(id string) (KeepAliveSnapshot, error) {
 		}
 	}
 	m.order = nextOrder
-	m.persistLocked()
 	snap := m.snapshotLocked()
 	m.mu.Unlock()
+	m.persistSnapshot(snap, nil)
 
 	if waitDone != nil {
 		<-waitDone
@@ -523,6 +530,12 @@ func (m *KeepAliveManager) DeleteRule(id string) (KeepAliveSnapshot, error) {
 
 // UpdateConfig keeps backwards compatibility with legacy single-config PUT /api/v1/keepalive.
 func (m *KeepAliveManager) UpdateConfig(cfg KeepAliveConfig) KeepAliveSnapshot {
+	m.configMu.Lock()
+	defer m.configMu.Unlock()
+	return m.updateConfig(cfg)
+}
+
+func (m *KeepAliveManager) updateConfig(cfg KeepAliveConfig) KeepAliveSnapshot {
 	m.mu.Lock()
 	targetID := "default"
 	if len(m.order) > 0 {
@@ -534,7 +547,7 @@ func (m *KeepAliveManager) UpdateConfig(cfg KeepAliveConfig) KeepAliveSnapshot {
 	}
 	m.mu.Unlock()
 
-	snap, err := m.UpsertRule(KeepAliveRule{
+	snap, err := m.upsertRule(KeepAliveRule{
 		ID:                targetID,
 		Name:              name,
 		Enabled:           cfg.Enabled,
@@ -547,6 +560,96 @@ func (m *KeepAliveManager) UpdateConfig(cfg KeepAliveConfig) KeepAliveSnapshot {
 	if err != nil {
 		return m.Snapshot()
 	}
+	return snap
+}
+
+// SetAllEnabled pauses the enabled group or restores the last paused group.
+func (m *KeepAliveManager) SetAllEnabled(enabled bool) KeepAliveSnapshot {
+	m.configMu.Lock()
+	defer m.configMu.Unlock()
+
+	remembered := m.stateStore.PausedKeepAliveRuleIDs()
+	m.mu.Lock()
+	if len(m.order) == 0 {
+		m.mu.Unlock()
+		if enabled {
+			return m.updateConfig(KeepAliveConfig{Enabled: true, IntervalSeconds: defaultKeepAliveInterval})
+		}
+		return m.Snapshot()
+	}
+
+	if enabled {
+		alreadyEnabled := false
+		for _, id := range m.order {
+			if w := m.workers[id]; w != nil && w.rule.Enabled {
+				alreadyEnabled = true
+				break
+			}
+		}
+		if alreadyEnabled {
+			snap := m.snapshotLocked()
+			m.mu.Unlock()
+			return snap
+		}
+	}
+
+	restore := make(map[string]bool)
+	if enabled && len(m.order) > 1 {
+		for _, id := range remembered {
+			if m.workers[id] != nil {
+				restore[id] = true
+			}
+		}
+	}
+	var paused []string
+	var stopped []chan struct{}
+	for _, id := range m.order {
+		w := m.workers[id]
+		if len(m.order) > 1 && !enabled && w.rule.Enabled {
+			paused = append(paused, id)
+		}
+		want := enabled && (len(restore) == 0 || restore[id])
+		if want && !w.rule.Enabled {
+			w.failures = 0
+			w.lastCode = ""
+			w.state = KeepAliveReconnecting
+			w.lastMsg = "已启用"
+		}
+		w.rule.Enabled = want
+		if want {
+			m.startWorkerLocked(w)
+		} else {
+			w.state = KeepAliveStopped
+			w.lastMsg = "已关闭"
+			w.nextChk = nil
+			if done := m.stopWorkerLocked(w); done != nil {
+				stopped = append(stopped, done)
+			}
+		}
+	}
+	replaceMemory := enabled || len(m.order) == 1 || len(paused) > 0
+	m.mu.Unlock()
+	for _, done := range stopped {
+		<-done
+	}
+	// In-flight probes may have completed while their workers were stopping.
+	m.mu.Lock()
+	for _, id := range m.order {
+		w := m.workers[id]
+		if !w.rule.Enabled {
+			w.state = KeepAliveStopped
+			w.lastMsg = "已关闭"
+			w.nextChk = nil
+		}
+	}
+	snap := m.snapshotLocked()
+	m.mu.Unlock()
+	var memory *[]string
+	if replaceMemory {
+		memory = &paused
+	}
+	m.persistSnapshot(snap, memory)
+	m.broker.Publish(EventKeepAlive, snap)
 	return snap
 }
 
