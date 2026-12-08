@@ -18,3 +18,27 @@ func TestShouldStartHidden(t *testing.T) {
 		}
 	}
 }
+
+func TestWailsResizeBorder(t *testing.T) {
+	valid := map[string]string{
+		"n":  "n-resize",
+		"s":  "s-resize",
+		"w":  "w-resize",
+		"e":  "e-resize",
+		"nw": "nw-resize",
+		"ne": "ne-resize",
+		"sw": "sw-resize",
+		"se": "se-resize",
+	}
+	for edge, want := range valid {
+		got, ok := wailsResizeBorder(edge)
+		if !ok || got != want {
+			t.Errorf("wailsResizeBorder(%q) = (%q, %t), want (%q, true)", edge, got, ok, want)
+		}
+	}
+	for _, invalid := range []string{"", "top", "n-resize", "center", "NW"} {
+		if got, ok := wailsResizeBorder(invalid); ok || got != "" {
+			t.Errorf("wailsResizeBorder(%q) = (%q, %t), want (\"\", false)", invalid, got, ok)
+		}
+	}
+}

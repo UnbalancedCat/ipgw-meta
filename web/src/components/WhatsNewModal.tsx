@@ -68,17 +68,19 @@ function ReleaseBlock({
         }}
         className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 cursor-pointer select-none hover:bg-muted/40 transition-colors"
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
           <ChevronDown
             className={`h-3.5 w-3.5 text-muted-foreground shrink-0 transition-transform duration-150 ${
               expanded ? "rotate-0" : "-rotate-90"
             }`}
           />
-          <span className="font-mono font-semibold text-foreground">{rel.tag_name}</span>
-          {isCurrent && <Badge tone="success">当前版本</Badge>}
-          {rel.prerelease && <Badge tone="warning">Beta</Badge>}
+          <span className="font-mono font-semibold text-foreground whitespace-nowrap shrink-0">
+            {rel.tag_name}
+          </span>
+          {isCurrent && <Badge tone="success" className="whitespace-nowrap shrink-0">当前版本</Badge>}
+          {rel.prerelease && <Badge tone="warning" className="whitespace-nowrap shrink-0">Beta</Badge>}
           {rel.published_at && (
-            <span className="text-[11px] text-muted-foreground">
+            <span className="text-[11px] text-muted-foreground whitespace-nowrap shrink-0">
               {formatReleaseDate(rel.published_at)}
             </span>
           )}
@@ -173,24 +175,24 @@ export function WhatsNewModal({
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 backdrop-blur-xs">
       <Card className="w-full sm:max-w-xl rounded-t-2xl rounded-b-none sm:rounded-xl max-h-[86dvh] sm:max-h-[82vh] flex flex-col overflow-hidden">
         <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-muted-foreground/30 sm:hidden shrink-0" />
-        <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-4 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3 sm:px-5 sm:py-4 shrink-0">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
             <Sparkles className="h-4 w-4 text-emerald-500 shrink-0" />
             <h3 className="text-sm font-semibold truncate">
               {changelog?.should_show_whats_new ? "已更新至新版本" : "最近版本更新日志"}
             </h3>
             {changelog?.current_version && (
-              <Badge tone="success" className="font-mono shrink-0">
+              <Badge tone="success" className="font-mono whitespace-nowrap shrink-0">
                 {changelog.current_version}
               </Badge>
             )}
           </div>
-          <Button variant="ghost" size="icon" onClick={onClose} title="关闭">
+          <Button variant="ghost" size="icon" className="shrink-0" onClick={onClose} title="关闭">
             <X className="h-4 w-4" />
           </Button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-2.5 text-xs">
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 sm:px-5 sm:py-4 space-y-2.5 text-xs">
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-10 text-muted-foreground">
               <RefreshCw className="h-4 w-4 animate-spin" />

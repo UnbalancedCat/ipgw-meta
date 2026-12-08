@@ -4,7 +4,6 @@ package main
 
 import (
 	"syscall"
-	"unsafe"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -28,7 +27,11 @@ const (
 	htBottomRight   = 17
 )
 
-func nativeStartDrag(nativeWin unsafe.Pointer) {
+func nativeStartDrag(win *application.WebviewWindow) {
+	if win == nil {
+		return
+	}
+	nativeWin := win.NativeWindow()
 	if nativeWin == nil {
 		return
 	}
@@ -39,7 +42,11 @@ func nativeStartDrag(nativeWin unsafe.Pointer) {
 	})
 }
 
-func nativeStartResize(nativeWin unsafe.Pointer, edge string) {
+func nativeStartResize(win *application.WebviewWindow, edge string) {
+	if win == nil {
+		return
+	}
+	nativeWin := win.NativeWindow()
 	if nativeWin == nil {
 		return
 	}

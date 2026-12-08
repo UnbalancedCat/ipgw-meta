@@ -352,7 +352,7 @@ export default function App() {
           .then((res) => setUpdateInfo(res))
           .catch(() => {});
       }
-      if (!changelogCheckedRef.current) {
+      if (!isTrayRoute && !changelogCheckedRef.current) {
         changelogCheckedRef.current = true;
         api
           .getChangelog(true)
@@ -371,7 +371,7 @@ export default function App() {
         notify("error", e instanceof Error ? e.message : "加载配置失败");
       }
     }
-  }, [notify]);
+  }, [isTrayRoute, notify]);
 
   const refreshStatus = useCallback(
     async (profileOverride?: string) => {
@@ -1484,15 +1484,6 @@ export default function App() {
         onCancel={() => setRuleDialog({ open: false, editing: null })}
       />
 
-      <WhatsNewModal
-        open={whatsNewOpen}
-        loading={changelogLoading}
-        changelog={changelog}
-        onRetry={() => void handleOpenChangelog()}
-        onLoadAll={() => void handleOpenChangelog()}
-        onClose={handleCloseWhatsNew}
-      />
-
       <ToastBanner toast={toast} onClose={() => setToast(null)} />
       </>
     );
@@ -1717,19 +1708,27 @@ export default function App() {
     void api.windowAction("drag");
   };
 
+  const handleResizeMouseDown =
+    (edge: "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw") =>
+    (e: React.MouseEvent) => {
+      if (!auth.desktop_mode || e.button !== 0) return;
+      e.preventDefault();
+      void api.windowAction("resize", edge);
+    };
+
   return (
     <div className={`h-[100dvh] w-screen overflow-hidden flex relative ${isMobileLayout ? "flex-col" : "flex-row"}`}>
       {/* Native 8-directional resize handles for frameless desktop window */}
       {auth.desktop_mode && (
         <>
-          <div onMouseDown={() => void api.windowAction("resize", "n")} className="fixed top-0 left-2 right-2 h-1.5 z-40 cursor-ns-resize" />
-          <div onMouseDown={() => void api.windowAction("resize", "s")} className="fixed bottom-0 left-2 right-2 h-1.5 z-40 cursor-ns-resize" />
-          <div onMouseDown={() => void api.windowAction("resize", "w")} className="fixed left-0 top-2 bottom-2 w-1.5 z-40 cursor-ew-resize" />
-          <div onMouseDown={() => void api.windowAction("resize", "e")} className="fixed right-0 top-2 bottom-2 w-1.5 z-40 cursor-ew-resize" />
-          <div onMouseDown={() => void api.windowAction("resize", "nw")} className="fixed top-0 left-0 h-3 w-3 z-50 cursor-nwse-resize" />
-          <div onMouseDown={() => void api.windowAction("resize", "ne")} className="fixed top-0 right-0 h-3 w-3 z-50 cursor-nesw-resize" />
-          <div onMouseDown={() => void api.windowAction("resize", "sw")} className="fixed bottom-0 left-0 h-3 w-3 z-50 cursor-nesw-resize" />
-          <div onMouseDown={() => void api.windowAction("resize", "se")} className="fixed bottom-0 right-0 h-3 w-3 z-50 cursor-nwse-resize" />
+          <div onMouseDown={handleResizeMouseDown("n")} className="fixed top-0 left-2 right-2 h-1.5 z-40 cursor-ns-resize" />
+          <div onMouseDown={handleResizeMouseDown("s")} className="fixed bottom-0 left-2 right-2 h-1.5 z-40 cursor-ns-resize" />
+          <div onMouseDown={handleResizeMouseDown("w")} className="fixed left-0 top-2 bottom-2 w-1.5 z-40 cursor-ew-resize" />
+          <div onMouseDown={handleResizeMouseDown("e")} className="fixed right-0 top-2 bottom-2 w-1.5 z-40 cursor-ew-resize" />
+          <div onMouseDown={handleResizeMouseDown("nw")} className="fixed top-0 left-0 h-3 w-3 z-50 cursor-nwse-resize" />
+          <div onMouseDown={handleResizeMouseDown("ne")} className="fixed top-0 right-0 h-3 w-3 z-50 cursor-nesw-resize" />
+          <div onMouseDown={handleResizeMouseDown("sw")} className="fixed bottom-0 left-0 h-3 w-3 z-50 cursor-nesw-resize" />
+          <div onMouseDown={handleResizeMouseDown("se")} className="fixed bottom-0 right-0 h-3 w-3 z-50 cursor-nwse-resize" />
         </>
       )}
 

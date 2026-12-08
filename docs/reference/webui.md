@@ -41,6 +41,8 @@ UI 与 WebUI 使用独立的 `ui-v*` 版本线，提供独立安装脚本（不�
   # 安装桌面客户端（默认 gui；可传 --component web 或 all）
   curl -fsSL https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.sh | bash
   ```
+  - Debian / Ubuntu 桌面环境（未显式传 `--bin-dir` 时）默认下载校验 `ipgw-gui-linux-amd64.deb` 并通过 `apt-get install` 安装至 `/usr/bin/ipgw-gui`，自动补齐 GTK4 / WebKitGTK 运行时依赖并写入 `/etc/apparmor.d/ipgw-gui`（适配 Ubuntu 24.04+ 默认 AppArmor 非特权 `userns` 限制），同时自动清理可能遮蔽应用菜单的旧用户级 `~/.local/share/applications/ipgw-meta.desktop` 与 `~/.local/bin/ipgw-gui` 残留；`--uninstall` 同步支持卸载 `ipgw-gui` `.deb` 包。
+  - 非 Debian 发行版、显式传 `--bin-dir` 或安装历史不含 `.deb` 的旧版标签时回退为 `.tar.gz` 用户级安装。
 
 ## 启动参数与环境变量
 

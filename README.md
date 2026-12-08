@@ -116,6 +116,8 @@ curl -fsSL https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/instal
 curl -fsSL https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.sh | bash -s -- --uninstall --component all
 ```
 
+> Debian / Ubuntu 桌面环境默认自动下载并安装 `ipgw-gui-linux-amd64.deb`（安装至 `/usr/bin/ipgw-gui` 并内置 GTK4 / WebKitGTK 运行依赖与 `/etc/apparmor.d/ipgw-gui` 配置，解决 Ubuntu 24.04+ AppArmor `userns` 沙箱限制，同时自动清理旧版用户级菜单残留）；非 Debian 发行版或显式指定 `--bin-dir` 时回退至 `.tar.gz`。
+
 ### 2. NAS / 软路由 Docker Compose 部署（默认端口 `19234`）
 
 仓库根目录已提供 [`docker-compose.yml`](docker-compose.yml) 与 [`.env.example`](.env.example)（镜像同时发布至 Docker Hub `unbalancedcat/ipgw-meta` 与 GHCR `ghcr.io/unbalancedcat/ipgw-meta/ipgw-web`）：
