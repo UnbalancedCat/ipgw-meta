@@ -35,6 +35,7 @@ jobs:
         working-directory: web
         run: |
           npm ci --prefer-offline --no-audit
+          npm test
           npm run build
       - name: Upload built frontend dist
         uses: actions/upload-artifact@v7

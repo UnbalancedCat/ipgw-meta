@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import {
   ExternalLink,
   LogIn,
@@ -17,6 +17,10 @@ import { formatBytes, formatDuration } from "../lib/utils";
 
 const TEAR_OFF_THRESHOLD_PX = 6;
 
+function isHeaderControl(target: EventTarget) {
+  return target instanceof Element && Boolean(target.closest("button, a, input, select"));
+}
+
 export function TrayView({
   variant = "popover",
   status,
@@ -29,6 +33,7 @@ export function TrayView({
   onToggleAlwaysOnTop,
   onStartDrag,
   onDetachDrag,
+  onDetachDrop,
   onExpandFull,
   onCloseWindow,
   onRefresh,
@@ -37,7 +42,7 @@ export function TrayView({
   onLogout,
   onToggleKeepAlive,
 }: {
-  variant?: "popover" | "detached" | "mini";
+  variant?: "popover" | "mini";
   status: GatewayStatus | null;
   profiles: ProfileItem[];
   selectedProfile: string;
@@ -47,7 +52,8 @@ export function TrayView({
   alwaysOnTop?: boolean;
   onToggleAlwaysOnTop?: (enabled: boolean) => void;
   onStartDrag?: () => void;
-  onDetachDrag?: () => void;
+  onDetachDrag?: (anchorX: number, anchorY: number) => void;
+  onDetachDrop?: (dx: number, dy: number) => void;
   onExpandFull?: () => void;
   onCloseWindow?: () => void;
   onRefresh: () => void;
@@ -57,35 +63,73 @@ export function TrayView({
   onToggleKeepAlive: (enabled: boolean) => void;
 }) {
   const online = status?.session === "online";
-  const isFloatingMini = variant === "mini" || variant === "detached";
+  const isMini = variant === "mini";
+  const canTearOff = !isMini && Boolean(onDetachDrag || onDetachDrop);
+  const gestureCleanup = useRef<(() => void) | null>(null);
 
-  const handleHeaderMouseDown = (e: React.MouseEvent) => {
-    if (e.button !== 0) return;
-    if ((e.target as HTMLElement).closest("button, a, input, select")) return;
+  const cancelGesture = useCallback(() => {
+    const cleanup = gestureCleanup.current;
+    gestureCleanup.current = null;
+    cleanup?.();
+  }, []);
 
-    if (isFloatingMini) {
-      onStartDrag?.();
-      return;
-    }
+  useEffect(() => cancelGesture, [canTearOff, cancelGesture]);
 
-    if (!onDetachDrag) return;
-    const startX = e.clientX;
-    const startY = e.clientY;
-    const cleanup = () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!canTearOff || !e.isPrimary || e.button !== 0 || isHeaderControl(e.target)) return;
+    cancelGesture();
+    const { currentTarget: header, pointerId, clientX, clientY } = e;
+    const moveEvent = onDetachDrag ? "mousemove" : "pointermove";
+    const upEvent = onDetachDrag ? "mouseup" : "pointerup";
+    let crossedThreshold = false;
+
+    const isCurrentPointer = (event: MouseEvent) =>
+      !("pointerId" in event) || event.pointerId === pointerId;
+    const onMove = (event: MouseEvent) => {
+      if (!isCurrentPointer(event)) return;
+      if ((event.buttons & 1) === 0) {
+        cancelGesture();
+        return;
+      }
+      const dx = event.clientX - clientX;
+      const dy = event.clientY - clientY;
+      if (crossedThreshold || Math.hypot(dx, dy) < TEAR_OFF_THRESHOLD_PX) return;
+      crossedThreshold = true;
+      onDetachDrag?.(Math.round(clientX), Math.round(clientY));
     };
-    const onMove = (me: MouseEvent) => {
-      if (Math.hypot(me.clientX - startX, me.clientY - startY) >= TEAR_OFF_THRESHOLD_PX) {
-        cleanup();
-        onDetachDrag();
+    const onUp = (event: MouseEvent) => {
+      if (!isCurrentPointer(event)) return;
+      cancelGesture();
+      const dx = event.clientX - clientX;
+      const dy = event.clientY - clientY;
+      if ((!onDetachDrag && crossedThreshold) || Math.hypot(dx, dy) >= TEAR_OFF_THRESHOLD_PX) {
+        onDetachDrop?.(Math.round(dx), Math.round(dy));
       }
     };
-    const onUp = () => {
-      cleanup();
+    const onCancel = (event: PointerEvent) => {
+      if (event.pointerId === pointerId) cancelGesture();
     };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") cancelGesture();
+    };
+
+    // Windows takes over the original press for its native move loop.
+    if (!onDetachDrag) header.setPointerCapture(pointerId);
+    window.addEventListener(moveEvent, onMove);
+    window.addEventListener(upEvent, onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("blur", cancelGesture);
+    window.addEventListener("keydown", onKeyDown);
+    header.addEventListener("lostpointercapture", onCancel);
+    gestureCleanup.current = () => {
+      window.removeEventListener(moveEvent, onMove);
+      window.removeEventListener(upEvent, onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("blur", cancelGesture);
+      window.removeEventListener("keydown", onKeyDown);
+      header.removeEventListener("lostpointercapture", onCancel);
+      if (header.hasPointerCapture(pointerId)) header.releasePointerCapture(pointerId);
+    };
   };
 
   const handleExpandClick = async () => {
@@ -112,18 +156,18 @@ export function TrayView({
       {/* Header */}
       <div className="space-y-3">
         <div
-          onMouseDown={handleHeaderMouseDown}
-          title={
-            variant === "popover" && onDetachDrag
-              ? "拖动顶栏可脱离为独立 Mini 窗口"
-              : "按住拖动窗口"
-          }
-          className="flex items-center justify-between pb-2 border-b border-border select-none cursor-grab active:cursor-grabbing"
+          onMouseDown={(e) => {
+            if (isMini && e.button === 0 && !isHeaderControl(e.target)) onStartDrag?.();
+          }}
+          onPointerDown={handlePointerDown}
+          title={canTearOff ? "拖动顶栏，把主窗口切换为 Mini 模式" : isMini ? "按住拖动窗口" : undefined}
+          className={`flex items-center justify-between pb-2 border-b border-border select-none ${canTearOff || isMini ? "cursor-grab active:cursor-grabbing" : ""}`}
         >
           <div className="flex items-center gap-2 min-w-0">
             <img
               src="/logo.png"
               alt="IPGW-Meta"
+              draggable={false}
               className="h-5 w-5 shrink-0 object-contain"
             />
             <span className="text-sm font-semibold truncate">IPGW-Meta</span>
@@ -135,7 +179,7 @@ export function TrayView({
             <Button variant="ghost" size="icon" onClick={onRefresh} disabled={busy} title="刷新状态">
               <RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin" : ""}`} />
             </Button>
-            {isFloatingMini && onToggleAlwaysOnTop && (
+            {isMini && onToggleAlwaysOnTop && (
               <Button
                 variant="ghost"
                 size="icon"
@@ -150,15 +194,15 @@ export function TrayView({
               variant="ghost"
               size="icon"
               onClick={() => void handleExpandClick()}
-              title={isFloatingMini ? "切换完整窗口" : "打开完整仪表盘"}
+              title={isMini ? "切换完整窗口" : "打开完整仪表盘"}
             >
-              {isFloatingMini ? (
+              {isMini ? (
                 <Maximize2 className="h-3.5 w-3.5" />
               ) : (
                 <ExternalLink className="h-3.5 w-3.5" />
               )}
             </Button>
-            {isFloatingMini && onCloseWindow && (
+            {isMini && onCloseWindow && (
               <Button
                 variant="ghost"
                 size="icon"

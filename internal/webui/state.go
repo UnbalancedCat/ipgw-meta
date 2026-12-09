@@ -65,6 +65,7 @@ type UIState struct {
 	Preferences            Preferences     `json:"preferences"`
 	KeepAliveRules         []KeepAliveRule `json:"keepalive_rules,omitempty"`
 	LastSeenVersion        string          `json:"last_seen_version,omitempty"`
+	DesktopTrayMode        TrayMode        `json:"desktop_tray_mode,omitempty"`
 }
 
 func DefaultUIState() UIState {
@@ -137,12 +138,37 @@ func (s *StateStore) Preferences() Preferences {
 }
 
 func (s *StateStore) SetPreferences(p Preferences) (Preferences, error) {
-	p = p.normalized()
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.setPreferencesLocked(p.normalized())
+}
+
+// UpdateWindowPreferences merges desktop changes with the latest saved preferences.
+// An empty mode or nil onTop leaves that property untouched.
+func (s *StateStore) UpdateWindowPreferences(mode string, onTop *bool) (Preferences, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.state.Preferences
+	if mode != "" {
+		p.WindowMode = mode
+	}
+	if onTop != nil {
+		p.MiniAlwaysOnTop = *onTop
+	}
+	if p == s.state.Preferences {
+		return p, nil
+	}
+	return s.setPreferencesLocked(p.normalized())
+}
+
+func (s *StateStore) setPreferencesLocked(p Preferences) (Preferences, error) {
+	previous := s.state.Preferences
 	s.state.Preferences = p
-	err := s.saveLocked()
-	s.mu.Unlock()
-	return p, err
+	if err := s.saveLocked(); err != nil {
+		s.state.Preferences = previous
+		return previous, err
+	}
+	return p, nil
 }
 
 func (s *StateStore) KeepAliveRules() []KeepAliveRule {

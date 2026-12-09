@@ -49,6 +49,11 @@ export interface AuthStatus {
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
+export type TrayMode = "auto" | "main_window" | "popover";
+export type TrayModeStatus =
+  | { available: false }
+  | { available: true; mode: TrayMode; effective: Exclude<TrayMode, "auto"> };
+
 export interface Preferences {
   silent_start: boolean;
   close_to_tray: boolean;
@@ -529,6 +534,12 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ enabled }),
     }),
+  getTrayMode: () => request<TrayModeStatus>("/api/v1/desktop/tray-mode"),
+  setTrayMode: (mode: TrayMode) =>
+    request<TrayModeStatus>("/api/v1/desktop/tray-mode", {
+      method: "PUT",
+      body: JSON.stringify({ mode }),
+    }),
   toggleAllKeepAlive: (enabled: boolean) =>
     request<KeepAliveSnapshot>("/api/v1/keepalive/toggle-all", {
       method: "POST",
@@ -545,10 +556,11 @@ export const api = {
       | "set_mode"
       | "set_always_on_top"
       | "tray_drag"
+      | "tray_drop"
       | "tray_close"
       | "tray_expand",
     edge?: "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw",
-    extra?: { mode?: "full" | "mini"; enabled?: boolean }
+    extra?: { mode?: "full" | "mini"; enabled?: boolean; dx?: number; dy?: number; anchor_x?: number; anchor_y?: number }
   ) =>
     request<{ ok: boolean }>("/api/v1/desktop/window", {
       method: "POST",

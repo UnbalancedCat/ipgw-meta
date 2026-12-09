@@ -71,6 +71,8 @@ import {
   type SMSCaptchaPayload,
   type SMSLoginStatus,
   type SystemInfo,
+  type TrayMode,
+  type TrayModeStatus,
   type UsageRecord,
 } from "./lib/api";
 import { formatBytes, formatDuration, formatMoney } from "./lib/utils";
@@ -99,6 +101,7 @@ import { WebSecurityCard } from "./components/WebSecurityCard";
 import { QrModal } from "./components/QrModal";
 import { SmsModal } from "./components/SmsModal";
 import { OneTimeLoginDialog, type OneTimeMode } from "./components/OneTimeLoginDialog";
+import { DiagnosticsExport } from "./components/DiagnosticsExport";
 import { LogsView } from "./components/LogsView";
 import { TrayView } from "./tray/TrayView";
 
@@ -167,6 +170,8 @@ export default function App() {
   const [keepAlive, setKeepAlive] = useState<KeepAliveSnapshot | null>(null);
   const [activities, setActivities] = useState<ActivityEntry[]>([]);
   const [autostart, setAutostart] = useState<{ available: boolean; enabled: boolean } | null>(null);
+  const [trayMode, setTrayMode] = useState<TrayModeStatus | null>(null);
+  const [savingTrayMode, setSavingTrayMode] = useState(false);
   const [prefs, setPrefs] = useState<Preferences>({
     silent_start: false,
     close_to_tray: true,
@@ -175,6 +180,7 @@ export default function App() {
     auto_check_update: true,
     confirm_before_logout: true,
   });
+  const prefsEventRevision = useRef(0);
   const [systemInfo, setSystemInfo] = useState<SystemInfo | null>(null);
   const [logs, setLogs] = useState<LogSnapshot | null>(null);
   const [selfUpdate, setSelfUpdate] = useState<SelfUpdateStatus | null>(null);
@@ -243,7 +249,6 @@ export default function App() {
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const [changelogLoading, setChangelogLoading] = useState(false);
   const [changelog, setChangelog] = useState<ChangelogResponse | null>(null);
-  const [trayDetached, setTrayDetached] = useState(false);
   const changelogCheckedRef = useRef(false);
 
   const currentProfile = useMemo(
@@ -314,9 +319,24 @@ export default function App() {
     mainScrollRef.current?.scrollTo({ top: 0 });
   }, [tab]);
 
+  useEffect(() => {
+    if (!auth?.authenticated || !auth.desktop_mode || tab !== "settings") return;
+    let canceled = false;
+    setTrayMode(null);
+    api.getTrayMode().then((mode) => {
+      if (!canceled) setTrayMode(mode);
+    }).catch(() => {});
+    return () => {
+      canceled = true;
+    };
+  }, [auth?.authenticated, auth?.desktop_mode, tab]);
+
   const loadCoreData = useCallback(async () => {
+    const prefsRevision = prefsEventRevision.current;
+    // Window controls also need the platform when profile or gateway data is unavailable.
+    void api.getSystemInfo().then(setSystemInfo).catch(() => {});
     try {
-      const [profRes, kaRes, actRes, autoRes, prefRes, ifaceRes, sysRes, logRes] = await Promise.all([
+      const [profRes, kaRes, actRes, autoRes, prefRes, ifaceRes, logRes] = await Promise.all([
         api.listProfiles(),
         api.getKeepAlive(),
         api.listActivities(),
@@ -330,7 +350,6 @@ export default function App() {
           confirm_before_logout: true,
         })),
         api.listInterfaces().catch(() => ({ interfaces: [] as NetworkInterface[] })),
-        api.getSystemInfo().catch(() => null),
         api.getLogs().catch(() => null),
       ]);
       setProfiles(profRes.profiles);
@@ -341,12 +360,11 @@ export default function App() {
       setKeepAlive(kaRes);
       setActivities(actRes.activities.slice().reverse());
       setAutostart(autoRes);
-      setPrefs(prefRes);
-      setQrProvider(prefRes.default_qr_provider || "neu");
-      setInterfaces(ifaceRes.interfaces ?? []);
-      if (sysRes) {
-        setSystemInfo(sysRes);
+      if (prefsRevision === prefsEventRevision.current) {
+        setPrefs(prefRes);
+        setQrProvider(prefRes.default_qr_provider || "neu");
       }
+      setInterfaces(ifaceRes.interfaces ?? []);
       if (logRes) setLogs(logRes);
       if (prefRes.auto_check_update !== false) {
         api
@@ -484,6 +502,7 @@ export default function App() {
       try {
         const parsed = JSON.parse((ev as MessageEvent).data);
         if (parsed?.data) {
+          prefsEventRevision.current++;
           setPrefs(parsed.data);
           if (parsed.data.default_qr_provider) {
             setQrProvider(parsed.data.default_qr_provider);
@@ -875,9 +894,10 @@ export default function App() {
 
   const maybeDisableLogoutConfirm = async (dontAskAgain?: boolean) => {
     if (!dontAskAgain) return;
+    const prefsRevision = prefsEventRevision.current;
     try {
       const saved = await api.updatePreferences({ ...prefs, confirm_before_logout: false });
-      setPrefs(saved);
+      if (prefsRevision === prefsEventRevision.current) setPrefs(saved);
     } catch {
       // Ignore preference save error so logout still completes.
     }
@@ -936,10 +956,13 @@ export default function App() {
   };
 
   const handleSavePrefs = async (next: Preferences) => {
+    const prefsRevision = prefsEventRevision.current;
     try {
       const saved = await api.updatePreferences(next);
-      setPrefs(saved);
-      setQrProvider(saved.default_qr_provider);
+      if (prefsRevision === prefsEventRevision.current) {
+        setPrefs(saved);
+        setQrProvider(saved.default_qr_provider);
+      }
     } catch (err) {
       notify("error", err instanceof Error ? err.message : "保存偏好设置失败");
     }
@@ -1352,15 +1375,6 @@ export default function App() {
     }
   };
 
-  const handleCopyDiagnostics = async () => {
-    try {
-      const res = await api.getDiagnostics();
-      await copyText(res.text, "脱敏诊断信息");
-    } catch (err) {
-      notify("error", err instanceof Error ? err.message : "获取诊断信息失败");
-    }
-  };
-
   const handleToggleLogRecording = async (enabled: boolean) => {
     try {
       const snap = await api.setLogRecording(enabled);
@@ -1431,14 +1445,20 @@ export default function App() {
   }
 
   const isMainMiniMode = !isTrayRoute && Boolean(auth.desktop_mode) && prefs.window_mode === "mini";
+  const setDesktopMode = (mode: "full" | "mini") => {
+    void api.windowAction("set_mode", undefined, { mode }).catch(() => {
+      notify("error", "切换窗口模式失败");
+    });
+  };
 
   // Tray Compact Mode (/tray) & Desktop Main Window Mini Mode
   if (isTrayRoute || isMainMiniMode) {
-    const compactVariant = isMainMiniMode ? "mini" : trayDetached ? "detached" : "popover";
+    const canTearOff = isTrayRoute && Boolean(auth.desktop_mode);
+    const useNativeTearOff = canTearOff && systemInfo?.os === "windows";
     return (
       <>
         <TrayView
-          variant={compactVariant}
+          variant={isMainMiniMode ? "mini" : "popover"}
           status={status}
           profiles={profiles}
           selectedProfile={selectedProfile}
@@ -1447,17 +1467,26 @@ export default function App() {
           busy={busy}
           alwaysOnTop={Boolean(prefs.mini_always_on_top)}
           onToggleAlwaysOnTop={(enabled) => {
-            setPrefs((prev) => ({ ...prev, mini_always_on_top: enabled }));
-            void api.windowAction("set_always_on_top", undefined, { enabled });
+            void api.windowAction("set_always_on_top", undefined, { enabled }).catch(() => {
+              notify("error", "更新窗口置顶设置失败");
+            });
           }}
-          onStartDrag={() => {
-            void api.windowAction(isMainMiniMode ? "drag" : "tray_drag");
-          }}
+          onStartDrag={isMainMiniMode ? () => void api.windowAction("drag") : undefined}
           onDetachDrag={
-            isTrayRoute
-              ? () => {
-                  setTrayDetached(true);
-                  void api.windowAction("tray_drag");
+            useNativeTearOff
+              ? (anchorX, anchorY) => {
+                  void api.windowAction("tray_drag", undefined, { anchor_x: anchorX, anchor_y: anchorY }).catch(() => {
+                    notify("error", "拖离快控面板失败");
+                  });
+                }
+              : undefined
+          }
+          onDetachDrop={
+            canTearOff
+              ? (dx, dy) => {
+                  void api.windowAction("tray_drop", undefined, { dx, dy }).catch(() => {
+                    notify("error", "拖离快控面板失败");
+                  });
                 }
               : undefined
           }
@@ -1465,23 +1494,14 @@ export default function App() {
             auth.desktop_mode
               ? () => {
                   if (isMainMiniMode) {
-                    setPrefs((prev) => ({ ...prev, window_mode: "full" }));
-                    void api.windowAction("set_mode", undefined, { mode: "full" });
+                    setDesktopMode("full");
                   } else {
-                    setTrayDetached(false);
-                    void api.windowAction("tray_expand");
+                    void api.windowAction("tray_expand").catch(() => notify("error", "打开完整面板失败"));
                   }
                 }
               : undefined
           }
-          onCloseWindow={() => {
-            if (isMainMiniMode) {
-              void api.windowAction("close");
-            } else {
-              setTrayDetached(false);
-              void api.windowAction("tray_close");
-            }
-          }}
+          onCloseWindow={isMainMiniMode ? () => void api.windowAction("close") : undefined}
           onRefresh={() => void refreshStatus()}
           onLogin={() => handleLoginClick("password")}
           onQRLogin={() => handleLoginClick("qr")}
@@ -1983,10 +2003,7 @@ export default function App() {
             <div className="flex items-stretch h-full">
               <button
                 type="button"
-                onClick={() => {
-                  setPrefs((prev) => ({ ...prev, window_mode: "mini" }));
-                  void api.windowAction("set_mode", undefined, { mode: "mini" });
-                }}
+                onClick={() => setDesktopMode("mini")}
                 title="切换 Mini 模式"
                 className="flex h-full w-11 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
               >
@@ -3363,28 +3380,30 @@ export default function App() {
         {tab === "settings" && (
           <div className="space-y-4">
             {/* CC Switch / Clash Verge inspired Window & Startup Card */}
-            {autostart?.available && (
+            {(autostart?.available || trayMode?.available) && (
               <Card className="overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-border">
                   <h2 className="text-sm font-semibold">窗口与启动</h2>
                 </div>
                 <div className="divide-y divide-border text-xs">
-                  <div className="flex items-center justify-between px-5 py-3.5">
-                    <span className="font-medium">开机自启</span>
-                    <Switch
-                      checked={autostart.enabled}
-                      ariaLabel="切换开机自启"
-                      onCheckedChange={async (next) => {
-                        try {
-                          const res = await api.setAutostart(next);
-                          setAutostart(res);
-                          notify("info", next ? "已开启开机自启" : "已关闭开机自启");
-                        } catch (err) {
-                          notify("error", err instanceof Error ? err.message : "更新开机自启失败");
-                        }
-                      }}
-                    />
-                  </div>
+                  {autostart?.available && (
+                    <div className="flex items-center justify-between px-5 py-3.5">
+                      <span className="font-medium">开机自启</span>
+                      <Switch
+                        checked={autostart.enabled}
+                        ariaLabel="切换开机自启"
+                        onCheckedChange={async (next) => {
+                          try {
+                            const res = await api.setAutostart(next);
+                            setAutostart(res);
+                            notify("info", next ? "已开启开机自启" : "已关闭开机自启");
+                          } catch (err) {
+                            notify("error", err instanceof Error ? err.message : "更新开机自启失败");
+                          }
+                        }}
+                      />
+                    </div>
+                  )}
                   <div className="flex items-center justify-between px-5 py-3.5">
                     <div className="flex items-center gap-1.5">
                       <span className="font-medium">静默启动</span>
@@ -3411,6 +3430,37 @@ export default function App() {
                       onCheckedChange={(next) => void handleSavePrefs({ ...prefs, close_to_tray: next })}
                     />
                   </div>
+                  {trayMode?.available && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
+                      <div>
+                        <label htmlFor="desktop-tray-mode" className="font-medium">托盘快控方式</label>
+                        <p className="mt-1 text-muted-foreground">
+                          当前方式为「{trayMode.effective === "main_window" ? "复用主窗口" : "贴边快控"}」。设置仅保存在本机。
+                        </p>
+                      </div>
+                      <select
+                        id="desktop-tray-mode"
+                        className="h-9 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground disabled:opacity-50"
+                        value={trayMode.mode}
+                        disabled={savingTrayMode}
+                        onChange={async (event) => {
+                          const mode = event.currentTarget.value as TrayMode;
+                          setSavingTrayMode(true);
+                          try {
+                            setTrayMode(await api.setTrayMode(mode));
+                          } catch {
+                            notify("error", "保存托盘快控方式失败");
+                          } finally {
+                            setSavingTrayMode(false);
+                          }
+                        }}
+                      >
+                        <option value="auto">自动</option>
+                        <option value="main_window">复用主窗口</option>
+                        <option value="popover">贴边快控</option>
+                      </select>
+                    </div>
+                  )}
                 </div>
               </Card>
             )}
@@ -3686,18 +3736,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5">
-                  <div>
-                    <div className="font-medium">导出脱敏诊断信息</div>
-                    <div className="text-[11px] text-muted-foreground">
-                      一键复制版本、运行环境、自动重连状态与最近 30 条脱敏日志用于反馈问题
-                    </div>
-                  </div>
-                  <Button size="sm" variant="outline" onClick={() => void handleCopyDiagnostics()}>
-                    <Copy className="h-3.5 w-3.5" />
-                    复制诊断信息
-                  </Button>
-                </div>
+                <DiagnosticsExport notify={notify} />
               </div>
             </Card>
 
