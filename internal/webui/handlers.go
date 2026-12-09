@@ -198,7 +198,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	ch, cancel := s.broker.Subscribe()
 	defer cancel()
 
-	// Send initial keep-alive and QR status snapshots immediately.
+	// Subscribe before taking snapshots so reconnecting windows also receive live changes.
 	send := func(ev Event) bool {
 		payload, err := marshalSSE(ev)
 		if err != nil {
@@ -217,6 +217,9 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	if !send(Event{Type: EventQRStatus, Timestamp: time.Now().UTC(), Data: s.qr.Status()}) {
 		return
 	}
+	if s.opts.Window != nil && !send(Event{Type: EventPreferences, Timestamp: time.Now().UTC(), Data: s.stateStore.Preferences()}) {
+		return
+	}
 
 	heartbeat := time.NewTicker(25 * time.Second)
 	defer heartbeat.Stop()
@@ -233,6 +236,10 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		case ev, ok := <-ch:
 			if !ok {
 				return
+			}
+			if ev.Type == EventPreferences {
+				// A queued update may precede the initial snapshot. Send current state.
+				ev.Data = s.stateStore.Preferences()
 			}
 			if !send(ev) {
 				return
@@ -899,30 +906,45 @@ func (s *Server) handleDesktopWindow(w http.ResponseWriter, r *http.Request) {
 		Edge    string `json:"edge,omitempty"`
 		Mode    string `json:"mode,omitempty"`
 		Enabled *bool  `json:"enabled,omitempty"`
+		DX      *int32 `json:"dx,omitempty"`
+		DY      *int32 `json:"dy,omitempty"`
+		AnchorX *int32 `json:"anchor_x,omitempty"`
+		AnchorY *int32 `json:"anchor_y,omitempty"`
 	}
 	if err := decodeJSONBody(r, &req); err != nil {
 		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "invalid JSON request body", false)
 		return
 	}
+	var actionErr error
 	switch strings.ToLower(strings.TrimSpace(req.Action)) {
 	case "set_mode":
 		if req.Mode != "mini" && req.Mode != "full" {
 			writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "mode must be full or mini", false)
 			return
 		}
-		s.opts.Window.SetMode(req.Mode)
+		actionErr = s.opts.Window.SetMode(req.Mode)
 	case "set_always_on_top":
 		if req.Enabled == nil {
 			writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "enabled is required", false)
 			return
 		}
-		s.opts.Window.SetAlwaysOnTop(*req.Enabled)
+		actionErr = s.opts.Window.SetAlwaysOnTop(*req.Enabled)
 	case "tray_drag":
-		s.opts.Window.TrayDrag()
+		if (req.AnchorX == nil) != (req.AnchorY == nil) {
+			writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "anchor_x and anchor_y must be provided together", false)
+			return
+		}
+		s.opts.Window.TrayDrag(req.AnchorX, req.AnchorY)
+	case "tray_drop":
+		if req.DX == nil || req.DY == nil {
+			writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "dx and dy are required", false)
+			return
+		}
+		actionErr = s.opts.Window.TrayDrop(int(*req.DX), int(*req.DY))
 	case "tray_close":
 		s.opts.Window.TrayClose()
 	case "tray_expand":
-		s.opts.Window.TrayExpand()
+		actionErr = s.opts.Window.TrayExpand()
 	case "minimize":
 		s.opts.Window.Minimize()
 	case "maximize", "toggle_maximize":
@@ -935,6 +957,10 @@ func (s *Server) handleDesktopWindow(w http.ResponseWriter, r *http.Request) {
 		s.opts.Window.StartResize(strings.ToLower(strings.TrimSpace(req.Edge)))
 	default:
 		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "unsupported window action", false)
+		return
+	}
+	if actionErr != nil {
+		writeErrorJSON(w, http.StatusInternalServerError, "state_error", "could not update desktop window", false)
 		return
 	}
 	writeOKJSON(w, http.StatusOK, map[string]any{"ok": true})

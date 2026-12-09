@@ -10,7 +10,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
@@ -108,44 +107,34 @@ func run(args []string) int {
 	kaCfg := webui.DefaultKeepAliveConfig()
 	kaCfg.Enabled = *keepAliveEnabled
 
-	var mainWin *application.WebviewWindow
-	var trayWin *application.WebviewWindow
 	var autostartMenuItem *application.MenuItem
 	var keepAliveMenuItem *application.MenuItem
 	var statusMenuItem *application.MenuItem
-	var quitting atomic.Bool
-	var trayDetached atomic.Bool
-	var prefsMu sync.Mutex
-	var srv *webui.Server
-	var wailsApp *application.App
-	var systray *application.SystemTray
+	winCtrl := &desktopWindowController{}
+	var mainMenuItem, quickMenuItem, toggleMenuItem *application.MenuItem
+	var trayModeCtrl *desktopTrayModeController
+	applyTrayMode := func(compat bool) {
+		if compat {
+			winCtrl.dismissTray()
+			mainMenuItem.SetLabel("打开完整面板")
+			quickMenuItem.SetLabel("打开 Mini 面板")
+		} else {
+			mainMenuItem.SetLabel("打开主面板")
+			quickMenuItem.SetLabel("打开快控面板")
+		}
+		toggleMenuItem.SetHidden(compat)
+	}
+	trayModeCtrl = newDesktopTrayModeController(func(_ bool) {
+		application.InvokeAsync(func() {
+			if !winCtrl.closing {
+				applyTrayMode(trayModeCtrl.Compatibility())
+			}
+		})
+	})
+	trayCompatibility := func() bool { return trayModeCtrl != nil && trayModeCtrl.Compatibility() }
 
 	showMainWindow := func() {
-		if trayWin != nil && !trayDetached.Load() {
-			trayWin.Hide()
-		}
-		if mainWin != nil {
-			mainWin.Show()
-			mainWin.UnMinimise()
-			mainWin.Focus()
-		}
-	}
-
-	showTrayPopover := func() {
-		if trayWin == nil {
-			return
-		}
-		if trayDetached.Load() {
-			trayWin.Show()
-			trayWin.Focus()
-			return
-		}
-		if systray != nil {
-			systray.ShowWindow()
-		} else {
-			trayWin.Show()
-			trayWin.Focus()
-		}
+		application.InvokeAsync(func() { _ = winCtrl.openMain("") })
 	}
 
 	syncTrayAutostart := func(enabled bool) {
@@ -166,6 +155,7 @@ func run(args []string) int {
 		})
 	}
 
+	var srv *webui.Server
 	autostartCtrl := &desktopAutostartController{
 		onSync: func(enabled bool, broadcast bool) {
 			syncTrayAutostart(enabled)
@@ -179,122 +169,17 @@ func run(args []string) int {
 	}
 
 	quitApp := func() {
-		quitting.Store(true)
-		if trayWin != nil {
-			trayWin.Hide()
-		}
-		if mainWin != nil {
-			mainWin.Hide()
-		}
-		if wailsApp != nil {
-			wailsApp.Quit()
-		}
-	}
-
-	applyMainWindowMode := func(mode string) {
-		mode = normalizeWindowMode(mode)
-		alwaysOnTop := false
-		if srv != nil {
-			prefsMu.Lock()
-			cur := srv.StateStore().Preferences()
-			cur.WindowMode = mode
-			alwaysOnTop = cur.MiniAlwaysOnTop
-			updated, err := srv.StateStore().SetPreferences(cur)
-			prefsMu.Unlock()
-			if err == nil {
-				srv.Broker().Publish(webui.EventPreferences, updated)
-			}
-		}
-		if mainWin == nil {
-			return
-		}
-		application.InvokeSync(func() {
-			if mode == "mini" {
-				mainWin.UnMaximise()
-				mainWin.SetResizable(false)
-				mainWin.SetMinSize(miniWindowWidth, miniWindowHeight)
-				mainWin.SetSize(miniWindowWidth, miniWindowHeight)
-				mainWin.SetAlwaysOnTop(alwaysOnTop)
-			} else {
-				mainWin.SetAlwaysOnTop(false)
-				mainWin.SetResizable(true)
-				mainWin.SetMinSize(fullWindowMinWidth, fullWindowMinHeight)
-				mainWin.SetSize(fullWindowWidth, fullWindowHeight)
-			}
+		application.InvokeAsync(func() {
+			winCtrl.closing = true
+			winCtrl.cancelSingleClick()
+			winCtrl.dismissTray()
+			winCtrl.main.Hide()
+			winCtrl.app.Quit()
 		})
 	}
+	winCtrl.onQuit = quitApp
 
-	applyMiniAlwaysOnTop := func(enabled bool) {
-		isMini := false
-		if srv != nil {
-			prefsMu.Lock()
-			cur := srv.StateStore().Preferences()
-			cur.MiniAlwaysOnTop = enabled
-			isMini = normalizeWindowMode(cur.WindowMode) == "mini"
-			updated, err := srv.StateStore().SetPreferences(cur)
-			prefsMu.Unlock()
-			if err == nil {
-				srv.Broker().Publish(webui.EventPreferences, updated)
-			}
-		}
-		application.InvokeSync(func() {
-			if mainWin != nil && isMini {
-				mainWin.SetAlwaysOnTop(enabled)
-			}
-			if trayWin != nil && trayDetached.Load() {
-				trayWin.SetAlwaysOnTop(enabled)
-			}
-		})
-	}
-
-	winCtrl := &desktopWindowController{
-		getWin:     func() *application.WebviewWindow { return mainWin },
-		getTrayWin: func() *application.WebviewWindow { return trayWin },
-		shouldHideOnClose: func() bool {
-			if srv == nil {
-				return true
-			}
-			return srv.StateStore().Preferences().CloseToTray
-		},
-		onQuit:           quitApp,
-		onSetMode:        applyMainWindowMode,
-		onSetAlwaysOnTop: applyMiniAlwaysOnTop,
-		onTrayDrag: func() {
-			if trayWin == nil {
-				return
-			}
-			trayDetached.Store(true)
-			if srv != nil {
-				alwaysOnTop := srv.StateStore().Preferences().MiniAlwaysOnTop
-				application.InvokeSync(func() {
-					trayWin.SetAlwaysOnTop(alwaysOnTop)
-				})
-			}
-			startWindowDrag(trayWin)
-		},
-		onTrayClose: func() {
-			trayDetached.Store(false)
-			if trayWin != nil {
-				application.InvokeSync(func() {
-					trayWin.SetAlwaysOnTop(true)
-					trayWin.Hide()
-				})
-			}
-		},
-		onTrayExpand: func() {
-			trayDetached.Store(false)
-			if trayWin != nil {
-				application.InvokeSync(func() {
-					trayWin.SetAlwaysOnTop(true)
-					trayWin.Hide()
-				})
-			}
-			applyMainWindowMode("full")
-			showMainWindow()
-		},
-	}
-
-	srv, err = webui.NewServer(webui.Options{
+	serverOpts := webui.Options{
 		ListenAddr:       ln.Addr().String(),
 		Version:          version,
 		CoreVersion:      webui.NormalizeCoreVersion(coreVersion),
@@ -308,27 +193,27 @@ func run(args []string) int {
 		OnRequestRestart: quitApp,
 		Autostart:        autostartCtrl,
 		Window:           winCtrl,
-	})
+	}
+	if trayModeCtrl != nil {
+		serverOpts.TrayMode = trayModeCtrl
+	}
+	srv, err = webui.NewServer(serverOpts)
 	if err != nil {
 		_ = ln.Close()
 		_, _ = fmt.Fprintf(os.Stderr, "ipgw-gui: init webui server: %v\n", err)
 		return 1
 	}
 
+	winCtrl.prefs = srv.StateStore()
+	winCtrl.broker = srv.Broker()
 	srvCtx, cancelSrv := context.WithCancel(context.Background())
 	defer cancelSrv()
-
-	srvDone := make(chan struct{})
-	go func() {
-		defer close(srvDone)
-		_ = srv.ServeListener(srvCtx, ln)
-	}()
 
 	iconOffline := renderTrayIconPNG(trayIconOffline)
 	iconOnline := renderTrayIconPNG(trayIconOnline)
 	iconAlert := renderTrayIconPNG(trayIconAlert)
 
-	wailsApp = application.New(application.Options{
+	wailsApp := application.New(application.Options{
 		Name:        "IPGW-Meta",
 		Description: "NEU Campus Network Gateway Client",
 		Icon:        appIconPNG(),
@@ -342,9 +227,10 @@ func run(args []string) int {
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
 	})
+	winCtrl.app = wailsApp
 
 	initialPrefs := srv.StateStore().Preferences()
-	startMini := normalizeWindowMode(initialPrefs.WindowMode) == "mini"
+	winCtrl.mode = normalizeWindowMode(initialPrefs.WindowMode)
 	mainOpts := application.WebviewWindowOptions{
 		Title:     "IPGW-Meta",
 		Width:     fullWindowWidth,
@@ -355,7 +241,7 @@ func run(args []string) int {
 		Hidden:    shouldStartHidden(*forceShow, *startMinimized, initialPrefs.SilentStart),
 		URL:       baseURL + "/",
 	}
-	if startMini {
+	if winCtrl.mode == "mini" {
 		mainOpts.Width = miniWindowWidth
 		mainOpts.Height = miniWindowHeight
 		mainOpts.MinWidth = miniWindowWidth
@@ -365,16 +251,18 @@ func run(args []string) int {
 	}
 
 	// Primary Dashboard Window (supports full <-> mini mode with remembered last mode)
-	mainWin = wailsApp.Window.NewWithOptions(mainOpts)
-	mainWin.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		if !quitting.Load() && srv.StateStore().Preferences().CloseToTray {
-			mainWin.Hide()
-			e.Cancel()
-		}
+	winCtrl.main = wailsApp.Window.NewWithOptions(mainOpts)
+	winCtrl.main.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		application.InvokeSync(func() {
+			if !winCtrl.closing {
+				e.Cancel()
+				winCtrl.Close()
+			}
+		})
 	})
 
-	// Compact Tray Popover Window (managed focus-lost hide so tearing off converts to floating mini window)
-	trayWin = wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
+	// The reusable tray window only hosts the transient quick panel.
+	winCtrl.tray = wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:           "IPGW-Meta Quick Control",
 		Width:           miniWindowWidth,
 		Height:          miniWindowHeight,
@@ -385,64 +273,65 @@ func run(args []string) int {
 		HideOnFocusLost: false,
 		URL:             baseURL + "/tray",
 	})
-	trayWin.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		if !quitting.Load() {
-			trayDetached.Store(false)
-			trayWin.SetAlwaysOnTop(true)
-			trayWin.Hide()
-			e.Cancel()
-		}
-	})
-	trayWin.OnWindowEvent(events.Common.WindowLostFocus, func(_ *application.WindowEvent) {
-		if !quitting.Load() && !trayDetached.Load() {
-			trayWin.Hide()
-		}
-	})
+	winCtrl.bindEvents()
 
 	// System Tray + Native Context Menu
-	systray = wailsApp.SystemTray.New()
+	systray := wailsApp.SystemTray.New()
+	winCtrl.positionTray = func() { _ = systray.PositionWindow(winCtrl.tray, trayOffset) }
 	applyTrayIcon := func(icon []byte) {
 		systray.SetIcon(icon)
 		systray.SetDarkModeIcon(icon)
 	}
 	applyTrayIcon(iconOffline)
 	systray.SetTooltip("IPGW-Meta · 检测中")
-	systray.AttachWindow(trayWin).WindowOffset(6)
 	systray.OnClick(func() {
 		if runtime.GOOS == "linux" {
 			showMainWindow()
 			return
 		}
-		if trayDetached.Load() {
-			trayWin.Show()
-			trayWin.Focus()
-			return
-		}
-		systray.ToggleWindow()
+		application.InvokeAsync(winCtrl.clickTray)
 	})
-	systray.OnDoubleClick(func() {
-		showMainWindow()
-	})
+	if runtime.GOOS == "windows" {
+		systray.OnDoubleClick(func() { application.InvokeAsync(winCtrl.doubleClickTray) })
+	}
 
 	menu := wailsApp.NewMenu()
 	statusMenuItem = menu.Add("状态：检测中…")
 	statusMenuItem.SetEnabled(false)
 	menu.AddSeparator()
 
-	menu.Add("打开主面板").OnClick(func(_ *application.Context) {
-		showMainWindow()
-	})
-	menu.Add("打开快控面板").OnClick(func(_ *application.Context) {
-		showTrayPopover()
-	})
-	menu.Add("切换 Mini / 完整模式").OnClick(func(_ *application.Context) {
-		curMode := normalizeWindowMode(srv.StateStore().Preferences().WindowMode)
-		if curMode == "mini" {
-			applyMainWindowMode("full")
-		} else {
-			applyMainWindowMode("mini")
+	openMode := func(mode string) {
+		if err := winCtrl.openMain(mode); err != nil {
+			srv.Broker().RecordActivity("window", "failed", "state_error", "无法更新窗口模式")
 		}
-		showMainWindow()
+	}
+	mainMenuItem = menu.Add("打开主面板").OnClick(func(_ *application.Context) {
+		application.InvokeAsync(func() {
+			if trayCompatibility() {
+				openMode("full")
+			} else {
+				openMode("")
+			}
+		})
+	})
+	quickMenuItem = menu.Add("打开快控面板").OnClick(func(_ *application.Context) {
+		application.InvokeAsync(func() {
+			if trayCompatibility() {
+				openMode("mini")
+			} else {
+				winCtrl.cancelSingleClick()
+				winCtrl.showQuick()
+			}
+		})
+	})
+	toggleMenuItem = menu.Add("切换 Mini / 完整模式").OnClick(func(_ *application.Context) {
+		application.InvokeAsync(func() {
+			if winCtrl.mode == "mini" {
+				openMode("full")
+			} else {
+				openMode("mini")
+			}
+		})
 	})
 	menu.Add("刷新状态").OnClick(func(_ *application.Context) {
 		go func() {
@@ -493,16 +382,17 @@ func run(args []string) int {
 
 	menu.AddSeparator()
 	menu.Add("退出 IPGW-Meta").OnClick(func(_ *application.Context) {
-		quitting.Store(true)
-		if trayWin != nil {
-			trayWin.Hide()
-		}
-		if mainWin != nil {
-			mainWin.Hide()
-		}
 		cancelSrv()
-		wailsApp.Quit()
+		quitApp()
 	})
+	if trayModeCtrl != nil {
+		trayModeCtrl.SetStore(srv.StateStore())
+	}
+	if trayCompatibility() {
+		mainMenuItem.SetLabel("打开完整面板")
+		quickMenuItem.SetLabel("打开 Mini 面板")
+		toggleMenuItem.SetHidden(true)
+	}
 	systray.SetMenu(menu)
 
 	setTrayStatus := func(icon []byte, label, detail string) {
@@ -567,6 +457,9 @@ func run(args []string) int {
 	// Probe initial gateway status AFTER Wails finishes registering the OS tray
 	// icon so ShellNotifyIcon(NIM_MODIFY) always updates the visible icon.
 	wailsApp.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
+		if trayModeCtrl != nil {
+			trayModeCtrl.Run(srvCtx)
+		}
 		go func() {
 			time.Sleep(250 * time.Millisecond)
 			if !webui.HasActiveLocalIPv4() {
@@ -602,6 +495,11 @@ func run(args []string) int {
 		}()
 	})
 
+	srvDone := make(chan struct{})
+	go func() {
+		defer close(srvDone)
+		_ = srv.ServeListener(srvCtx, ln)
+	}()
 	if err := wailsApp.Run(); err != nil {
 		_, _ = fmt.Fprintf(os.Stderr, "ipgw-gui: %v\n", err)
 		cancelSrv()
@@ -644,42 +542,6 @@ func (c *desktopAutostartController) SetEnabled(enabled bool) error {
 	return nil
 }
 
-type desktopWindowController struct {
-	getWin            func() *application.WebviewWindow
-	getTrayWin        func() *application.WebviewWindow
-	shouldHideOnClose func() bool
-	onQuit            func()
-	onSetMode         func(mode string)
-	onSetAlwaysOnTop  func(enabled bool)
-	onTrayDrag        func()
-	onTrayClose       func()
-	onTrayExpand      func()
-}
-
-func (w *desktopWindowController) Minimize() {
-	if win := w.getWin(); win != nil {
-		win.Minimise()
-	}
-}
-
-func (w *desktopWindowController) ToggleMaximise() {
-	if win := w.getWin(); win != nil {
-		win.ToggleMaximise()
-	}
-}
-
-func (w *desktopWindowController) Close() {
-	if w.shouldHideOnClose != nil && !w.shouldHideOnClose() {
-		if w.onQuit != nil {
-			w.onQuit()
-		}
-		return
-	}
-	if win := w.getWin(); win != nil {
-		win.Hide()
-	}
-}
-
 func wailsResizeBorder(edge string) (string, bool) {
 	switch edge {
 	case "n", "s", "w", "e", "nw", "ne", "sw", "se":
@@ -689,56 +551,18 @@ func wailsResizeBorder(edge string) (string, bool) {
 	}
 }
 
-func startWindowDrag(win *application.WebviewWindow) {
+func startWindowDrag(win application.Window) {
 	if win == nil {
 		return
 	}
 	win.HandleMessage("wails:drag")
 }
 
-func startWindowResize(win *application.WebviewWindow, edge string) {
+func startWindowResize(win application.Window, edge string) {
 	if win == nil {
 		return
 	}
 	if border, ok := wailsResizeBorder(edge); ok {
 		win.HandleMessage("wails:resize:" + border)
-	}
-}
-
-func (w *desktopWindowController) StartDrag() {
-	startWindowDrag(w.getWin())
-}
-
-func (w *desktopWindowController) StartResize(edge string) {
-	startWindowResize(w.getWin(), edge)
-}
-
-func (w *desktopWindowController) SetMode(mode string) {
-	if w.onSetMode != nil {
-		w.onSetMode(mode)
-	}
-}
-
-func (w *desktopWindowController) SetAlwaysOnTop(enabled bool) {
-	if w.onSetAlwaysOnTop != nil {
-		w.onSetAlwaysOnTop(enabled)
-	}
-}
-
-func (w *desktopWindowController) TrayDrag() {
-	if w.onTrayDrag != nil {
-		w.onTrayDrag()
-	}
-}
-
-func (w *desktopWindowController) TrayClose() {
-	if w.onTrayClose != nil {
-		w.onTrayClose()
-	}
-}
-
-func (w *desktopWindowController) TrayExpand() {
-	if w.onTrayExpand != nil {
-		w.onTrayExpand()
 	}
 }

@@ -335,7 +335,14 @@ func (s *Server) handlePreferencesPut(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, http.StatusInternalServerError, "internal", "failed to save preferences", false)
 		return
 	}
+	s.syncWindowPreferences()
 	writeOKJSON(w, http.StatusOK, saved)
+}
+
+func (s *Server) syncWindowPreferences() {
+	if window, ok := s.opts.Window.(interface{ ApplyWindowPreferences() }); ok {
+		window.ApplyWindowPreferences()
+	}
 }
 
 func (s *Server) handleKeepAliveRuleUpsert(w http.ResponseWriter, r *http.Request) {

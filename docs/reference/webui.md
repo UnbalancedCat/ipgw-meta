@@ -44,6 +44,12 @@ UI 与 WebUI 使用独立的 `ui-v*` 版本线，提供独立安装脚本（不�
   - Debian / Ubuntu 桌面环境（未显式传 `--bin-dir` 时）默认下载校验 `ipgw-gui-linux-amd64.deb` 并通过 `apt-get install` 安装至 `/usr/bin/ipgw-gui`，自动补齐 GTK4 / WebKitGTK 运行时依赖并写入 `/etc/apparmor.d/ipgw-gui`（适配 Ubuntu 24.04+ 默认 AppArmor 非特权 `userns` 限制），同时自动清理可能遮蔽应用菜单的旧用户级 `~/.local/share/applications/ipgw-meta.desktop` 与 `~/.local/bin/ipgw-gui` 残留；`--uninstall` 同步支持卸载 `ipgw-gui` `.deb` 包。
   - 非 Debian 发行版、显式传 `--bin-dir` 或安装历史不含 `.deb` 的旧版标签时回退为 `.tar.gz` 用户级安装。
 
+### Linux 托盘快控
+
+在「设置与安全 → 窗口与启动」可选择「自动」「复用主窗口」或「贴边快控」。自动模式会检查当前会话的托盘宿主，识别到 GNOME AppIndicator 时复用主窗口，其他宿主使用贴边快控。手动选择优先于自动检测，保存在本机 `webui-state.json`，配置备份与恢复不包含此设置。
+
+复用主窗口时，托盘菜单提供「打开完整面板」和「打开 Mini 面板」。两项都使用同一个主窗口，恢复隐藏或已最小化的窗口。Mini 面板在失焦后保持显示。
+
 ## 启动参数与环境变量
 
 | 参数 | 环境变量 | 默认值 | 说明 |
@@ -130,13 +136,19 @@ location ~ ^/ {
 - `proxy_pass` 末尾**不要加 `/`**；`proxy_buffering off;` 用于保证 `/api/v1/events` SSE 实时推送不被缓冲。
 - 不要在 NPM「自定义位置 `/`」中重复写 `proxy_set_header Host $http_host;`（会与 NPM 模板自带的 `Host $host` 产生重复 `Host` 头，导致 Go 返回 `400 Bad Request`），也不要用 `location ^~ /`（会触发 `duplicate location "/"` 导致站点离线）。
 
+## 桌面快控与诊断复制
+
+- Windows 和 macOS 单击托盘图标显示贴边快控。Mini 已显示时，单击直接聚焦 Mini。快控已显示时，重复单击只聚焦，点击其他窗口后收起。Windows 双击托盘或 macOS 从菜单选择「打开主面板」时，恢复上次的完整或 Mini 模式。
+- 拖出贴边快控并松手后，主窗口切到 Mini，沿用置顶偏好。Windows 快控在拖动过程中跟随鼠标。macOS 和 Linux 在松手后切换，Wayland 由桌面环境放置窗口。展开完整窗口时恢复本次运行中记住的完整窗口位置、尺寸及最大化状态。
+- 「设置与安全 → 导出脱敏诊断信息」支持一键复制。若已取得诊断但自动写入失败，点击「查看诊断信息」可手动复制只读文本。关闭预览后会清除页面中的诊断副本。
+
 ## HTTP / SSE API 契约（`/api/v1`）
 
 所有 JSON 接口返回统一信封：`{"ok": true, "data": ...}` 或 `{"ok": false, "error": {"code": "...", "message": "...", "retryable": false}}`。
 
 - `GET /api/v1/health`：健康检查（免鉴权）
 - `GET /api/v1/auth/status`、`POST /api/v1/auth/session`、`DELETE /api/v1/auth/session`：WebUI Token 鉴权与 `HttpOnly; SameSite=Strict` 会话管理
-- `GET /api/v1/events`：SSE 实时推送（`status`、`keepalive`、`autostart`、`preferences`、`qr_prompt`、`qr_status`、`sms_captcha`、`sms_status`、`dashboard_data`、`activity`）
+- `GET /api/v1/events`：SSE 实时推送（`status`、`keepalive`、`autostart`、`preferences`、`qr_prompt`、`qr_status`、`sms_captcha`、`sms_status`、`dashboard_data`、`activity`）。桌面连接与重连时会收到当前 `preferences` 快照。
 - `GET /api/v1/status`：网关实时状态探测
 - `POST /api/v1/login`（支持 `password` / `qr` + `qr_provider: neu|wechat` / `key`）、`GET /api/v1/login/qr/status`、`DELETE /api/v1/login/qr`、`POST /api/v1/logout`
 - `POST /api/v1/login/sms/start`、`POST /api/v1/login/sms/captcha`、`POST /api/v1/login/sms/code`、`GET /api/v1/login/sms/status`、`DELETE /api/v1/login/sms`：1.7.0 人工交互式 CAS 短信登录（`ADR-0032`，仅回环或 HTTPS）
@@ -151,4 +163,5 @@ location ~ ^/ {
 - `GET /api/v1/activities`：最近活动记录
 - `GET /api/v1/system/info`、`GET /api/v1/system/backup`、`POST /api/v1/system/restore`、`GET /api/v1/system/diagnostics`：运行模式识别（`desktop` / `local_web` / `docker`）、自更新能力探测（`can_self_update`、`update_method`、`self_update_disabled_reason`、`install_dir`）、目录可写状态、无秘密配置备份/恢复与脱敏诊断摘要
 - `GET /api/v1/logs`、`POST /api/v1/logs/recording`、`PUT /api/v1/logs/level`、`DELETE /api/v1/logs`、`GET /api/v1/logs/download`：分级脱敏日志（内存 500 条环形缓冲 + 手动开启/暂停磁盘 5 MB × 3 轮转记录 + 导出）
-- `POST /api/v1/desktop/open-dashboard`、`POST /api/v1/desktop/open-path`、`GET/PUT /api/v1/desktop/autostart`、`POST /api/v1/desktop/window`：桌面壳专用控制接口（含白名单本地目录/文件打开、原生拖拽/8 向缩放、完整↔Mini 模式切换、置顶开关与快控拖出脱离）
+- `POST /api/v1/desktop/open-dashboard`、`POST /api/v1/desktop/open-path`、`GET/PUT /api/v1/desktop/autostart`、`POST /api/v1/desktop/window`：桌面壳专用控制接口（含白名单本地目录/文件打开、窗口拖拽/8 向缩放、完整↔Mini 模式切换、置顶开关与快控拖出）。Windows 用 `tray_drag` 请求原生快控拖动，可附带抓取点 `anchor_x`、`anchor_y`。WebView 收到松手事件时，通过 `tray_drop` 提交位移 `dx`、`dy`。坐标及位移使用有符号整数 CSS 像素。
+- `GET/PUT /api/v1/desktop/tray-mode` 供 Linux 桌面端读取和设置托盘快控方式。`PUT` 接收 `mode`，允许 `auto`、`main_window` 或 `popover`。响应包含 `available`、已保存的 `mode` 和生效的 `effective`（`main_window` 或 `popover`）。其他运行形态读取时返回 `available: false`，写入时返回 `unsupported`。

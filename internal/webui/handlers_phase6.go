@@ -251,6 +251,7 @@ func (s *Server) handleSystemRestore(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, http.StatusInternalServerError, "state_error", err.Error(), false)
 		return
 	}
+	s.syncWindowPreferences()
 	if lvl, ok := ParseLogLevel(prefs.LogLevel); ok {
 		s.logger.SetLevel(lvl)
 	}

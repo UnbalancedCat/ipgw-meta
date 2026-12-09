@@ -28,11 +28,12 @@ type WindowController interface {
 	Close()
 	StartDrag()
 	StartResize(edge string)
-	SetMode(mode string)
-	SetAlwaysOnTop(enabled bool)
-	TrayDrag()
+	SetMode(mode string) error
+	SetAlwaysOnTop(enabled bool) error
+	TrayDrag(anchorX, anchorY *int32)
+	TrayDrop(dx, dy int) error
 	TrayClose()
-	TrayExpand()
+	TrayExpand() error
 }
 
 type Options struct {
@@ -59,6 +60,7 @@ type Options struct {
 	OnRequestRestart func()
 	Autostart        AutostartController
 	Window           WindowController
+	TrayMode         TrayModeController
 }
 
 type Server struct {
@@ -296,6 +298,8 @@ func (s *Server) buildHandler() http.Handler {
 	mux.Handle("POST /api/v1/desktop/open-path", s.requireAuth(http.HandlerFunc(s.handleDesktopOpenPath)))
 	mux.Handle("GET /api/v1/desktop/autostart", s.requireAuth(http.HandlerFunc(s.handleDesktopAutostartGet)))
 	mux.Handle("PUT /api/v1/desktop/autostart", s.requireAuth(http.HandlerFunc(s.handleDesktopAutostartPut)))
+	mux.Handle("GET /api/v1/desktop/tray-mode", s.requireAuth(http.HandlerFunc(s.handleDesktopTrayModeGet)))
+	mux.Handle("PUT /api/v1/desktop/tray-mode", s.requireAuth(http.HandlerFunc(s.handleDesktopTrayModePut)))
 	mux.Handle("POST /api/v1/desktop/window", s.requireAuth(http.HandlerFunc(s.handleDesktopWindow)))
 
 	mux.Handle("GET /api/v1/system/info", s.requireAuth(http.HandlerFunc(s.handleSystemInfo)))
