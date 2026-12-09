@@ -29,6 +29,7 @@
 | `BL-013` | `已处理` | `ui-v*`（Desktop GUI / WebUI） | 中 | 自动重连页拆分为独立规则列表卡片，通过右上角「+ 添加规则」弹窗新建规则 | 2026-12-06 |
 | `BL-014` | `已处理` | `ui-v*`（Desktop GUI / WebUI） | 中 | 自动重连规则与账号配置支持编辑（不回显已存密码，可修改其余参数或重设密码） | 2026-12-06 |
 | `BL-015` | `已处理` | `ui-v*`（Desktop GUI / WebUI） | 中 | 升级后「已更新至新版本」弹窗在托盘小面板误弹且窄容器下版本号折行、正文可见区过小 | 2026-12-07 |
+| `BL-016` | `待处理` | `ui-v*`（Linux Desktop GUI） | 低 | 托盘快控方式移入高级设置并统一下拉样式 | 2026-12-09 |
 
 ---
 
@@ -225,3 +226,15 @@
   1. **托盘小面板禁止触发 `WhatsNewModal`**：在 `App.tsx` 的托盘视图分支（`isTrayView`）跳过 `api.getChangelog(true)` 自动检查与 `WhatsNewModal` 渲染，仅在主窗口/常规 WebUI 弹出。
   2. **修复窄屏版本标题行排版**：在 `WhatsNewModal.tsx` 中为版本号 `rel.tag_name` 增加 `whitespace-nowrap shrink-0`，左侧信息组允许 `flex-wrap`（徽章与日期自然换行不挤压版本号），并优化底部高度留白。
 - **备注**：攒至下次 `ui-v*` 版本合并处理。
+
+---
+
+### `BL-016` 托盘快控方式移入高级设置并统一下拉样式
+
+- **状态** `待处理`
+- **适用版本线** `ui-v*`（Linux Desktop GUI）
+- **现象** `ui-v0.1.12-beta` 的「窗口与启动」卡片直接显示「托盘快控方式」。该项使用原生 `<select>`，与同页「日志等级」的共享 `Select` 在暗色主题下样式不一致。
+- **验收标准**
+  1. 在「设置与安全 → 窗口与启动」增加「高级设置」入口，将「托盘快控方式」选择器从卡片移入弹窗。
+  2. 托盘选项复用日志等级的共享 `Select`。保留三档选项、默认「自动」、当前生效方式和仅保存在本机的说明。
+- **关联** [#64](https://github.com/UnbalancedCat/ipgw-meta/issues/64) · [#66](https://github.com/UnbalancedCat/ipgw-meta/pull/66)
