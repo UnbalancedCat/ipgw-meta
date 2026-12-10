@@ -710,6 +710,80 @@ func TestOfflineInputPathAndPermissionRejections(t *testing.T) {
 	})
 }
 
+func TestUnixInstallerUninstall(t *testing.T) {
+	t.Run("removes managed entries and install root while preserving config and unrelated files", func(t *testing.T) {
+		f := newUnixFixture(t)
+		bundle := buildBundle(t, f.root, "v1.8.1-test", "")
+		if output, err := f.installBundle(t, bundle, "", ""); err != nil {
+			t.Fatalf("install failed: %v\n%s", err, output)
+		}
+		assertInstalledVersion(t, f, "v1.8.1-test")
+
+		configFile := filepath.Join(f.config, "ipgw-meta", "config.yaml")
+		if err := os.WriteFile(configFile, []byte("profiles: {}\n"), 0o600); err != nil {
+			t.Fatalf("write user config: %v", err)
+		}
+		unrelated := filepath.Join(f.bin, "keep-me")
+		if err := os.WriteFile(unrelated, []byte("keep\n"), 0o755); err != nil {
+			t.Fatalf("write unrelated bin entry: %v", err)
+		}
+
+		output, err := f.run(t, []string{"--uninstall", "--install-root", f.install, "--bin-dir", f.bin}, nil)
+		if err != nil {
+			t.Fatalf("uninstall failed: %v\n%s", err, output)
+		}
+		if !strings.Contains(output, "uninstalled") || !strings.Contains(output, "preserved") {
+			t.Fatalf("unexpected uninstall output:\n%s", output)
+		}
+		if _, err := os.Lstat(f.install); !os.IsNotExist(err) {
+			t.Fatalf("install root still exists after uninstall: %v", err)
+		}
+		for _, name := range []string{"ipgw", "ipgw-meta", "ipgw-legacy"} {
+			if _, err := os.Lstat(filepath.Join(f.bin, name)); !os.IsNotExist(err) {
+				t.Fatalf("managed entry %s still exists after uninstall: %v", name, err)
+			}
+		}
+		if string(mustReadFile(t, unrelated)) != "keep\n" {
+			t.Fatal("unrelated binary in bin_dir was modified or removed")
+		}
+		if string(mustReadFile(t, configFile)) != "profiles: {}\n" {
+			t.Fatal("user config.yaml was modified or removed")
+		}
+		if _, err := os.Stat(filepath.Join(f.config, "ipgw-meta", "launcher.yaml")); err != nil {
+			t.Fatalf("launcher.yaml was unexpectedly removed: %v", err)
+		}
+
+		// Idempotent second uninstall
+		output, err = f.run(t, []string{"--uninstall", "--install-root", f.install, "--bin-dir", f.bin}, nil)
+		if err != nil {
+			t.Fatalf("second uninstall failed: %v\n%s", err, output)
+		}
+		if !strings.Contains(output, "nothing to remove") {
+			t.Fatalf("expected idempotent nothing-to-remove message, got:\n%s", output)
+		}
+	})
+
+	t.Run("rejects incompatible flags and unmanaged install root", func(t *testing.T) {
+		f := newUnixFixture(t)
+		if output, err := f.run(t, []string{"--uninstall", "--version", "v1.8.1", "--install-root", f.install, "--bin-dir", f.bin}, nil); err == nil {
+			t.Fatalf("--uninstall with --version unexpectedly succeeded:\n%s", output)
+		}
+
+		if err := os.MkdirAll(f.install, 0o755); err != nil {
+			t.Fatalf("create unmanaged install root: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(f.install, "foreign.txt"), []byte("foreign\n"), 0o644); err != nil {
+			t.Fatalf("write foreign file: %v", err)
+		}
+		if output, err := f.run(t, []string{"--uninstall", "--install-root", f.install, "--bin-dir", f.bin}, nil); err == nil {
+			t.Fatalf("unmanaged install root unexpectedly removed:\n%s", output)
+		}
+		if string(mustReadFile(t, filepath.Join(f.install, "foreign.txt"))) != "foreign\n" {
+			t.Fatal("foreign file in unmanaged install root was removed")
+		}
+	})
+}
+
 func (f *unixFixture) installBundleWithOverrides(t *testing.T, bundle testBundle, overrides map[string]string) (string, error) {
 	t.Helper()
 	return f.run(t, []string{

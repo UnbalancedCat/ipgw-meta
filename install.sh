@@ -9,6 +9,7 @@ bin_dir=${IPGW_BIN_DIR:-/usr/local/bin}
 bundle_path=""
 bundle_sha256=""
 expected_version=${IPGW_VERSION:-}
+uninstall=0
 
 require_value() {
     local option=$1
@@ -50,11 +51,16 @@ while (($# > 0)); do
             bin_dir=$2
             shift 2
             ;;
+        --uninstall)
+            uninstall=1
+            shift
+            ;;
         --help)
             cat <<'EOF'
 usage: install.sh [--bundle ABS_ARCHIVE --bundle-sha256 HEX64]
                   [--version EXPECTED] [--install-root ABS_PATH]
                   [--bin-dir ABS_PATH]
+       install.sh --uninstall [--install-root ABS_PATH] [--bin-dir ABS_PATH]
 EOF
             exit 0
             ;;
@@ -66,6 +72,12 @@ EOF
 done
 
 offline=0
+if ((uninstall == 1)); then
+    if [[ -n $bundle_path || -n $bundle_sha256 || -n $expected_version ]]; then
+        echo "--uninstall cannot be combined with --bundle, --bundle-sha256, or --version" >&2
+        exit 2
+    fi
+fi
 if [[ -n $bundle_path || -n $bundle_sha256 ]]; then
     if [[ -z $bundle_path || -z $bundle_sha256 ]]; then
         echo "--bundle and --bundle-sha256 must be provided together" >&2
@@ -98,34 +110,36 @@ esac
 target="$goos-$goarch"
 archive_name="ipgw-meta-$target.tar.gz"
 release_base=""
-if ((offline == 0)); then
-    repo_url="https://github.com/UnbalancedCat/ipgw-meta"
-    if [[ -n $expected_version ]]; then
-        release_base="$repo_url/releases/download/$expected_version"
-    else
-        release_base="$repo_url/releases/latest/download"
+if ((uninstall == 0)); then
+    if ((offline == 0)); then
+        repo_url="https://github.com/UnbalancedCat/ipgw-meta"
+        if [[ -n $expected_version ]]; then
+            release_base="$repo_url/releases/download/$expected_version"
+        else
+            release_base="$repo_url/releases/latest/download"
+        fi
+        if ! command -v curl >/dev/null 2>&1; then
+            echo "curl is required to install IPGW-Meta" >&2
+            exit 2
+        fi
     fi
-    if ! command -v curl >/dev/null 2>&1; then
-        echo "curl is required to install IPGW-Meta" >&2
+    if ! command -v tar >/dev/null 2>&1; then
+        echo "tar is required to install IPGW-Meta" >&2
         exit 2
     fi
-fi
-if ! command -v tar >/dev/null 2>&1; then
-    echo "tar is required to install IPGW-Meta" >&2
-    exit 2
-fi
-if ! command -v cmp >/dev/null 2>&1; then
-    echo "cmp is required to install IPGW-Meta" >&2
-    exit 2
-fi
+    if ! command -v cmp >/dev/null 2>&1; then
+        echo "cmp is required to install IPGW-Meta" >&2
+        exit 2
+    fi
 
-if command -v sha256sum >/dev/null 2>&1; then
-    hash_file() { sha256sum "$1" | awk '{print tolower($1)}'; }
-elif command -v shasum >/dev/null 2>&1; then
-    hash_file() { shasum -a 256 "$1" | awk '{print tolower($1)}'; }
-else
-    echo "sha256sum or shasum is required to install IPGW-Meta" >&2
-    exit 2
+    if command -v sha256sum >/dev/null 2>&1; then
+        hash_file() { sha256sum "$1" | awk '{print tolower($1)}'; }
+    elif command -v shasum >/dev/null 2>&1; then
+        hash_file() { shasum -a 256 "$1" | awk '{print tolower($1)}'; }
+    else
+        echo "sha256sum or shasum is required to install IPGW-Meta" >&2
+        exit 2
+    fi
 fi
 
 size_file() {
@@ -208,6 +222,21 @@ EOF
     fi
 }
 
+check_writable_uninstall_dir() {
+    local dir=$1
+    local label=$2
+    if [[ ! -w $dir ]]; then
+        printf '%s is not writable: %s\n' "$label" "$dir" >&2
+        cat >&2 <<'EOF'
+User-level uninstall (no sudo)
+  curl -fsSL https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.sh | bash -s -- --uninstall --install-root "$HOME/.local/share/ipgw-meta" --bin-dir "$HOME/.local/bin"
+System-wide uninstall
+  curl -fsSL https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.sh | sudo bash -s -- --uninstall
+EOF
+        exit 1
+    fi
+}
+
 path_is_within() {
     local child=$1
     local parent=$2
@@ -273,8 +302,12 @@ test_failpoint=${IPGW_INSTALL_TEST_FAILPOINT:-}
 test_rollback_failpoint=${IPGW_INSTALL_TEST_ROLLBACK_FAILPOINT:-}
 test_mode=0
 if [[ -n $test_root || -n $test_token || -n $test_failpoint || -n $test_rollback_failpoint ]]; then
-    if ((offline == 0)); then
-        echo "installer test controls require offline mode" >&2
+    if ((offline == 0 && uninstall == 0)); then
+        echo "installer test controls require offline or uninstall mode" >&2
+        exit 2
+    fi
+    if ((uninstall == 1)) && [[ -n $test_failpoint || -n $test_rollback_failpoint ]]; then
+        echo "installer failpoints are not supported in uninstall mode" >&2
         exit 2
     fi
     if [[ -z $test_root || -z $test_token || ${#test_token} -gt 128 || $test_token =~ [^0-9A-Za-z._+-] ]]; then
@@ -308,13 +341,77 @@ if [[ -n $test_root || -n $test_token || -n $test_failpoint || -n $test_rollback
     fi
     validate_failpoint "$test_failpoint" 'after_verified_stage|after_version_publish|after_old_active_detach|after_active_switch|after_entry_1|after_entry_2|after_launcher_publish|after_path_update|before_commit' 'installer failpoint'
     validate_failpoint "$test_rollback_failpoint" 'before_restore_active|before_restore_entry_1|before_remove_new_version' 'installer rollback failpoint'
-    for test_path in "$bundle_path" "$install_root" "$bin_dir" "$launcher_dir"; do
+    if ((uninstall == 1)); then
+        test_paths=("$install_root" "$bin_dir" "$launcher_dir")
+    else
+        test_paths=("$bundle_path" "$install_root" "$bin_dir" "$launcher_dir")
+    fi
+    for test_path in "${test_paths[@]}"; do
         if ! path_is_within "$test_path" "$test_root"; then
             echo "all installer test inputs and targets must be inside the private test root" >&2
             exit 2
         fi
     done
     test_mode=1
+fi
+
+if ((uninstall == 1)); then
+    managed_entries=()
+    if [[ -d $bin_dir ]]; then
+        for name in ipgw ipgw-meta ipgw-legacy; do
+            entry="$bin_dir/$name"
+            if [[ -L $entry ]]; then
+                link_target=$(readlink -- "$entry" || true)
+                if [[ $link_target == "$install_root/active/$name" || $link_target == "$install_root/"* ]]; then
+                    managed_entries+=("$entry")
+                else
+                    printf 'Leaving unmanaged symlink untouched: %s -> %s\n' "$entry" "$link_target" >&2
+                fi
+            elif [[ -e $entry ]]; then
+                printf 'Leaving unmanaged entry untouched: %s\n' "$entry" >&2
+            fi
+        done
+    fi
+
+    has_install_root=0
+    if [[ -d $install_root ]]; then
+        if [[ -L $install_root/active || -d $install_root/versions ]] || [[ -z $(ls -A -- "$install_root") ]]; then
+            has_install_root=1
+        else
+            printf 'refusing to remove %s: directory does not look like a managed IPGW-Meta install root\n' "$install_root" >&2
+            exit 1
+        fi
+    fi
+
+    if (( ${#managed_entries[@]} > 0 )); then
+        check_writable_uninstall_dir "$bin_dir" "binary directory"
+    fi
+    if ((has_install_root == 1)); then
+        install_parent=${install_root%/*}
+        install_parent=${install_parent:-/}
+        check_writable_uninstall_dir "$install_parent" "install root parent"
+        check_writable_uninstall_dir "$install_root" "install root"
+    fi
+
+    removed_any=0
+    if (( ${#managed_entries[@]} > 0 )); then
+        for entry in "${managed_entries[@]}"; do
+            rm -f -- "$entry"
+            removed_any=1
+        done
+    fi
+    if ((has_install_root == 1)); then
+        rm -rf -- "$install_root"
+        removed_any=1
+    fi
+
+    if ((removed_any == 1)); then
+        printf 'IPGW-Meta CLI uninstalled from %s and %s.\n' "$install_root" "$bin_dir"
+        printf 'User configuration (%s/config.yaml) and system keyring credentials were preserved.\n' "$launcher_dir"
+    else
+        printf 'IPGW-Meta CLI is not installed in %s / %s (nothing to remove).\n' "$install_root" "$bin_dir"
+    fi
+    exit 0
 fi
 
 bundle_fd_open=0

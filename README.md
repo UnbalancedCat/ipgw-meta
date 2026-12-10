@@ -41,7 +41,7 @@ IPGW-Meta 是原版 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的新一代�
 
 ## 桌面客户端与 WebUI / Docker
 
-桌面客户端（`ipgw-gui`）与无头 WebUI（`ipgw-web`）使用独立版本线 `ui-v*`，当前版本为 [`ui-v0.1.13-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.13-beta)。功能、API 与反向代理说明见 [WebUI 与桌面端参考](docs/reference/webui.md)。
+桌面客户端（`ipgw-gui`）与无头 WebUI（`ipgw-web`）使用独立版本线 `ui-v*`，当前版本为 [`ui-v0.1.14-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.14-beta)。功能、API 与反向代理说明见 [WebUI 与桌面端参考](docs/reference/webui.md)。
 
 ### 界面预览
 
@@ -145,19 +145,23 @@ docker compose up -d
 
 ## 命令行客户端（CLI）
 
-命令行客户端使用 `v1.x` 稳定版本线，当前版本为 [`v1.8.0`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.0)。完整命令和脚本用法见 [CLI 参考](docs/reference/cli.md) 与 [JSON CLI 参考](docs/reference/json-cli.md)。
+命令行客户端使用 `v1.x` 稳定版本线，当前版本为 [`v1.8.1`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.1)。完整命令和脚本用法见 [CLI 参考](docs/reference/cli.md) 与 [JSON CLI 参考](docs/reference/json-cli.md)。
 
-### 一键安装 CLI
+### 一键安装与卸载 CLI
 
 #### Windows（PowerShell）
 
 ```powershell
+# 安装（默认当前用户，自动加入用户 PATH）
 irm https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.ps1 | iex
+
+# 卸载（移除三个 CLI 入口、安装根目录与用户 PATH 条目，默认保留 config.yaml 与 Windows 凭据管理器）
+& ([scriptblock]::Create((irm https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.ps1))) -Uninstall
 ```
 
 默认按当前用户安装，安装根目录为 `%LOCALAPPDATA%\Programs\IPGW-Meta`，命令入口目录为 `%LOCALAPPDATA%\IPGW-Meta\bin`。安装器会将命令入口目录加入用户 `PATH`。
 
-使用自定义参数时，以脚本块调用安装器。
+使用自定义参数（如自定义安装目录或卸载自定义目录）时，以脚本块调用安装器。
 
 ```powershell
 & ([scriptblock]::Create((irm https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.ps1))) -InstallRoot "$env:LOCALAPPDATA\Programs\IPGW-Meta-Custom" -BinDir "$env:LOCALAPPDATA\IPGW-Meta-Custom\bin"
@@ -167,21 +171,29 @@ irm https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.
 
 #### Linux / macOS
 
-**个人安装（推荐，免 sudo）**
+**个人安装与卸载（推荐，免 sudo）**
 
 ```shell
+# 安装
 curl -fsSL https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.sh | bash -s -- --install-root "$HOME/.local/share/ipgw-meta" --bin-dir "$HOME/.local/bin"
+
+# 卸载（默认保留 config.yaml 与系统钥匙串）
+curl -fsSL https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.sh | bash -s -- --uninstall --install-root "$HOME/.local/share/ipgw-meta" --bin-dir "$HOME/.local/bin"
 ```
 
 请确保 `~/.local/bin` 在 `PATH` 中。可在 shell 启动文件中加入 `export PATH="$HOME/.local/bin:$PATH"`。
 
-**系统安装（全局 `/usr/local`）**
+**系统安装与卸载（全局 `/usr/local`）**
 
 ```shell
+# 安装
 curl -fsSL https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.sh | sudo bash
+
+# 卸载（默认保留 config.yaml 与系统钥匙串）
+curl -fsSL https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.sh | sudo bash -s -- --uninstall
 ```
 
-`sudo` 必须在管道右侧，让执行安装的 `bash` 有权写入 `/usr/local/lib/ipgw-meta` 和 `/usr/local/bin`。
+`sudo` 必须在管道右侧，让执行安装或卸载的 `bash` 有权写入 `/usr/local/lib/ipgw-meta` 和 `/usr/local/bin`。
 
 > 无法连接 GitHub，或在 macOS 上遇到临时目录路径错误时，见 [离线安装与路径说明](docs/operations/offline-install.md)。
 

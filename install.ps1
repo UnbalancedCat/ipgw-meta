@@ -4,7 +4,8 @@ param(
     [string]$BundleSha256,
     [string]$Version = $env:IPGW_VERSION,
     [string]$InstallRoot = $env:IPGW_INSTALL_ROOT,
-    [string]$BinDir = $env:IPGW_BIN_DIR
+    [string]$BinDir = $env:IPGW_BIN_DIR,
+    [switch]$Uninstall
 )
 
 $ErrorActionPreference = 'Stop'
@@ -596,6 +597,11 @@ function Test-JournalCommitted {
 
 $HasBundlePath = Test-StringPresent $BundlePath
 $HasBundleSha = Test-StringPresent $BundleSha256
+if ($Uninstall) {
+    if ($HasBundlePath -or $HasBundleSha -or (Test-StringPresent $Version)) {
+        throw '-Uninstall cannot be combined with -BundlePath, -BundleSha256, or -Version'
+    }
+}
 if ($HasBundlePath -xor $HasBundleSha) {
     throw '-BundlePath and -BundleSha256 must be provided together'
 }
@@ -684,7 +690,10 @@ $AnyTestControl = (Test-StringPresent $script:TestRoot) -or
     (Test-StringPresent $script:TestFailpoint) -or
     (Test-StringPresent $script:TestRollbackFailpoint)
 if ($AnyTestControl) {
-    if (-not $Offline) { throw 'Installer test controls require offline mode' }
+    if (-not $Offline -and -not $Uninstall) { throw 'Installer test controls require offline or uninstall mode' }
+    if ($Uninstall -and ((Test-StringPresent $script:TestFailpoint) -or (Test-StringPresent $script:TestRollbackFailpoint))) {
+        throw 'Installer failpoints are not supported in uninstall mode'
+    }
     if (-not (Test-StringPresent $script:TestRoot) -or
         $TestToken -cnotmatch '^[0-9A-Za-z._+-]{1,128}$') {
         throw 'Installer test root and safe token are required'
@@ -705,12 +714,103 @@ if ($AnyTestControl) {
     if ((Test-StringPresent $script:TestRollbackFailpoint) -and $AllowedRollbackFailpoints -cnotcontains $script:TestRollbackFailpoint) {
         throw 'Invalid installer rollback failpoint'
     }
-    foreach ($TestPath in @($BundlePath, $InstallRoot, $BinDir, $ConfigDir)) {
+    $TestPaths = if ($Uninstall) { @($InstallRoot, $BinDir, $ConfigDir) } else { @($BundlePath, $InstallRoot, $BinDir, $ConfigDir) }
+    foreach ($TestPath in $TestPaths) {
         if (-not (Test-PathWithin -Child $TestPath -Parent $script:TestRoot)) {
             throw 'All installer test inputs and targets must be inside the private test root'
         }
     }
     $script:TestMode = $true
+}
+
+if ($Uninstall) {
+    $TestPathFile = if ($script:TestMode) { Join-Path $script:TestRoot '.ipgw-user-path' } else { $null }
+    $InstallExists = Test-Path -LiteralPath $InstallRoot
+    $VersionsDir = Join-Path $InstallRoot 'versions'
+    $ActivePath = Join-Path $InstallRoot 'active'
+    $ActiveTarget = $null
+    if ($InstallExists) {
+        $ActiveItem = Get-Item -LiteralPath $ActivePath -Force -ErrorAction SilentlyContinue
+        if ($null -ne $ActiveItem) {
+            $ActiveTarget = Get-ManagedJunctionTarget -LiteralPath $ActivePath -VersionsPath $VersionsDir -Label 'active path'
+        }
+        $HasVersionsDir = Test-Path -LiteralPath $VersionsDir
+        $InstallChildren = @(Get-ChildItem -LiteralPath $InstallRoot -Force)
+        if ($null -eq $ActiveItem -and -not $HasVersionsDir -and $InstallChildren.Count -gt 0) {
+            throw "Refusing to remove ${InstallRoot}: directory does not look like a managed IPGW-Meta install root"
+        }
+    }
+
+    $RemovedAny = $false
+    if (Test-Path -LiteralPath $BinDir) {
+        foreach ($Name in $EntryNames) {
+            $EntryPath = Join-Path $BinDir $Name
+            $EntryItem = Get-Item -LiteralPath $EntryPath -Force -ErrorAction SilentlyContinue
+            if ($null -eq $EntryItem) { continue }
+            $IsManaged = $false
+            if (-not $EntryItem.PSIsContainer -and (($EntryItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0)) {
+                if ($null -ne $ActiveTarget) {
+                    $ActiveEntry = Join-Path $ActiveTarget $Name
+                    if ((Test-Path -LiteralPath $ActiveEntry) -and (Test-FilesMatch -Left $EntryPath -Right $ActiveEntry)) {
+                        $IsManaged = $true
+                    }
+                } elseif (Test-Path -LiteralPath $VersionsDir) {
+                    foreach ($VerDir in @(Get-ChildItem -LiteralPath $VersionsDir -Directory -Force)) {
+                        $Candidate = Join-Path $VerDir.FullName $Name
+                        if ((Test-Path -LiteralPath $Candidate) -and (Test-FilesMatch -Left $EntryPath -Right $Candidate)) {
+                            $IsManaged = $true
+                            break
+                        }
+                    }
+                }
+            }
+            if ($IsManaged) {
+                [IO.File]::Delete($EntryPath)
+                $RemovedAny = $true
+            } else {
+                [Console]::Error.WriteLine("Leaving unmanaged entry untouched: $EntryPath")
+            }
+        }
+        $RemainingBinEntries = @(Get-ChildItem -LiteralPath $BinDir -Force)
+        if ($RemainingBinEntries.Count -eq 0) {
+            [IO.Directory]::Delete($BinDir)
+        }
+    }
+
+    if ($InstallExists) {
+        Remove-SafeTree -LiteralPath $InstallRoot
+        $RemovedAny = $true
+    }
+
+    $NormalizedBinDir = $BinDir.TrimEnd([char[]]'\/')
+    if ($script:TestMode) {
+        $CurrentUserPath = if (Test-Path -LiteralPath $TestPathFile) { [IO.File]::ReadAllText($TestPathFile) } else { '' }
+    } else {
+        $CurrentUserPath = [Environment]::GetEnvironmentVariable('Path', [EnvironmentVariableTarget]::User)
+    }
+    if (-not [string]::IsNullOrWhiteSpace($CurrentUserPath)) {
+        $OriginalParts = @($CurrentUserPath -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        $FilteredParts = @($OriginalParts | Where-Object { $_.TrimEnd([char[]]'\/') -ine $NormalizedBinDir })
+        if ($FilteredParts.Count -ne $OriginalParts.Count) {
+            $UpdatedUserPath = $FilteredParts -join ';'
+            if ($script:TestMode) {
+                Write-PrivateFile -LiteralPath $TestPathFile -Content $UpdatedUserPath
+            } else {
+                [Environment]::SetEnvironmentVariable('Path', $UpdatedUserPath, [EnvironmentVariableTarget]::User)
+                $ProcessParts = @($env:Path -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and $_.TrimEnd([char[]]'\/') -ine $NormalizedBinDir })
+                $env:Path = $ProcessParts -join ';'
+            }
+            $RemovedAny = $true
+        }
+    }
+
+    if ($RemovedAny) {
+        Write-Output "IPGW-Meta CLI uninstalled from $InstallRoot and $BinDir."
+        Write-Output "User configuration ($(Join-Path $ConfigDir 'config.yaml')) and Windows Credential Manager entries were preserved."
+    } else {
+        Write-Output "IPGW-Meta CLI is not installed in $InstallRoot / $BinDir (nothing to remove)."
+    }
+    return
 }
 
 if ($Offline) {

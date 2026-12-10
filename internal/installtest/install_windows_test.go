@@ -992,3 +992,82 @@ func mustReadWindowsFile(t *testing.T, path string) []byte {
 	}
 	return value
 }
+
+func TestWindowsInstallerUninstall(t *testing.T) {
+	t.Run("removes managed entries install root and user PATH while preserving config and unrelated files", func(t *testing.T) {
+		f := newWindowsFixture(t)
+		testPathFile := filepath.Join(f.root, ".ipgw-user-path")
+		existingPath := `C:\Tools\ExistingBin`
+		if err := os.WriteFile(testPathFile, []byte(existingPath), 0o600); err != nil {
+			t.Fatalf("seed test user PATH: %v", err)
+		}
+
+		bundle := buildWindowsBundle(t, f.root, "v1.8.1-test", "", "")
+		if output, err := f.installBundle(t, bundle, "", ""); err != nil {
+			t.Fatalf("install failed: %v\n%s", err, output)
+		}
+
+		configFile := filepath.Join(f.appData, "ipgw-meta", "config.yaml")
+		if err := os.WriteFile(configFile, []byte("profiles: {}\n"), 0o600); err != nil {
+			t.Fatalf("write user config: %v", err)
+		}
+		unrelated := filepath.Join(f.bin, "keep-me.exe")
+		if err := os.WriteFile(unrelated, []byte("keep\n"), 0o600); err != nil {
+			t.Fatalf("write unrelated bin entry: %v", err)
+		}
+
+		output, err := f.run(t, []string{"-Uninstall", "-InstallRoot", f.install, "-BinDir", f.bin}, nil)
+		if err != nil {
+			t.Fatalf("uninstall failed: %v\n%s", err, output)
+		}
+		if !strings.Contains(output, "uninstalled") || !strings.Contains(output, "preserved") {
+			t.Fatalf("unexpected uninstall output:\n%s", output)
+		}
+		if _, err := os.Lstat(f.install); !os.IsNotExist(err) {
+			t.Fatalf("install root still exists after uninstall: %v", err)
+		}
+		for _, name := range []string{"ipgw.exe", "ipgw-meta.exe", "ipgw-legacy.exe"} {
+			if _, err := os.Lstat(filepath.Join(f.bin, name)); !os.IsNotExist(err) {
+				t.Fatalf("managed entry %s still exists after uninstall: %v", name, err)
+			}
+		}
+		if string(mustReadWindowsFile(t, unrelated)) != "keep\n" {
+			t.Fatal("unrelated binary in bin dir was modified or removed")
+		}
+		if string(mustReadWindowsFile(t, configFile)) != "profiles: {}\n" {
+			t.Fatal("user config.yaml was modified or removed")
+		}
+		if gotPath := strings.TrimSpace(string(mustReadWindowsFile(t, testPathFile))); gotPath != existingPath {
+			t.Fatalf("user PATH after uninstall = %q, want %q", gotPath, existingPath)
+		}
+
+		// Idempotent second uninstall
+		output, err = f.run(t, []string{"-Uninstall", "-InstallRoot", f.install, "-BinDir", f.bin}, nil)
+		if err != nil {
+			t.Fatalf("second uninstall failed: %v\n%s", err, output)
+		}
+		if !strings.Contains(output, "nothing to remove") {
+			t.Fatalf("expected idempotent nothing-to-remove message, got:\n%s", output)
+		}
+	})
+
+	t.Run("rejects incompatible flags and unmanaged install root", func(t *testing.T) {
+		f := newWindowsFixture(t)
+		if output, err := f.run(t, []string{"-Uninstall", "-Version", "v1.8.1", "-InstallRoot", f.install, "-BinDir", f.bin}, nil); err == nil {
+			t.Fatalf("-Uninstall with -Version unexpectedly succeeded:\n%s", output)
+		}
+
+		if err := os.MkdirAll(f.install, 0o700); err != nil {
+			t.Fatalf("create unmanaged install root: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(f.install, "foreign.txt"), []byte("foreign\n"), 0o600); err != nil {
+			t.Fatalf("write foreign file: %v", err)
+		}
+		if output, err := f.run(t, []string{"-Uninstall", "-InstallRoot", f.install, "-BinDir", f.bin}, nil); err == nil {
+			t.Fatalf("unmanaged install root unexpectedly removed:\n%s", output)
+		}
+		if string(mustReadWindowsFile(t, filepath.Join(f.install, "foreign.txt"))) != "foreign\n" {
+			t.Fatal("foreign file in unmanaged install root was removed")
+		}
+	})
+}
