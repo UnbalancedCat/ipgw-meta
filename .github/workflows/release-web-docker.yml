@@ -176,11 +176,8 @@ jobs:
           set -euo pipefail
           image=ipgw-web:source-smoke
           container=ipgw-web-source-smoke
-          cleanup() {
-            docker rm --force "$container" >/dev/null 2>&1 || true
-            docker image rm "$image" >/dev/null 2>&1 || true
-          }
-          trap cleanup EXIT
+          trap 'docker rm --force "$container" >/dev/null 2>&1 || true
+            docker image rm "$image" >/dev/null 2>&1 || true' EXIT
           docker run --detach --network none --name "$container" "$image" \
             --listen 127.0.0.1:19234 >/dev/null
           for ((attempt=0; attempt<30; attempt++)); do
