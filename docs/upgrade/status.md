@@ -13,11 +13,15 @@
 | v1.5–v1.6 安全自更新与交互打磨 | complete | `ADR-0030` 原子自更新（`ipgw update`）、安装器与自更新实时进度条/速率、慢操作 TTY 进度行、无参智能引导与通俗 `README`（已发布 `v1.5.0`–`v1.6.0`） |
 | v1.7 智慧东大 QR、临时 PNG 与官方短信登录 | `live_verified`（网关 `qr/neu` + `sms`） | `ADR-0032` 已发布 `v1.7.0`：`--qr-provider neu\|wechat`（CLI 默认 `neu`）、`--qr-image` 自动清理私有 PNG、`--method sms` 纯人工图形验证码短信登录均已完成校园网现网闭环验证；`:8800` QR/SMS 保持 `live_unverified` |
 
-完整路线图见 [1.x Roadmap](roadmap.md)，能力矩阵见 [认证能力矩阵](../compatibility/auth-capabilities.md)，现网复核步骤见 [现网验收清单](../operations/daytime-verification-checklist.md)。
+| v1.7.1 安全依赖与构建环境更新 | 已发布 [`v1.7.1`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.7.1) | 升级 Go 1.27、依赖及 CI 构建环境 |
+| v1.8.0 CLI 与共享应用层 | 已发布 [`v1.8.0`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.0) | `profile edit`、`doctor [--probe]`、`logout --all`、`logo`，以及出口绑定、换号策略与凭据提交加固 |
+| `ui-v*` 桌面 GUI 与无头 WebUI | 已发布至 [`ui-v0.1.13-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.13-beta) | 独立 Beta 渠道，提供 GUI、无头 WebUI 与 Docker 镜像。此版本同步出口绑定、换号及自动重连策略，并将 Linux 托盘快控移入高级设置（`BL-016`） |
 
-## 2026-12-02 脱敏现网复核摘要（拟发布 `v1.3.0`）
+完整路线图见 [1.x Roadmap](roadmap.md)，能力矩阵见 [认证能力矩阵](../compatibility/auth-capabilities.md)，历史复核步骤见 [`v1.3.0` 现网验收清单](../operations/daytime-verification-checklist.md)。
 
-> 以下记录基于产品代码提交 `09f00d1`（后续提交仅含文档对齐与 `:8800` QR 合成单测，未修改产品源码），全部不含账号明文、凭据、IP、BSSID 或原始响应。
+## 2026-12-02 脱敏现网复核摘要（`v1.3.0` 与 `v1.7.0`）
+
+> `09f00d1` 对应 `v1.3.0` 的密码、企业微信扫码、Gateway Key、注销及 `:8800` 密码路径复核。`v1.3.0` 标签另含文档对齐和 `:8800` QR 合成测试（`27d2787`）。`5b068e6` 对应 `v1.7.0` 的智慧东大 App 扫码和主动短信登录复核。表中仅记录脱敏结果。
 
 | 提交 | 日期 (UTC) | 平台 | 网络 / SSID | 认证方法 / 功能 | 脱敏结果 | 身份精确匹配 |
 |---|---|---|---|---|---|---|

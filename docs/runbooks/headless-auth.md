@@ -11,9 +11,10 @@ revision: 2026-08-28-r2
 
 - 无人值守网关登录优先使用官方 **Gateway Key**（`ipgw-meta login --method key`，见 [ADR-0029](../architecture/decisions/ADR-0029-gateway-key-auth.md)），并通过 `env` 或权限受限文件（`0600` / 当前用户 ACL）provider 托管 Key；避免在无头服务器上保存校园统一身份认证（CAS）主密码，且不要把 Key 或密码放进命令行参数。注意：`--method key` 仅用于网关登录，不建立 `:8800` 自助服务会话。
 - 需要访问 `:8800` 自助服务（`account` / `session`）或未配置 Gateway Key 时，可使用 `password` 方法并通过 `env` 或权限受限文件 provider 提供凭据；不要把密码放进命令行参数。
-- SSH 且存在真实 TTY、终端能够完整呈现二维码时，可显式执行 `ipgw-meta login --method qr`，直接在终端扫码；不要求远端或本机存在 GUI。
-- 如果终端尺寸、字体、颜色、复用器或转录策略导致二维码无法安全呈现，应停止该轮；在可信本地 TTY 重试或使用官方门户，不复制 QR payload、不生成图片文件，也不转发到聊天或日志。
-- systemd、管道、CI、JSON 模式及 stdin/stderr 不具备安全终端呈现条件时，不尝试 QR。
+- 在安全的 SSH TTY 中运行 `ipgw-meta login --method qr` 可直接在终端扫码。`--qr-provider neu` 使用智慧东大 App，`--qr-provider wechat` 使用企业微信或微信。省略时使用 profile 的默认渠道，再回退到 `neu`。
+- 终端无法清晰显示二维码时，可加 `--qr-image`，按 stderr 给出的路径在可信环境打开私有临时 PNG。该文件在成功、失败、过期或取消后自动删除。若无法私下查看，请改用可信本地 TTY 或官方门户，避免复制二维码内容、转发图片或录入日志。
+- 官方主动短信登录使用 `ipgw-meta login --method sms`，需要人类 TTY 和能查看私有临时图形验证码图片的环境。按提示输入绑定手机号、图形验证码和收到的 6 位短信验证码。CLI 会在图形验证码输入完成或取消后删除图片，输入值仅在内存中使用。
+- QR 和主动短信都要求 stdin、stderr 连接真实终端并使用人类输出。systemd、CI 和其他无交互环境应选择 Gateway Key 或托管密码。
 - OS keyring 只适用于已正确解锁并可访问相应用户会话的环境；服务器默认不假定 keyring 可用。
 
 ## HEADLESS-002：非 TTY 挑战行为
@@ -25,7 +26,7 @@ revision: 2026-08-28-r2
 3. stderr 给出脱敏的人类指引；JSON stdout 只给稳定 `interaction_required` envelope；
 4. 立即以退出码 `7` 结束，`retryable` 默认 `false`，明确说明“需要安全 TTY 或官方门户”；不得只提示“打开浏览器”而假定设备有 GUI。
 
-脚本应依据错误 code/退出码分支，不匹配本地化 message。自动重试 `interaction_required` 会制造噪声且不能解决人工挑战。
+密码或扫码登录后出现的被动短信 OTP 仍为 `detected_only`，识别后返回 `interaction_required`，由用户通过官方门户处理。主动短信登录是独立的显式交互入口。脚本应按错误 code 或退出码分支，遇到 `interaction_required` 停止自动重试。
 
 ## HEADLESS-003：systemd 建议
 
@@ -42,13 +43,14 @@ revision: 2026-08-28-r2
 | exit 0 / offline status | 命令成功；offline 本身不是错误 |
 | exit 3 / `network` | 检查网络、DNS、系统时间与 TLS；不要启用 HTTP 降级 |
 | exit 4 / `authentication` | 停止自动重试，核对凭据或由用户处理账号状态 |
-| exit 5 / `session_conflict` | 人工确认目标账号；仅显式 switch 才允许注销现有会话 |
+| exit 5 / `session_conflict` | 人工确认目标账号，再用 `login --switch` 执行一次切换。`logout-current` profile 策略可为后续登录授权切换 |
 | exit 6 / `protocol_changed` | 保留脱敏版本/网络信息并上报；不得猜测页面或绕过验证 |
-| exit 7 / `interaction_required` | 转到安全 TTY 或官方门户；OTP 当前仅 detected-only |
+| exit 7 / `interaction_required` | 显式 QR 或主动短信需要安全 TTY。被动 OTP 和设备验证交由官方门户处理 |
 | exit 130 | 用户取消或 context 取消，不应当作认证失败重试 |
 
 ## HEADLESS-005：安全排障清单
 
+- 先运行 `ipgw-meta doctor` 离线检查版本、配置、profile 凭据托管就绪度、本机 IPv4 和绑定，检查过程不读取明文凭据。要验证网关连通性，用 `ipgw-meta doctor --probe` 额外执行一次匿名只读 status 探测。脚本可加 `--json`，仅有警告时退出码仍为 `0`。
 - **TUN / VPN 代理导致 `operation timed out`（退出码 `3`）**：`IPGW-Meta` 默认绕过应用层系统代理（`Proxy: nil`），但无法也绝不暗中绕过三层 TUN 虚拟网卡与 Fake-IP DNS。若环境运行 Clash / Mihomo 等 TUN 代理，请在代理配置中将 `+.neu.edu.cn` 加入 `dns.fake-ip-filter`，并在 `rules` 顶部添加 `DOMAIN-SUFFIX,neu.edu.cn,DIRECT`。
 - **自有路由器（AP / NAT 模式）**：产品不限制 Wi-Fi SSID 名称；NAT 模式下网关会话按路由器 WAN 口 IP 共享，若路由器改写 HTTP 跳转导致 `ac_id` 发现失败（退出码 `6`），可改用 `--method key`。
 - 只记录程序版本、操作系统、网络类型、有无 TTY、认证方法、错误 code、challenge kind 与发生时间。提交排障信息前遵守 [安全边界（SEC-SECRET-001 / SEC-LOG-001）](../architecture/security.md#sec-secret-001秘密定义与禁止落盘)，不得记录或上报原始认证材料、Cookie、ticket、Key 或完整认证 URL。

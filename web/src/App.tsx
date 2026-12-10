@@ -1826,7 +1826,7 @@ export default function App() {
         <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="font-medium">内置协议内核 (SDK / CLI)</span>
-            <span className="font-mono text-muted-foreground">{auth.core_version || "v1.7.0"}</span>
+            <span className="font-mono text-muted-foreground">{auth.core_version || "v1.8.0"}</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {updateInfo?.core.error ? (

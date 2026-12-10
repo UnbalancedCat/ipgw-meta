@@ -41,7 +41,7 @@ IPGW-Meta 是原版 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的新一代�
 
 ## 桌面客户端与 WebUI / Docker
 
-桌面客户端 (`ipgw-gui`) 与无头 WebUI (`ipgw-web`) 使用独立版本线 `ui-v*`，详细功能、API 与反向代理说明请参阅 [**WebUI 与桌面端参考**](docs/reference/webui.md)。
+桌面客户端（`ipgw-gui`）与无头 WebUI（`ipgw-web`）使用独立版本线 `ui-v*`，当前版本为 [`ui-v0.1.13-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.13-beta)。功能、API 与反向代理说明见 [WebUI 与桌面端参考](docs/reference/webui.md)。
 
 ### 界面预览
 
@@ -98,25 +98,37 @@ IPGW-Meta 是原版 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的新一代�
 
 ### 1. 一键安装与卸载（自动校验 SHA256，不影响已有 CLI）
 
-**Windows (PowerShell)：**
+预构建 GUI 与 WebUI 均支持 Windows x64 和 macOS Apple Silicon。Linux GUI 支持 x64，Linux WebUI 支持 x64 和 ARM64。
+
+**Windows（PowerShell）**
+
 ```powershell
-# 安装桌面客户端 ipgw-gui（如需安装 WebUI 可加 -Component web 或 -Component all）
+# 安装桌面客户端 ipgw-gui
 irm https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.ps1 | iex
 
-# 卸载（也可直接在 Windows「设置 → 应用 → 已安装的应用」中卸载，默认保留共享配置与凭据）
+# 仅安装 WebUI。将 web 改为 all 可同时安装 GUI 和 WebUI
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.ps1))) -Component web
+
+# 卸载。也可在「设置 → 应用 → 已安装的应用」中操作，默认保留共享配置与凭据
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.ps1))) -Uninstall -Component all
 ```
 
-**Linux / macOS：**
+**Linux / macOS**
+
 ```shell
-# 安装桌面客户端 ipgw-gui（如需安装 WebUI 可加 --component web 或 all）
+# 安装桌面客户端 ipgw-gui
 curl -fsSL https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.sh | bash
 
-# 卸载（默认保留 config.yaml 与系统钥匙串；加 --purge-ui-data 可同时清理 UI 偏好与日志）
+# 仅安装 WebUI。将 web 改为 all 可同时安装 GUI 和 WebUI
+curl -fsSL https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.sh | bash -s -- --component web
+
+# 卸载。默认保留 config.yaml 与系统钥匙串，加 --purge-ui-data 可同时清理 UI 偏好与日志
 curl -fsSL https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.sh | bash -s -- --uninstall --component all
 ```
 
-> Debian / Ubuntu 桌面环境默认自动下载并安装 `ipgw-gui-linux-amd64.deb`（安装至 `/usr/bin/ipgw-gui` 并内置 GTK4 / WebKitGTK 运行依赖与 `/etc/apparmor.d/ipgw-gui` 配置，解决 Ubuntu 24.04+ AppArmor `userns` 沙箱限制，同时自动清理旧版用户级菜单残留）；非 Debian 发行版或显式指定 `--bin-dir` 时回退至 `.tar.gz`。
+在 Debian / Ubuntu 上，安装器默认通过 APT 安装 `ipgw-gui-linux-amd64.deb` 到 `/usr/bin/ipgw-gui`，由 APT 安装 GTK4 / WebKitGTK 运行依赖。包内的 AppArmor 配置供 Ubuntu 24.04+ 的 WebKitGTK 沙箱使用。显式指定 `--bin-dir` 或缺少 APT 时使用 `.tar.gz`。
+
+首次打开预发布版可能遇到 Windows SmartScreen 或 macOS Gatekeeper。核对发布页的 `SHA256SUMS` 后，Windows 可在 SmartScreen 选择「更多信息 → 仍要运行」，macOS 可在「系统设置 → 隐私与安全性」选择「仍要打开」。
 
 ### 2. NAS / 软路由 Docker Compose 部署（默认端口 `19234`）
 
@@ -127,35 +139,63 @@ cp .env.example .env   # 编辑 .env 设置强随机 IPGW_WEB_TOKEN
 docker compose up -d
 ```
 
-> 推荐 `network_mode: host`，容器可直接枚举宿主机真实多网卡并执行自动重连；通过极空间 / 群晖自带远程访问或 Caddy / Nginx 反向代理访问时，可开启 `IPGW_WEB_TRUST_PROXY=true` 或登录后在「设置与安全」热配置并持久化至 `/data/ipgw-web.yaml`。详见 [**WebUI 与桌面端参考**](docs/reference/webui.md)。
+> 推荐 `network_mode: host`，容器可直接枚举宿主机网卡并执行自动重连。通过极空间 / 群晖远程访问或 Caddy / Nginx 反向代理访问时，可用 `IPGW_WEB_TRUST_PROXY` 和 `IPGW_WEB_TRUSTED_PROXIES` 配置受信任代理。留空相关环境变量时，可在「设置与安全」热配置并保存至 `/data/ipgw-web.yaml`。见 [Docker 部署说明](docs/dockerhub.md)。
 
 ---
 
 ## 命令行客户端（CLI）
 
-命令行客户端使用 `v1.x` 稳定版本线，完整子命令、参数与脚本用法请参阅 [**CLI 参考**](docs/reference/cli.md) 与 [**JSON CLI 参考**](docs/reference/json-cli.md)。
+命令行客户端使用 `v1.x` 稳定版本线，当前版本为 [`v1.8.0`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.0)。完整命令和脚本用法见 [CLI 参考](docs/reference/cli.md) 与 [JSON CLI 参考](docs/reference/json-cli.md)。
 
 ### 一键安装 CLI
 
-**Windows (PowerShell)：**
+#### Windows（PowerShell）
+
 ```powershell
 irm https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.ps1 | iex
 ```
 
-**Linux / macOS：**
-```shell
-curl -fsSL https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.sh | bash
+默认按当前用户安装，安装根目录为 `%LOCALAPPDATA%\Programs\IPGW-Meta`，命令入口目录为 `%LOCALAPPDATA%\IPGW-Meta\bin`。安装器会将命令入口目录加入用户 `PATH`。
+
+使用自定义参数时，以脚本块调用安装器。
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.ps1))) -InstallRoot "$env:LOCALAPPDATA\Programs\IPGW-Meta-Custom" -BinDir "$env:LOCALAPPDATA\IPGW-Meta-Custom\bin"
 ```
 
-> 无法连接 GitHub 需要离线安装，请参阅 [离线安装手册](docs/operations/offline-install.md)。
+下载 `.ps1` 文件后直接运行时，以本机 PowerShell 执行策略为准。可用 `Get-ExecutionPolicy -List` 查看策略。若 `RemoteSigned` 阻止运行，核对脚本 SHA-256 后用 `Unblock-File -LiteralPath .\install.ps1` 解除下载标记。
+
+#### Linux / macOS
+
+**个人安装（推荐，免 sudo）**
+
+```shell
+curl -fsSL https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.sh | bash -s -- --install-root "$HOME/.local/share/ipgw-meta" --bin-dir "$HOME/.local/bin"
+```
+
+请确保 `~/.local/bin` 在 `PATH` 中。可在 shell 启动文件中加入 `export PATH="$HOME/.local/bin:$PATH"`。
+
+**系统安装（全局 `/usr/local`）**
+
+```shell
+curl -fsSL https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.sh | sudo bash
+```
+
+`sudo` 必须在管道右侧，让执行安装的 `bash` 有权写入 `/usr/local/lib/ipgw-meta` 和 `/usr/local/bin`。
+
+> 无法连接 GitHub，或在 macOS 上遇到临时目录路径错误时，见 [离线安装与路径说明](docs/operations/offline-install.md)。
 
 ### CLI 常用命令速览
 
 ```shell
 ipgw-meta profile add campus --username <你的学号> --default   # 记住账号（加密存入系统凭据库）
+ipgw-meta profile edit campus --rotate-credential   # 在 TTY 中轮换凭据
 ipgw-meta login                     # 密码登录（-m qr 终端扫码，-m sms 短信登录，-m key 免密登录）
 ipgw-meta status                    # 查看当前在线状态
-ipgw-meta logout                    # 注销下线
+ipgw-meta doctor [--probe]          # 本机脱敏诊断，可选探测网关连通性
+ipgw-meta logout                    # 注销当前出口
+ipgw-meta logout --all              # 注销本机各网卡
+ipgw-meta logo                      # 显示彩虹终端横幅
 ipgw-meta account                   # 查看套餐流量、时长与余额（支持 usage / bills / recharges）
 ipgw-meta session list              # 查看全部在线设备（踢下线：ipgw-meta session kick <SID> / -a）
 ipgw-meta update                    # 一键校验并安全升级 CLI

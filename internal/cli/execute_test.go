@@ -486,6 +486,7 @@ func TestModernHelpShowsOnlyFixedTree(t *testing.T) {
 		"network <list|scan>",
 		"profile <list|show|add|edit|default|remove|migrate>",
 		"doctor [--probe]",
+		"logo [--style pixel|shade|ascii|all]",
 	} {
 		if !strings.Contains(stdout.String(), expected) {
 			t.Errorf("help missing %q:\n%s", expected, stdout.String())
