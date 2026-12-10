@@ -394,10 +394,12 @@ if ((uninstall == 1)); then
     fi
 
     removed_any=0
-    for entry in "${managed_entries[@]}"; do
-        rm -f -- "$entry"
-        removed_any=1
-    done
+    if (( ${#managed_entries[@]} > 0 )); then
+        for entry in "${managed_entries[@]}"; do
+            rm -f -- "$entry"
+            removed_any=1
+        done
+    fi
     if ((has_install_root == 1)); then
         rm -rf -- "$install_root"
         removed_any=1
