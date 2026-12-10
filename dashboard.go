@@ -513,6 +513,10 @@ func (s *DashboardSession) snapshotLocked(ctx context.Context) (*dashboard.HomeS
 }
 
 func (s *DashboardSession) fetchHomeLocked(ctx context.Context) (*dashboard.HomeSnapshot, error) {
+	invalidate := func() {
+		s.cached = nil
+		s.cachedAt = time.Time{}
+	}
 	homeURL := s.client.dashboardURL(dashboardHomePath)
 	authRedirect := false
 	httpClient := s.client.newHTTPClient(s.client.dashboardHomeRedirectPolicy(&authRedirect))
@@ -520,19 +524,23 @@ func (s *DashboardSession) fetchHomeLocked(ctx context.Context) (*dashboard.Home
 
 	data, _, err := s.client.doDashboardRequest(ctx, httpClient, http.MethodGet, homeURL, nil, "", htmlResponseLimit, "dashboard_home")
 	if authRedirect {
+		invalidate()
 		return nil, newError(CodeAuthentication, "dashboard session requires authentication", false, nil)
 	}
 	if err != nil {
+		invalidate()
 		return nil, err
 	}
 	snapshot, parseErr := dashboard.ParseHome(data)
 	if parseErr != nil {
+		invalidate()
 		if errors.Is(parseErr, dashboard.ErrAuthRequired) {
 			return nil, newError(CodeAuthentication, "dashboard session requires authentication", false, nil)
 		}
 		return nil, protocolError("dashboard_home", "dashboard home page format is not recognized")
 	}
 	if snapshot.Basic.Username != s.expectedUsername {
+		invalidate()
 		mismatch := newError(CodeAuthentication, "dashboard authenticated a different account", false, nil)
 		mismatch.Details.ExpectedUser = s.expectedUsername
 		mismatch.Details.ActualUser = snapshot.Basic.Username
@@ -551,18 +559,12 @@ func (s *DashboardSession) kickIDsLocked(ctx context.Context, ids []string) (Ses
 	for _, sid := range ids {
 		if err := ctx.Err(); err != nil {
 			cancelErr := wrapError(CodeNetwork, "session kick was canceled", true, err)
-			if firstErr == nil {
-				firstErr = cancelErr
-			}
-			return result, firstErr
+			return result, cancelErr
 		}
 		err := s.kickOneLocked(ctx, sid)
 		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				if firstErr == nil {
-					firstErr = err
-				}
-				return result, firstErr
+				return result, err
 			}
 			itemErr := toPublicError(err)
 			result.Items = append(result.Items, SessionKickItem{

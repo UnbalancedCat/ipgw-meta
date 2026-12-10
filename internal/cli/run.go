@@ -105,10 +105,17 @@ func (r commandRuntime) runMeta(ctx context.Context, args []string) int {
 		if containsHelpFlag(args[1:]) {
 			return r.renderMetaHelp("logout")
 		}
-		if len(args) != 1 {
-			return r.render.failure("logout", invalidArgument(fmt.Errorf("logout takes no positional arguments")))
+		return r.runLogout(ctx, args[1:])
+	case "doctor":
+		if containsHelpFlag(args[1:]) {
+			return r.renderMetaHelp("doctor")
 		}
-		return r.runLogout(ctx)
+		return r.runDoctor(ctx, args[1:])
+	case "logo":
+		if containsHelpFlag(args[1:]) {
+			return r.renderMetaHelp("logo")
+		}
+		return r.runLogo(args[1:])
 	case "session":
 		if containsHelpFlag(args[1:]) {
 			return r.renderMetaHelp("session")
@@ -276,7 +283,7 @@ func (r commandRuntime) runLegacy(ctx context.Context, args []string) int {
 		if len(args) != 1 {
 			return r.render.failure("logout", invalidArgument(fmt.Errorf("logout takes no positional arguments")))
 		}
-		return r.runLogout(ctx)
+		return r.runLogout(ctx, nil)
 	case "test", "status":
 		if containsHelpFlag(args[1:]) {
 			return r.renderLegacyHelp("")

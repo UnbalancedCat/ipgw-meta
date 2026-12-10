@@ -96,6 +96,9 @@ func (c *Client) Login(ctx context.Context, request LoginRequest) (result LoginR
 			conflict.Details.ActualUser = status.Username
 			return LoginResult{}, conflict
 		}
+		if err := validateLoginDependencies(request); err != nil {
+			return LoginResult{}, err
+		}
 		if _, err := c.logoutOnline(ctx, client, status.Username); err != nil {
 			return LoginResult{}, err
 		}
@@ -127,7 +130,11 @@ func (c *Client) Login(ctx context.Context, request LoginRequest) (result LoginR
 	if capture.ticket != "" {
 		return c.finishActivation(ctx, client, request.Method, request.ExpectedUsername, acID, capture.ticket)
 	}
-	page, err := cas.ParsePage(response.Request.URL, pageData)
+	baseURL := loginURL
+	if response != nil && response.Request != nil && response.Request.URL != nil {
+		baseURL = response.Request.URL
+	}
+	page, err := cas.ParsePage(baseURL, pageData)
 	if err != nil {
 		return LoginResult{}, wrapError(CodeProtocolChanged, "CAS login page could not be parsed", false, err)
 	}
@@ -368,12 +375,8 @@ func (c *Client) pollCASQR(ctx context.Context, client *http.Client, operation s
 		case cas.PollExpired:
 			return "", terminalQRExpiredError(method)
 		case cas.PollPending:
-			timer := time.NewTimer(c.pollInterval)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return "", ctx.Err()
-			case <-timer.C:
+			if err := c.waitPollInterval(ctx, deadline, method); err != nil {
+				return "", err
 			}
 		}
 	}
@@ -446,22 +449,86 @@ func (c *Client) pollNEUAppQR(ctx context.Context, client *http.Client, operatio
 				c.emit(ctx, EventInteractionNeeded, operation, "qr_scanned", "")
 				scannedNotified = true
 			}
-			timer := time.NewTimer(c.pollInterval)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return "", ctx.Err()
-			case <-timer.C:
+			if err := c.waitPollInterval(ctx, deadline, method); err != nil {
+				return "", err
 			}
 		case cas.PollPending:
-			timer := time.NewTimer(c.pollInterval)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return "", ctx.Err()
-			case <-timer.C:
+			if err := c.waitPollInterval(ctx, deadline, method); err != nil {
+				return "", err
 			}
 		}
+	}
+}
+
+func validateLoginDependencies(request LoginRequest) error {
+	switch request.Method {
+	case AuthMethodPassword:
+		if isNilInterface(request.Credentials) {
+			return newError(CodeConfig, "password login requires a credential provider", false, nil)
+		}
+	case AuthMethodKey:
+		if isNilInterface(request.Credentials) {
+			return newError(CodeConfig, "gateway key login requires a credential provider", false, nil)
+		}
+	case AuthMethodTerminalQR:
+		if isNilInterface(request.Interactions) {
+			return interactionError(request.Method, InteractionDetails{
+				Challenge:      ChallengeQRApproval,
+				Capability:     []CapabilityStatus{CapabilityObservedAnonymous, CapabilitySyntheticCovered, CapabilityLiveUnverified},
+				SessionBinding: interactionSessionCASSession,
+				ResumeMode:     interactionResumeRetryInTTY,
+				TTYRequired:    true,
+				HelpID:         interactionHelpQR,
+			}, "terminal QR login requires an interactive QR presenter")
+		}
+	case AuthMethodSMS:
+		if isNilInterface(request.SMSInteractions) {
+			return interactionError(request.Method, InteractionDetails{
+				Challenge:      ChallengeSMSOTP,
+				Capability:     []CapabilityStatus{CapabilityObservedAnonymous, CapabilitySyntheticCovered, CapabilityLiveUnverified},
+				SessionBinding: interactionSessionCASSession,
+				ResumeMode:     interactionResumeRetryInTTY,
+				TTYRequired:    true,
+				HelpID:         "AUTH-SMS-001",
+			}, "SMS login requires an interactive SMS handler")
+		}
+	}
+	return nil
+}
+
+func (c *Client) waitPollInterval(ctx context.Context, deadline time.Time, method AuthMethod) error {
+	remaining := deadline.Sub(c.now())
+	if remaining <= 0 {
+		return terminalQRExpiredError(method)
+	}
+	wait := c.pollInterval
+	if wait < 0 {
+		wait = 0
+	}
+	if wait > remaining {
+		wait = remaining
+	}
+	if wait == 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+			if !c.now().Before(deadline) {
+				return terminalQRExpiredError(method)
+			}
+			return nil
+		}
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		if !c.now().Before(deadline) {
+			return terminalQRExpiredError(method)
+		}
+		return nil
 	}
 }
 

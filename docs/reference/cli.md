@@ -29,7 +29,7 @@ ipgw mode -h | --help
 ipgw-meta
   status
   login [-m|--method password|qr|sms|key] [--qr-provider neu|wechat] [--qr-image] [-s|--switch]
-  logout
+  logout [-a|--all] [-y|--yes]
   session
     list [-m|--method password|qr|sms] [--qr-provider neu|wechat] [--qr-image]
     kick [<id>...] [-a|--all] [-y|--yes] [-m|--method password|qr|sms] [--qr-provider neu|wechat] [--qr-image]
@@ -45,9 +45,12 @@ ipgw-meta
     list
     show [NAME]
     add NAME ...
+    edit NAME [--username USER] [--network-bind-ip IPv4|--clear-bind-ip] [--switch refuse|logout-current] [--qr-provider neu|wechat|--clear-qr-provider] [--credential-provider PROVIDER] [--credential-ref REF] [--rotate-credential] [--default]
     default NAME
     remove NAME
     migrate [-y|--yes] [--credential PROFILE=PROVIDER]
+  doctor [--probe]
+  logo [--style pixel|shade|ascii|all]
   update [--check] [-y|--yes]
   help [command]
 ```
@@ -58,7 +61,11 @@ ipgw-meta
 
 `ipgw-legacy` 在 1.x 同步支持 `kick [-u USER] [-p PASS] [<id>...] [-a|--all] [--yes]` 与 `info [-u USER] [-p PASS] [-a|--all] [-i|--package] [-d|--device] [-l|--log N] [-b|--bill N] [-r|--recharge N]`：无参数 `info` 保持本地只读 `status`，`info -a` 回归原版 `neucn/ipgw` 语义（在单次自助服务会话中查询账户套餐、在线设备与第 1 页明细/账单/缴费记录；多网卡扫描请使用 `ipgw-meta network scan`）。
 
-`network list` 只枚举本地 UP、非 loopback IPv4；`network scan` 才对候选地址组合调用 status。
+`network list` 只枚举本地 UP、非 loopback IPv4；`network scan` 才对候选地址组合调用 status。单网卡超时仅记入该项错误，不中断整次扫描；父上下文取消时立即中止。
+
+`logout [-a|--all] [-y|--yes]` 默认注销当前解析目标；使用 `--all` 时不可与全局 `--bind-ip` 混用，按本机可用 IPv4 去重逐项注销并完整报告每项成败（账号名下其他设备仍由 `session kick --all` 管理）。网卡枚举失败或无活跃 IPv4 时直接报错不回退默认路由；非 TTY 或 `--json` 模式强制要求 `--yes`，人类 TTY 未传 `--yes` 时在 stderr 确认（拒绝返回退出码 `130`）；存在任一失败返回首个失败对应的非零退出码。
+
+`doctor [--probe]` 输出脱敏诊断报告（版本、配置、Profile 托管类型与静态就绪度、活跃 IPv4 与绑定检查）。默认纯离线只读且绝不读取明文凭据；仅显式 `--probe` 时发起一次匿名只读 `status` 探测。仅存在 `fail` 项时返回首个失败对应的非零退出码（配置类 `2`、网络类 `3`），`warn` 项仍返回 `0`。
 
 `network scan --scope all|bound` 默认 all，保持枚举全部地址后逐项 status 的行为。bound 要求命令中显式有效的 `--bind-ip IPv4`，不能从 profile 补齐；枚举必须恰有一个匹配项，随后仅探测该项。缺失、无匹配、重复匹配、非法 scope 在请求前返回现有 invalid_argument，取消沿用取消分类；不回退到 all。全局 --bind-ip 本身不缩小扫描范围。产品 JSON 仍使用现有 results 数组。
 
@@ -88,6 +95,8 @@ ipgw-meta
 ## CLI-STREAM-001：输出通道
 
 人类模式为默认。业务结果写 stdout；提示、二维码、警告和脱敏诊断写 stderr。v1.4 起人类模式采用无右框开放表格与对齐键值块（基于 Unicode East Asian Width 计算宽度并将中文/变宽列固定置尾，避免非 2:1 字体错位），且仅在安全 TTY、非 `TERM=dumb` 且未设置 `NO_COLOR` 时启用克制语义配色；非 TTY / 管道 / `--json` 自动纯文本。`--json` 时 stdout 恰好包含一个以换行结尾的 JSON envelope；stderr 不得混入 JSON 或秘密。取消、参数解析错误和启动期失败也遵循同一规则。
+
+启用配色且 stdout 连接终端时，顶层 ipgw-meta 帮助、doctor 报告和 update 结果前会显示彩色横幅。COLUMNS 指定终端列数，默认 80 列，少于 60 列时显示单行版本标题。
 
 ## CLI-EXIT-001：稳定退出码
 
@@ -139,7 +148,7 @@ ipgw-meta profile add campus-prompt \
 
 file provider 的路径应使用绝对路径。迁移命令强制绝对路径；普通 profile 虽可把相对引用解释为 BaseDir 下路径，也不建议依赖这一行为。Unix credential 文件不得授予 group/other 或 execute 权限；Windows 必须通过当前用户 ACL 检查。profile YAML 只记录引用。
 
-`profile list`、`profile show [NAME]` 和 `profile remove NAME` 分别用于枚举、查看和删除。remove 不删除 keyring 项、环境变量或 credential file，防止在共享 provider 场景误删秘密；需要时由用户在对应 provider 中单独清理。
+`profile list`、`profile show [NAME]`、`profile edit NAME` 和 `profile remove NAME` 分别用于枚举、查看、原地修改和删除。`profile edit NAME` 仅修改显式传入的字段，支持 `--clear-bind-ip` 与 `--clear-qr-provider` 显式清除可选绑定；普通字段编辑保留原凭据引用且不触碰凭据后端；显式 `--rotate-credential` 或切换至 `keyring` 时要求人类 TTY 隐藏输入，生成新不透明引用写入回读后再原子提交配置，提交成功后尽力清理旧 keyring 项。remove 不删除 keyring 项、环境变量或 credential file，防止在共享 provider 场景误删秘密；需要时由用户在对应 provider 中单独清理。
 
 ### 迁移旧配置
 

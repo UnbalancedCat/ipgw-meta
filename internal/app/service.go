@@ -11,26 +11,69 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
 	"github.com/UnbalancedCat/ipgw-meta/internal/config"
 	"github.com/UnbalancedCat/ipgw-meta/internal/transport"
 )
 
+// BindPolicy controls how outbound IPv4 selection interacts with profile bind_ip.
+type BindPolicy uint8
+
+const (
+	// BindInherit preserves legacy behavior: explicit BindIP wins; empty BindIP
+	// falls back to profile.Network.BindIP.
+	BindInherit BindPolicy = iota
+	// BindDefaultRoute forces the system default route and ignores profile.Network.BindIP.
+	BindDefaultRoute
+	// BindExplicitIP requires a non-empty BindIP and never falls back to profile.Network.BindIP.
+	BindExplicitIP
+)
+
+// SwitchPolicyOverride controls how Login resolves account switching relative
+// to profile.Switch.
+type SwitchPolicyOverride uint8
+
+const (
+	// SwitchInherit preserves legacy behavior: options.Switch==true or
+	// profile.Switch==logout-current enables switching.
+	SwitchInherit SwitchPolicyOverride = iota
+	// SwitchForceRefuse refuses switching even if profile.Switch is logout-current.
+	SwitchForceRefuse
+	// SwitchForceLogout enables switching regardless of profile.Switch.
+	SwitchForceLogout
+)
+
 type RequestOptions struct {
-	Profile string
-	BindIP  string
+	Profile    string
+	BindIP     string
+	BindPolicy BindPolicy
 }
 
 type LoginOptions struct {
 	RequestOptions
 	Switch           bool
+	SwitchPolicy     SwitchPolicyOverride
 	Method           ipgw.AuthMethod
 	QRProvider       ipgw.QRProvider
 	Interactions     ipgw.InteractionHandler
 	SMSInteractions  ipgw.SMSInteractionHandler
 	ExpectedUsername string
 	Credentials      ipgw.CredentialProvider
+}
+
+type LogoutAllItem struct {
+	Interface ipgw.Interface
+	Outcome   ipgw.LogoutOutcome
+	Status    *ipgw.Status
+	Error     error
+}
+
+type LogoutAllResult struct {
+	Items     []LogoutAllItem
+	Succeeded int
+	Failed    int
 }
 
 type DashboardOptions struct {
@@ -55,11 +98,13 @@ type DashboardSession interface {
 }
 
 type Service struct {
-	Paths    config.Paths
-	Store    *config.Store
-	Input    *os.File
-	Output   io.Writer
-	decorate func(http.RoundTripper) http.RoundTripper
+	Paths     config.Paths
+	Store     *config.Store
+	Input     *os.File
+	Output    io.Writer
+	decorate  func(http.RoundTripper) http.RoundTripper
+	exitMu    sync.Mutex
+	exitLocks map[string]chan struct{}
 }
 
 type resolvedLoginTarget struct {
@@ -90,7 +135,7 @@ func (s *Service) Status(ctx context.Context, options RequestOptions) (ipgw.Stat
 	if err != nil {
 		return ipgw.Status{}, configError(err)
 	}
-	client, err := s.client(options.BindIP, profile.Network.BindIP)
+	client, _, err := s.clientForOptions(options, profile.Network.BindIP)
 	if err != nil {
 		return ipgw.Status{}, configError(err)
 	}
@@ -111,14 +156,17 @@ func (s *Service) Login(ctx context.Context, options LoginOptions) (ipgw.LoginRe
 		return ipgw.LoginResult{}, configError(err)
 	}
 	profile := target.Profile
-	client, err := s.client(options.BindIP, profile.Network.BindIP)
+	client, exitKey, err := s.clientForOptions(options.RequestOptions, profile.Network.BindIP)
 	if err != nil {
 		return ipgw.LoginResult{}, configError(err)
 	}
-	switchPolicy := ipgw.SwitchRefuse
-	if options.Switch || profile.Switch == config.SwitchLogoutCurrent {
-		switchPolicy = ipgw.SwitchLogoutExisting
+	unlock, err := s.lockExit(ctx, exitKey)
+	if err != nil {
+		return ipgw.LoginResult{}, &ipgw.Error{Code: ipgw.CodeNetwork, Message: "login was canceled while waiting for another session change", Retryable: true, Cause: err}
 	}
+	defer unlock()
+
+	switchPolicy := resolveSwitchPolicy(options, profile.Switch)
 	method := options.Method
 	if method == "" {
 		method = ipgw.AuthMethodPassword
@@ -264,15 +312,94 @@ func (s *Service) Logout(ctx context.Context, options RequestOptions) (ipgw.Logo
 	if err != nil {
 		return ipgw.LogoutResult{}, configError(err)
 	}
-	client, err := s.client(options.BindIP, profile.Network.BindIP)
+	client, exitKey, err := s.clientForOptions(options, profile.Network.BindIP)
 	if err != nil {
 		return ipgw.LogoutResult{}, configError(err)
 	}
+	unlock, err := s.lockExit(ctx, exitKey)
+	if err != nil {
+		return ipgw.LogoutResult{}, &ipgw.Error{Code: ipgw.CodeNetwork, Message: "logout was canceled while waiting for another session change", Retryable: true, Cause: err}
+	}
+	defer unlock()
 	return client.Logout(ctx)
 }
 
+// LogoutAll enumerates usable local IPv4 interfaces, deduplicates them by
+// canonical IPv4 address, and logs out each interface sequentially. Interface
+// enumeration failures or an empty usable interface list fail explicitly
+// without falling back to the system default route.
+func (s *Service) LogoutAll(ctx context.Context) (LogoutAllResult, error) {
+	if err := ctx.Err(); err != nil {
+		return LogoutAllResult{}, err
+	}
+	ifaces, err := s.ListInterfaces(ctx)
+	if err != nil {
+		return LogoutAllResult{}, err
+	}
+	targets := deduplicateInterfaces(ifaces)
+	if len(targets) == 0 {
+		return LogoutAllResult{}, &ipgw.Error{
+			Code:      ipgw.CodeNetwork,
+			Message:   "no usable IPv4 interfaces found",
+			Retryable: false,
+		}
+	}
+	result := LogoutAllResult{
+		Items: make([]LogoutAllItem, 0, len(targets)),
+	}
+	var firstErr error
+	for _, iface := range targets {
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
+		res, logoutErr := s.Logout(ctx, RequestOptions{
+			BindPolicy: BindExplicitIP,
+			BindIP:     iface.IP.String(),
+		})
+		if logoutErr != nil {
+			if ctx.Err() != nil {
+				return result, ctx.Err()
+			}
+			result.Failed++
+			result.Items = append(result.Items, LogoutAllItem{
+				Interface: iface,
+				Error:     logoutErr,
+			})
+			if firstErr == nil {
+				firstErr = logoutErr
+			}
+			continue
+		}
+		statusCopy := res.Status
+		result.Succeeded++
+		result.Items = append(result.Items, LogoutAllItem{
+			Interface: iface,
+			Outcome:   res.Outcome,
+			Status:    &statusCopy,
+		})
+	}
+	return result, firstErr
+}
+
+func deduplicateInterfaces(ifaces []ipgw.Interface) []ipgw.Interface {
+	seen := make(map[string]struct{}, len(ifaces))
+	out := make([]ipgw.Interface, 0, len(ifaces))
+	for _, iface := range ifaces {
+		if !iface.IP.IsValid() || !iface.IP.Is4() {
+			continue
+		}
+		key := iface.IP.String()
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, iface)
+	}
+	return out
+}
+
 func (s *Service) ListInterfaces(ctx context.Context) ([]ipgw.Interface, error) {
-	client, err := s.client("", "")
+	client, _, err := s.clientForOptions(RequestOptions{BindPolicy: BindDefaultRoute}, "")
 	if err != nil {
 		return nil, configError(err)
 	}
@@ -300,7 +427,7 @@ func (s *Service) OpenDashboard(ctx context.Context, options DashboardOptions) (
 		return nil, configError(err)
 	}
 	profile := target.Profile
-	client, err := s.client(options.BindIP, profile.Network.BindIP)
+	client, _, err := s.clientForOptions(options.RequestOptions, profile.Network.BindIP)
 	if err != nil {
 		return nil, configError(err)
 	}
@@ -345,25 +472,94 @@ func (s *Service) optionalProfile(name string) (config.Profile, string, error) {
 	return cfg.Profile(name)
 }
 
-func (s *Service) client(bindOverride, profileBind string) (*ipgw.Client, error) {
-	bind := bindOverride
-	if bind == "" {
-		bind = profileBind
+func resolveSwitchPolicy(options LoginOptions, profileSwitch config.SwitchPolicy) ipgw.SwitchPolicy {
+	switch options.SwitchPolicy {
+	case SwitchForceRefuse:
+		return ipgw.SwitchRefuse
+	case SwitchForceLogout:
+		return ipgw.SwitchLogoutExisting
+	default:
+		if options.Switch || profileSwitch == config.SwitchLogoutCurrent {
+			return ipgw.SwitchLogoutExisting
+		}
+		return ipgw.SwitchRefuse
 	}
-	var options []ipgw.Option
+}
+
+func resolveBindIP(options RequestOptions, profileBind string) (string, error) {
+	override := strings.TrimSpace(options.BindIP)
+	switch options.BindPolicy {
+	case BindDefaultRoute:
+		if override != "" {
+			return "", fmt.Errorf("default route bind policy cannot be combined with explicit bind IP %q", override)
+		}
+		return "", nil
+	case BindExplicitIP:
+		if override == "" {
+			return "", fmt.Errorf("explicit bind IP policy requires a non-empty IPv4 address")
+		}
+		return override, nil
+	case BindInherit:
+		if override != "" {
+			return override, nil
+		}
+		return strings.TrimSpace(profileBind), nil
+	default:
+		return "", fmt.Errorf("unsupported bind policy %d", options.BindPolicy)
+	}
+}
+
+func (s *Service) lockExit(ctx context.Context, exitKey string) (func(), error) {
+	s.exitMu.Lock()
+	if s.exitLocks == nil {
+		s.exitLocks = make(map[string]chan struct{})
+	}
+	sem, ok := s.exitLocks[exitKey]
+	if !ok {
+		sem = make(chan struct{}, 1)
+		sem <- struct{}{}
+		s.exitLocks[exitKey] = sem
+	}
+	s.exitMu.Unlock()
+
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-sem:
+		return func() { sem <- struct{}{} }, nil
+	}
+}
+
+func (s *Service) client(bindOverride, profileBind string) (*ipgw.Client, error) {
+	c, _, err := s.clientForOptions(RequestOptions{BindIP: bindOverride, BindPolicy: BindInherit}, profileBind)
+	return c, err
+}
+
+func (s *Service) clientForOptions(options RequestOptions, profileBind string) (*ipgw.Client, string, error) {
+	bind, err := resolveBindIP(options, profileBind)
+	if err != nil {
+		return nil, "", err
+	}
+	var clientOpts []ipgw.Option
 	var resolved netip.Addr
+	exitKey := ""
 	if bind != "" {
 		ip, err := netip.ParseAddr(bind)
 		if err != nil || !ip.Is4() {
-			return nil, fmt.Errorf("bind IP %q is not a valid IPv4 address", bind)
+			return nil, "", fmt.Errorf("bind IP %q is not a valid IPv4 address", bind)
 		}
-		options = append(options, ipgw.WithBindIP(ip))
+		clientOpts = append(clientOpts, ipgw.WithBindIP(ip))
 		resolved = ip
+		exitKey = ip.String()
 	}
 	if s.decorate != nil {
-		options = append(options, ipgw.WithRoundTripper(s.decorate(transport.Default(resolved))))
+		clientOpts = append(clientOpts, ipgw.WithRoundTripper(s.decorate(transport.Default(resolved))))
 	}
-	return ipgw.NewClient(options...)
+	client, err := ipgw.NewClient(clientOpts...)
+	if err != nil {
+		return nil, "", err
+	}
+	return client, exitKey, nil
 }
 
 func configError(err error) error {

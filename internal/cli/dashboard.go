@@ -85,6 +85,9 @@ func (r commandRuntime) runAccount(ctx context.Context, args []string) int {
 		if auth.method == ipgw.AuthMethodTerminalQR && (r.render.mode == outputJSON || !r.isTTY) {
 			return r.render.failure(command, terminalQRInteractionRequired())
 		}
+		if auth.method == ipgw.AuthMethodSMS && (r.render.mode == outputJSON || !r.isTTY) {
+			return r.render.failure(command, smsInteractionRequired())
+		}
 		session, err := r.openDashboard(ctx, auth, "", nil)
 		if err != nil {
 			return r.render.failure(command, err)

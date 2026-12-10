@@ -479,11 +479,13 @@ func TestModernHelpShowsOnlyFixedTree(t *testing.T) {
 	}
 	for _, expected := range []string{
 		"-V, --version",
-		"login [-m password|qr|key] [-s]",
+		"login [-m password|qr|sms|key] [-s]",
+		"logout [-a|--all] [-y|--yes]",
 		"session <list|kick>",
 		"account [summary|usage|bills|recharges]",
 		"network <list|scan>",
-		"profile <list|show|add|default|remove|migrate>",
+		"profile <list|show|add|edit|default|remove|migrate>",
+		"doctor [--probe]",
 	} {
 		if !strings.Contains(stdout.String(), expected) {
 			t.Errorf("help missing %q:\n%s", expected, stdout.String())
@@ -913,23 +915,34 @@ func TestQRFailsBeforeGatewayWithoutSafeHumanTTY(t *testing.T) {
 func TestNetworkScanStopsOnCancellationAndDeadline(t *testing.T) {
 	interfaces := syntheticInterfaces()
 	tests := []struct {
-		name      string
-		statusErr error
-		wantExit  int
-		wantCode  ipgw.ErrorCode
+		name           string
+		statusErr      error
+		expireParent   bool
+		wantExit       int
+		wantCode       ipgw.ErrorCode
 	}{
 		{name: "canceled status", statusErr: context.Canceled, wantExit: 130, wantCode: ipgw.CodeNetwork},
-		{name: "deadline status", statusErr: context.DeadlineExceeded, wantExit: 3, wantCode: ipgw.CodeNetwork},
+		{name: "parent deadline exceeded", statusErr: context.DeadlineExceeded, expireParent: true, wantExit: 3, wantCode: ipgw.CodeNetwork},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			ctx := context.Background()
+			var cancel context.CancelFunc
+			if test.expireParent {
+				ctx, cancel = context.WithDeadline(context.Background(), time.Now().Add(15*time.Millisecond))
+				defer cancel()
+			}
 			gateway := &recordingGateway{
 				interfaces: interfaces,
-				statusFunc: func(context.Context, app.RequestOptions) (ipgw.Status, error) {
+				statusFunc: func(callCtx context.Context, _ app.RequestOptions) (ipgw.Status, error) {
+					if test.expireParent {
+						<-callCtx.Done()
+						return ipgw.Status{}, callCtx.Err()
+					}
 					return ipgw.Status{}, test.statusErr
 				},
 			}
-			exit, stdout, stderr := executeWithRecordingGateway(context.Background(), ModeMeta,
+			exit, stdout, stderr := executeWithRecordingGateway(ctx, ModeMeta,
 				[]string{"network", "scan", "--json"}, false, gateway)
 			if exit != test.wantExit {
 				t.Fatalf("exit = %d, want %d", exit, test.wantExit)
@@ -1037,12 +1050,14 @@ type recordingGateway struct {
 	statusCalls        int
 	loginCalls         int
 	logoutCalls        int
+	logoutAllCalls     int
 	listInterfaceCalls int
 	dashboardCalls     int
 	lastLogin          app.LoginOptions
 	lastDashboard      app.DashboardOptions
 	interfaces         []ipgw.Interface
 	statusFunc         func(context.Context, app.RequestOptions) (ipgw.Status, error)
+	logoutAllFunc      func(context.Context) (app.LogoutAllResult, error)
 	listInterfacesErr  error
 	dashboardSession   app.DashboardSession
 	dashboardErr       error
@@ -1067,6 +1082,14 @@ func (g *recordingGateway) Logout(context.Context, app.RequestOptions) (ipgw.Log
 	return ipgw.LogoutResult{Outcome: ipgw.LogoutAlreadyOffline, Status: testOfflineStatus()}, nil
 }
 
+func (g *recordingGateway) LogoutAll(ctx context.Context) (app.LogoutAllResult, error) {
+	g.logoutAllCalls++
+	if g.logoutAllFunc != nil {
+		return g.logoutAllFunc(ctx)
+	}
+	return app.LogoutAllResult{}, nil
+}
+
 func (g *recordingGateway) ListInterfaces(context.Context) ([]ipgw.Interface, error) {
 	g.listInterfaceCalls++
 	return append([]ipgw.Interface(nil), g.interfaces...), g.listInterfacesErr
@@ -1085,7 +1108,7 @@ func (g *recordingGateway) OpenDashboard(_ context.Context, options app.Dashboar
 }
 
 func (g *recordingGateway) totalCalls() int {
-	return g.statusCalls + g.loginCalls + g.logoutCalls + g.listInterfaceCalls + g.dashboardCalls
+	return g.statusCalls + g.loginCalls + g.logoutCalls + g.logoutAllCalls + g.listInterfaceCalls + g.dashboardCalls
 }
 
 func testOfflineStatus() ipgw.Status {

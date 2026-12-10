@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -10,7 +9,7 @@ import (
 	"github.com/UnbalancedCat/ipgw-meta/internal/config"
 )
 
-var errKeyringCleanupIncomplete = errors.New("keyring credential cleanup is incomplete; manual cleanup is required")
+var errKeyringCleanupIncomplete = config.ErrKeyringCleanupIncomplete
 
 type profilePasswordPrompt func(context.Context, string, config.ProviderOptions) (string, error)
 
@@ -25,7 +24,7 @@ func (r commandRuntime) runProfile(ctx context.Context, args []string) int {
 		return r.render.failure("profile", passwordArgumentError())
 	}
 	if len(args) == 0 {
-		return r.render.failure("profile", invalidArgument(fmt.Errorf("usage: profile <list|show|add|default|remove|migrate>")))
+		return r.render.failure("profile", invalidArgument(fmt.Errorf("usage: profile <list|show|add|edit|default|remove|migrate>")))
 	}
 	switch args[0] {
 	case "list":
@@ -47,6 +46,8 @@ func (r commandRuntime) runProfile(ctx context.Context, args []string) int {
 		return r.profileShow(name)
 	case "add":
 		return r.profileSave(ctx, args[1:], "profile.add")
+	case "edit":
+		return r.profileEdit(ctx, args[1:], "profile.edit")
 	case "default":
 		if len(args) != 2 || strings.HasPrefix(args[1], "-") {
 			return r.render.failure("profile.default", invalidArgument(fmt.Errorf("usage: profile default NAME")))
@@ -242,42 +243,211 @@ func (r commandRuntime) profileSaveWithPrompt(ctx context.Context, args []string
 }
 
 func (r commandRuntime) commitProfileAddition(name string, profile config.Profile, setDefault bool, password string) (bool, error) {
-	keyringStored := false
-	savedAsDefault := false
-	err := r.store.Update(func(cfg *config.Config) error {
-		if cfg.Profiles == nil {
-			cfg.Profiles = make(map[string]config.Profile)
-		}
-		if _, exists := cfg.Profiles[name]; exists {
-			return fmt.Errorf("profile %q already exists", name)
-		}
-		if profile.Credential.Provider == config.ProviderKeyring {
-			if err := config.SetFreshKeyringPassword(profile.Credential, password, r.providerOptions); err != nil {
-				return err
-			}
-			keyringStored = true
-		}
-		cfg.Profiles[name] = profile
-		if setDefault || cfg.DefaultProfile == "" {
-			cfg.DefaultProfile = name
-		}
-		savedAsDefault = cfg.DefaultProfile == name
-		return nil
-	})
+	res, err := config.CommitProfileAdd(r.store, name, profile, setDefault, password, r.providerOptions)
 	if err != nil {
-		return false, r.resolveProfileCommitError(profile, keyringStored, err)
+		return false, err
 	}
-	return savedAsDefault, nil
+	return res.Default, nil
 }
 
 func (r commandRuntime) resolveProfileCommitError(profile config.Profile, keyringStored bool, commitErr error) error {
-	if !keyringStored || errors.Is(commitErr, config.ErrConfigPublishedDurabilityUnknown) {
-		return commitErr
+	return config.ResolveProfileCommitError(profile.Credential, keyringStored, commitErr, r.providerOptions)
+}
+
+func (r commandRuntime) profileEdit(ctx context.Context, args []string, command string) int {
+	return r.profileEditWithPrompt(ctx, args, command, config.PromptPassword)
+}
+
+func (r commandRuntime) profileEditWithPrompt(ctx context.Context, args []string, command string, prompt profilePasswordPrompt) int {
+	if hasPasswordArgument(args) {
+		return r.render.failure(command, passwordArgumentError())
 	}
-	if cleanupErr := config.DeleteKeyringPassword(profile.Credential, r.providerOptions); cleanupErr != nil {
-		return errKeyringCleanupIncomplete
+	if len(args) == 0 {
+		return r.render.failure(command, invalidArgument(fmt.Errorf("usage: profile edit NAME [flags]")))
 	}
-	return commitErr
+	name := args[0]
+	if strings.HasPrefix(name, "-") {
+		return r.render.failure(command, invalidArgument(fmt.Errorf("invalid profile argument")))
+	}
+	values := map[string]string{}
+	var (
+		setDefault       bool
+		clearBindIP      bool
+		clearQRProvider  bool
+		rotateCredential bool
+	)
+	for i := 1; i < len(args); i++ {
+		argument := args[i]
+		switch argument {
+		case "--default":
+			if setDefault {
+				return r.render.failure(command, invalidArgument(fmt.Errorf("duplicate profile flag")))
+			}
+			setDefault = true
+			continue
+		case "--clear-bind-ip":
+			if clearBindIP {
+				return r.render.failure(command, invalidArgument(fmt.Errorf("duplicate profile flag")))
+			}
+			clearBindIP = true
+			continue
+		case "--clear-qr-provider":
+			if clearQRProvider {
+				return r.render.failure(command, invalidArgument(fmt.Errorf("duplicate profile flag")))
+			}
+			clearQRProvider = true
+			continue
+		case "--rotate-credential":
+			if rotateCredential {
+				return r.render.failure(command, invalidArgument(fmt.Errorf("duplicate profile flag")))
+			}
+			rotateCredential = true
+			continue
+		}
+		if !isProfileValueFlag(argument) {
+			return r.render.failure(command, invalidArgument(fmt.Errorf("invalid profile argument")))
+		}
+		if _, duplicate := values[argument]; duplicate {
+			return r.render.failure(command, invalidArgument(fmt.Errorf("duplicate profile flag")))
+		}
+		if i+1 >= len(args) || strings.HasPrefix(args[i+1], "--") {
+			return r.render.failure(command, invalidArgument(fmt.Errorf("profile flag requires a value")))
+		}
+		values[argument] = args[i+1]
+		i++
+	}
+	if len(values) == 0 && !setDefault && !clearBindIP && !clearQRProvider && !rotateCredential {
+		return r.render.failure(command, invalidArgument(fmt.Errorf("profile edit requires at least one change flag")))
+	}
+	if clearBindIP && values["--network-bind-ip"] != "" {
+		return r.render.failure(command, invalidArgument(fmt.Errorf("--clear-bind-ip cannot be combined with --network-bind-ip")))
+	}
+	if clearQRProvider && values["--qr-provider"] != "" {
+		return r.render.failure(command, invalidArgument(fmt.Errorf("--clear-qr-provider cannot be combined with --qr-provider")))
+	}
+
+	current, _, err := r.store.Load()
+	if err != nil {
+		return r.render.failure(command, configFailure(err))
+	}
+	existing, exists := current.Profiles[name]
+	if !exists {
+		return r.render.failure(command, configFailure(fmt.Errorf("profile %q does not exist", name)))
+	}
+
+	buildUpdated := func(base config.Profile, generatedKeyringRef string) (config.Profile, bool, error) {
+		next := base
+		if v, ok := values["--username"]; ok {
+			next.Username = v
+		}
+		if clearBindIP {
+			next.Network.BindIP = ""
+		} else if v, ok := values["--network-bind-ip"]; ok {
+			next.Network.BindIP = v
+		}
+		if v, ok := values["--switch"]; ok {
+			next.Switch = config.SwitchPolicy(v)
+		}
+		if clearQRProvider {
+			next.QRProvider = ""
+		} else if v, ok := values["--qr-provider"]; ok {
+			next.QRProvider = config.QRProvider(v)
+		}
+
+		providerChanged := false
+		if v, ok := values["--credential-provider"]; ok {
+			next.Credential.Provider = config.CredentialProvider(v)
+			providerChanged = next.Credential.Provider != base.Credential.Provider
+		}
+		refProvided := false
+		if v, ok := values["--credential-ref"]; ok {
+			next.Credential.Reference = v
+			refProvided = true
+		}
+
+		needKeyringSecret := false
+		switch next.Credential.Provider {
+		case config.ProviderKeyring:
+			if rotateCredential || providerChanged || (refProvided && next.Credential.Reference != base.Credential.Reference) {
+				needKeyringSecret = true
+				if !refProvided || next.Credential.Reference == "" || next.Credential.Reference == base.Credential.Reference {
+					if generatedKeyringRef != "" {
+						next.Credential.Reference = generatedKeyringRef
+					}
+				}
+			}
+		case config.ProviderPrompt:
+			if rotateCredential {
+				return config.Profile{}, false, fmt.Errorf("--rotate-credential is only supported for keyring profiles")
+			}
+			if !refProvided {
+				next.Credential.Reference = ""
+			}
+		case config.ProviderEnv, config.ProviderFile:
+			if rotateCredential {
+				return config.Profile{}, false, fmt.Errorf("--rotate-credential is only supported for keyring profiles")
+			}
+			if providerChanged && !refProvided {
+				return config.Profile{}, false, fmt.Errorf("switching credential provider to %s requires --credential-ref", next.Credential.Provider)
+			}
+		}
+
+		if err := next.Validate(); err != nil {
+			return config.Profile{}, false, err
+		}
+		return next, needKeyringSecret, nil
+	}
+
+	generatedRef := ""
+	preview, needKeyringSecret, err := buildUpdated(existing, "profile-preview-placeholder")
+	if err != nil {
+		return r.render.failure(command, configFailure(err))
+	}
+	if needKeyringSecret {
+		if !r.isTTY || r.render.mode != outputHuman {
+			return r.render.failure(command, configFailure(fmt.Errorf("keyring credential rotation requires a human TTY; no password is accepted on the command line")))
+		}
+		if prompt == nil {
+			return r.render.failure(command, configFailure(fmt.Errorf("keyring password prompt is unavailable")))
+		}
+		if _, refProvided := values["--credential-ref"]; !refProvided || values["--credential-ref"] == existing.Credential.Reference {
+			generatedRef, err = config.NewOpaqueKeyringReference("profile-")
+			if err != nil {
+				return r.render.failure(command, configFailure(err))
+			}
+		}
+	}
+
+	newPassword := ""
+	if needKeyringSecret {
+		newPassword, err = prompt(ctx, preview.Username, r.providerOptions)
+		if err != nil {
+			return r.render.failure(command, configFailure(err))
+		}
+	}
+
+	commitRes, err := config.CommitProfileEdit(
+		r.store,
+		name,
+		func(cur config.Profile) (config.Profile, error) {
+			next, _, buildErr := buildUpdated(cur, generatedRef)
+			return next, buildErr
+		},
+		setDefault,
+		needKeyringSecret,
+		newPassword,
+		r.providerOptions,
+	)
+	if err != nil {
+		return r.render.failure(command, configFailure(err))
+	}
+	if r.render.mode == outputHuman {
+		_, _ = fmt.Fprintf(r.render.out, "Updated profile %s (credentials remain in %s).\n", name, commitRes.Profile.Credential.Provider)
+		if commitRes.CleanupWarning != "" {
+			_, _ = fmt.Fprintf(r.render.err, "Warning: %s\n", commitRes.CleanupWarning)
+		}
+	}
+	return r.render.success(command, namedProfile{Name: name, Default: commitRes.Default, Profile: commitRes.Profile})
 }
 
 func isProfileValueFlag(argument string) bool {
