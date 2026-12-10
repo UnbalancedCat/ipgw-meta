@@ -16,6 +16,8 @@ make all             (六平台三入口交叉编译)
 native-install       (六平台原生安装与回滚覆盖：三平台完整套件 + 三平台 smoke)
 ```
 
+本轮发版候选为 CLI `v1.8.2` 和 UI `ui-v0.1.15-beta`，UI 内置协议内核版本为 `v1.8.1`。两条发布线可从同一个已验收的提交打标。
+
 ## CLI / SDK 发布包
 
 通过 `make package`（调用 `scripts/release.sh`）生成六平台发布包，每个目标平台归档包含版本一致的：
@@ -43,5 +45,7 @@ git push origin v1.8.0
 
 ## UI 与 Docker 发布
 
-- **GitHub Release `ui-v*`**。`.github/workflows/release-gui.yml` 共用一份构建后的前端，打包桌面 GUI、独立 `ipgw-web`、UI 安装脚本及 `SHA256SUMS`。带预发布后缀的 tag 发布为 GitHub prerelease，例如 [`ui-v0.1.13-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.13-beta)。
-- **Docker `linux/amd64` / `linux/arm64`**。`.github/workflows/release-web-docker.yml` 在 `ui-v*` tag 推送时构建镜像，并发布到 GHCR `ghcr.io/unbalancedcat/ipgw-meta/ipgw-web` 及已配置发布凭据时的 Docker Hub `unbalancedcat/ipgw-meta`。预发布 tag 去掉 `ui-v` 前缀后用作固定镜像 tag（例如 `0.1.13-beta`），同时更新 `beta`。正式发布更新完整版本、次版本和 `latest`。镜像还带有 `sha-<短提交>`，无发布 tag 的手动构建使用 `edge`。手动重发时应选择与输入 `release_tag` 对应的运行 ref。见 [Docker 部署说明](../dockerhub.md)。
+应用版本来自 `ui-v*` 标签。GUI、独立 WebUI 与 Docker 共用 `internal/webui/version.go` 的内核版本值，内核变更时单独维护该值。自行构建默认显示源码构建标记，有 Git 构建信息时附短提交号。
+
+- **GitHub Release `ui-v*`**。`.github/workflows/release-gui.yml` 共用一份构建后的前端，打包桌面 GUI、独立 `ipgw-web`、UI 安装脚本及 `SHA256SUMS`。带预发布后缀的 tag 发布为 GitHub prerelease，例如 [`ui-v0.1.14-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.14-beta)。
+- **Docker `linux/amd64` / `linux/arm64`**。`.github/workflows/release-web-docker.yml` 在 `ui-v*` tag 推送时构建镜像，并发布到 GHCR `ghcr.io/unbalancedcat/ipgw-meta/ipgw-web` 及已配置发布凭据时的 Docker Hub `unbalancedcat/ipgw-meta`。预发布 tag 去掉 `ui-v` 前缀后用作固定镜像 tag（例如 `0.1.14-beta`），同时更新 `beta`。正式发布更新完整版本、次版本和 `latest`。镜像还带有 `sha-<短提交>`，无发布 tag 的手动构建使用 `edge`。手动重发时应选择与输入 `release_tag` 对应的运行 ref。见 [Docker 部署说明](../dockerhub.md)。

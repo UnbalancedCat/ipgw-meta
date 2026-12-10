@@ -127,11 +127,9 @@ jobs:
             TAGS="${TAGS},$(append_tags "${DOCKERHUB_IMAGE}")"
           fi
 
-          CORE_VERSION="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)"
           {
             echo "tags=${TAGS}"
             echo "version=${BUILD_VERSION}"
-            echo "core_version=${CORE_VERSION}"
             echo "dockerhub_enabled=${DOCKERHUB_ENABLED}"
             echo "dockerhub_repo=${DOCKERHUB_REPO}"
           } >> "$GITHUB_OUTPUT"
@@ -158,9 +156,44 @@ jobs:
           tags: ${{ steps.tags.outputs.tags }}
           build-args: |
             VERSION=${{ steps.tags.outputs.version }}
-            CORE_VERSION=${{ steps.tags.outputs.core_version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Load default source image for smoke test
+        if: github.event_name == 'pull_request'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: ipgw-web:source-smoke
+          cache-from: type=gha
+      - name: Check default source image metadata
+        if: github.event_name == 'pull_request'
+        shell: bash
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          image=ipgw-web:source-smoke
+          container=ipgw-web-source-smoke
+          cleanup() {
+            docker rm --force "$container" >/dev/null 2>&1 || true
+            docker image rm "$image" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run --detach --network none --name "$container" "$image" \
+            --listen 127.0.0.1:19234 >/dev/null
+          for ((attempt=0; attempt<30; attempt++)); do
+            if status="$(docker exec "$container" wget -T 1 -qO- http://127.0.0.1:19234/api/v1/auth/status)"; then
+              jq -e '.data | .version == "dev" and .core_version == "v1.8.1" and
+                .source_build == true and (has("build_revision") | not)' <<< "$status"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs "$container"
+          echo 'Source image did not report its metadata' >&2
+          exit 1
       - name: Sync Docker Hub repository description
         if: github.event_name != 'pull_request' && steps.tags.outputs.dockerhub_enabled == 'true'
         uses: peter-evans/dockerhub-description@v5

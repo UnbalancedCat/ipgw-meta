@@ -29,10 +29,7 @@ const (
 	miniWindowHeight    = 360
 )
 
-var (
-	version     = "dev"
-	coreVersion = ""
-)
+var version = "dev"
 
 func normalizeWindowMode(mode string) string {
 	if strings.EqualFold(strings.TrimSpace(mode), "mini") {
@@ -182,7 +179,6 @@ func run(args []string) int {
 	serverOpts := webui.Options{
 		ListenAddr:       ln.Addr().String(),
 		Version:          version,
-		CoreVersion:      webui.NormalizeCoreVersion(coreVersion),
 		ConfigBaseDir:    paths.BaseDir,
 		ConfigFilePath:   paths.ConfigFile,
 		KeepAlive:        kaCfg,

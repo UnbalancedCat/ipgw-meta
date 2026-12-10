@@ -127,14 +127,21 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
-	writeOKJSON(w, http.StatusOK, map[string]any{
+	status := map[string]any{
 		"auth_required":               s.auth.required(),
 		"authenticated":               s.auth.isAuthenticated(r),
 		"secure_credential_transport": s.isSecureTransport(r),
 		"desktop_mode":                s.opts.Window != nil,
 		"version":                     s.opts.Version,
 		"core_version":                s.opts.CoreVersion,
-	})
+	}
+	if s.build.source {
+		status["source_build"] = true
+		if s.build.revision != "" {
+			status["build_revision"] = s.build.revision
+		}
+	}
+	writeOKJSON(w, http.StatusOK, status)
 }
 
 func (s *Server) handleAuthSessionCreate(w http.ResponseWriter, r *http.Request) {

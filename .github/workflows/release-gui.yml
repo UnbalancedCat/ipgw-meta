@@ -92,11 +92,7 @@ jobs:
         run: |
           $env:CGO_ENABLED = "0"
           $ver = "${{ github.ref_name }}"
-          $coreVer = (git describe --tags --abbrev=0 --match 'v*' 2>$null)
-          if ($LASTEXITCODE -ne 0) { $coreVer = "" }
-          $coreVer = "$coreVer".Trim()
           $ldflags = "-s -w -H windowsgui -X main.version=$ver"
-          if ($coreVer -ne "") { $ldflags += " -X main.coreVersion=$coreVer" }
           Push-Location desktop
           go test -v ./...
           New-Item -ItemType Directory -Force -Path ../dist/pkg-win | Out-Null
@@ -114,11 +110,7 @@ jobs:
           else
             VER="0.0.0-dev"
           fi
-          CORE_VER="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)"
           LDFLAGS="-s -w -X main.version=${GITHUB_REF_NAME}"
-          if [[ -n "${CORE_VER}" ]]; then
-            LDFLAGS="${LDFLAGS} -X main.coreVersion=${CORE_VER}"
-          fi
           (cd desktop && go test -v ./... && go build -trimpath -ldflags "${LDFLAGS}" -o ../dist/ipgw-gui .)
           mkdir -p dist/IPGW-Meta.app/Contents/MacOS dist/IPGW-Meta.app/Contents/Resources dist/icon.iconset
           cp dist/ipgw-gui dist/IPGW-Meta.app/Contents/MacOS/ipgw-gui
@@ -138,11 +130,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist/pkg-linux
-          CORE_VER="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)"
           LDFLAGS="-s -w -X main.version=${GITHUB_REF_NAME}"
-          if [[ -n "${CORE_VER}" ]]; then
-            LDFLAGS="${LDFLAGS} -X main.coreVersion=${CORE_VER}"
-          fi
           (cd desktop && go test -v ./... && go build -trimpath -ldflags "${LDFLAGS}" -o ../dist/pkg-linux/ipgw-gui .)
           cp desktop/packaging/linux/ipgw-meta.desktop dist/pkg-linux/ipgw-meta.desktop
           cp assets/logo-256.png dist/pkg-linux/ipgw-meta.png
@@ -245,11 +233,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist/web-out
           go run github.com/tc-hib/go-winres@v0.3.3 make --in cmd/ipgw-web/winres/winres.json --out cmd/ipgw-web/rsrc --arch amd64
-          CORE_VER="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)"
           LDFLAGS="-s -w -X main.version=${GITHUB_REF_NAME}"
-          if [[ -n "${CORE_VER}" ]]; then
-            LDFLAGS="${LDFLAGS} -X main.coreVersion=${CORE_VER}"
-          fi
 
           for target in linux/amd64 linux/arm64 darwin/arm64 windows/amd64; do
             GOOS="${target%/*}"

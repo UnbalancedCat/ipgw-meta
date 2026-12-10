@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/UnbalancedCat/ipgw-meta/internal/config"
-	"github.com/UnbalancedCat/ipgw-meta/internal/updater"
 )
 
 // AutostartController is optionally provided by the desktop shell (Wails v3)
@@ -53,7 +52,6 @@ type Options struct {
 	Gateway          Gateway
 	Store            ProfileStore
 	Keyring          config.KeyringBackend
-	Updater          *updater.Client
 	UIReleasesURL    string
 	OnOpenDashboard  func()
 	OpenPath         func(path string) error
@@ -65,6 +63,7 @@ type Options struct {
 
 type Server struct {
 	opts           Options
+	build          buildMetadata
 	auth           *authManager
 	securityPolicy *SecurityPolicy
 	broker         *EventBroker
@@ -154,6 +153,7 @@ func NewServer(opts Options) (*Server, error) {
 	desktopMode := opts.OnOpenDashboard != nil || opts.Autostart != nil || opts.Window != nil
 	s := &Server{
 		opts:           opts,
+		build:          currentBuildMetadata(opts.Version),
 		auth:           newAuthManager(opts.AdminToken),
 		securityPolicy: secPolicy,
 		broker:         broker,

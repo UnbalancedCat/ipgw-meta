@@ -35,13 +35,13 @@ IPGW-Meta 是原版 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的新一代�
   - **个人电脑**：轻量桌面客户端（系统托盘状态、快控面板、完整和 Mini 主窗口、开机自启与静默启动）；
   - **NAS / 软路由 / 服务器**：纯 Go 无头 WebUI 与 `linux/amd64` + `linux/arm64` 多架构 Docker 镜像（支持多网卡自动重连、手机端自适应布局，以及面向极空间 / 群晖 / Nginx / Caddy 反向代理的 `/data/ipgw-web.yaml` 可视化热配置）；
   - **终端与脚本用户**：零依赖单文件 CLI（保留老版 `ipgw-legacy` 兼容习惯）+ JSON 机器输出 + 公共 Go SDK。
-- **更省心维护**：在线设备查看与远程踢下线、套餐流量余额与账单明细、多网卡状态扫描、分级脱敏日志与轮转、无秘密配置备份恢复，以及内置双通道安全检查更新、Markdown 更新日志弹窗与一键升级/卸载。
+- **更省心维护**：在线设备查看与远程踢下线、套餐流量余额与账单明细、多网卡状态扫描、分级脱敏日志与轮转、无秘密配置备份恢复，以及CLI 与客户端各自检查更新、Markdown 更新日志弹窗与一键升级/卸载。
 
 ---
 
 ## 桌面客户端与 WebUI / Docker
 
-桌面客户端（`ipgw-gui`）与无头 WebUI（`ipgw-web`）使用独立版本线 `ui-v*`，当前版本为 [`ui-v0.1.14-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.14-beta)。功能、API 与反向代理说明见 [WebUI 与桌面端参考](docs/reference/webui.md)。
+桌面客户端（`ipgw-gui`）与无头 WebUI（`ipgw-web`）使用独立版本线 `ui-v*`，当前发布版为 [`ui-v0.1.14-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.14-beta)。下一版 `ui-v0.1.15-beta` 待发布，内置协议内核版本为 `v1.8.1`，客户端检查更新时只查询 UI 发布线。功能、API 与反向代理说明见 [WebUI 与桌面端参考](docs/reference/webui.md)。
 
 ### 界面预览
 
@@ -79,7 +79,7 @@ IPGW-Meta 是原版 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的新一代�
     </td>
     <td width="50%" align="center">
       <img src="./docs/assets/screenshots/settings.png" alt="设置与安全" />
-      <br /><sub>通用偏好 / 目录备份 / 双通道更新与反代安全</sub>
+      <br /><sub>通用偏好 / 目录备份 / 客户端更新与反代安全</sub>
     </td>
   </tr>
   <tr>
@@ -89,7 +89,7 @@ IPGW-Meta 是原版 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的新一代�
     </td>
     <td width="50%" align="center">
       <img src="./docs/assets/screenshots/mobile-about.png" width="260" alt="手机端 WebUI 关于页" />
-      <br /><sub>手机端「关于」页（双通道版本卡片 + Docker 升级命令）</sub>
+      <br /><sub>手机端「关于」页（版本信息与 Docker 升级命令）</sub>
     </td>
   </tr>
 </table>
@@ -145,7 +145,7 @@ docker compose up -d
 
 ## 命令行客户端（CLI）
 
-命令行客户端使用 `v1.x` 稳定版本线，当前版本为 [`v1.8.1`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.1)。完整命令和脚本用法见 [CLI 参考](docs/reference/cli.md) 与 [JSON CLI 参考](docs/reference/json-cli.md)。
+命令行客户端使用 `v1.x` 稳定版本线，当前发布版为 [`v1.8.1`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.1)。下一版 `v1.8.2` 待发布，包含三端安装与自更新修复。完整命令和脚本用法见 [CLI 参考](docs/reference/cli.md) 与 [JSON CLI 参考](docs/reference/json-cli.md)。
 
 ### 一键安装与卸载 CLI
 
@@ -169,7 +169,7 @@ irm https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.
 
 下载 `.ps1` 文件后直接运行时，以本机 PowerShell 执行策略为准。可用 `Get-ExecutionPolicy -List` 查看策略。若 `RemoteSigned` 阻止运行，核对脚本 SHA-256 后用 `Unblock-File -LiteralPath .\install.ps1` 解除下载标记。
 
-旧版 `ipgw update` 后若出现 `Existing binary entries do not match the managed active version`，请在修复版发布后用上面的 PowerShell 安装命令覆盖一次。自定义安装须带上原来的两个目录参数。安装器会自动修复可核验的官方 CLI 文件。见 [旧版 Windows 安装迁移与恢复](docs/operations/offline-install.md#旧版-windows-安装迁移与恢复)。
+旧版 `ipgw update` 后若出现 `Existing binary entries do not match the managed active version`，请在 `v1.8.2` 发布后用上面的 PowerShell 安装命令覆盖一次。自定义安装须带上原来的两个目录参数。安装器会自动修复可核验的官方 CLI 文件。见 [旧版 Windows 安装迁移与恢复](docs/operations/offline-install.md#旧版-windows-安装迁移与恢复)。
 
 #### Linux / macOS
 

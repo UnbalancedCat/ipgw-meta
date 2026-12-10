@@ -15,10 +15,7 @@ import (
 	"github.com/UnbalancedCat/ipgw-meta/internal/webui"
 )
 
-var (
-	version     = "dev"
-	coreVersion = ""
-)
+var version = "dev"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -165,7 +162,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		WebConfigPath:    resolvedWebCfgPath,
 		WebConfigLocks:   locks,
 		Version:          version,
-		CoreVersion:      webui.NormalizeCoreVersion(coreVersion),
 		ConfigBaseDir:    paths.BaseDir,
 		ConfigFilePath:   paths.ConfigFile,
 		KeepAlive:        kaCfg,
