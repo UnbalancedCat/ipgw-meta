@@ -1,13 +1,49 @@
 ---
 plan_id: IPGW-META-V1
-revision: 2026-08-28-r2
+revision: 2026-12-11
 ---
 
 # 离线安装规范
 
-本文规定 v1 的离线 acquisition、归档验证和事务激活。离线测试使用的安装器与公开 release asset 相同，不允许远端重新打包。
+本文说明 CLI 离线安装、归档验证和事务激活。`.github/workflows/native-install.yml` 用 `make package` 从被测提交生成一批发布格式的 CI 制品，版本为 `native-<commit>`。各平台下载并验证同一批制品。公众安装使用对应 GitHub Release 的制品。
 
-现行跨平台原生安装与回滚自动化验证由 `.github/workflows/native-install.yml` 执行（历史 BHK 辅助门禁记录 `EVID-BHK-AUX-001` 已归档于 Git 历史 `79ac51a~1`）。安装器接口和下述安全、事务、junction 要求保持不变。
+## 选包与安装
+
+在可联网的设备上，从同一 [CLI Release（以 `v1.8.0` 为例）](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.0) 下载安装脚本、顶层 `SHA256SUMS`，以及与目标系统和 CPU 匹配的归档。将这三个文件一起复制到离线设备。
+
+| 系统 | 归档 |
+|---|---|
+| Linux | `ipgw-meta-linux-amd64.tar.gz` 或 `ipgw-meta-linux-arm64.tar.gz` |
+| macOS | `ipgw-meta-darwin-amd64.tar.gz`（Intel）或 `ipgw-meta-darwin-arm64.tar.gz`（Apple Silicon） |
+| Windows | `ipgw-meta-windows-amd64.zip` 或 `ipgw-meta-windows-arm64.zip` |
+
+从顶层 `SHA256SUMS` 取所选归档对应行的 SHA-256。安装器会验证归档和内部文件。运行下载的脚本前，也可用同一清单核对脚本的 SHA-256。
+
+**Unix 个人安装（以 Linux x64 为例）**
+
+```bash
+bundle_dir="$HOME/Downloads/ipgw-offline"
+archive=ipgw-meta-linux-amd64.tar.gz
+sha256=$(awk -v archive="$archive" '$2 == archive || $2 == "*" archive {print $1}' "$bundle_dir/SHA256SUMS")
+bash "$bundle_dir/install.sh" --bundle "$bundle_dir/$archive" --bundle-sha256 "$sha256" \
+  --version v1.8.0 --install-root "$HOME/.local/share/ipgw-meta" --bin-dir "$HOME/.local/bin"
+```
+
+安装位置必须对执行安装器的用户可写。使用默认系统路径 `/usr/local/lib/ipgw-meta` 与 `/usr/local/bin` 时，以 `sudo bash` 执行脚本并省略两个目录参数。Unix 安装器仅提示缺少的 `PATH` 条目。个人安装后可在 shell 启动文件中添加 `export PATH="$HOME/.local/bin:$PATH"`。
+
+在 macOS 上，归档和自定义安装路径须使用无符号链接的绝对路径，例如用 `/private/tmp` 代替 `/tmp`。若下载的安装器拒绝默认临时目录，把命令中的 `bash` 改为 `TMPDIR=/private/tmp bash`，系统安装则用 `sudo env TMPDIR=/private/tmp bash`。在线管道安装同样可在管道右侧指定该目录。
+
+**Windows 当前用户安装（以 x64 为例）**
+
+```powershell
+$bundleDir = Join-Path $env:LOCALAPPDATA 'ipgw-offline'
+$archive = 'ipgw-meta-windows-amd64.zip'
+$pattern = '^([0-9a-fA-F]{64})\s+\*?' + [regex]::Escape($archive) + '$'
+$sha256 = (Select-String -LiteralPath (Join-Path $bundleDir 'SHA256SUMS') -Pattern $pattern -CaseSensitive).Matches.Groups[1].Value
+& (Join-Path $bundleDir 'install.ps1') -BundlePath (Join-Path $bundleDir $archive) -BundleSha256 $sha256 -Version v1.8.0
+```
+
+归档、临时目录和安装目录须位于本地固定磁盘，且路径上不能有 junction 或其他 reparse point。自定义 `-InstallRoot` 与 `-BinDir` 须位于同一卷。下载的 `.ps1` 若被 PowerShell 执行策略阻止，见 [README 的 Windows 安装说明](../../README.md#一键安装-cli)。
 
 ## REL-INSTALL-001：离线 acquisition
 
@@ -33,7 +69,7 @@ install.ps1 -BundlePath ABS_ARCHIVE
 
 - bundle 与 SHA-256 必须同时出现；缺少任一项均在产生副作用前失败。
 - 离线模式不得初始化下载器、解析 release URL、执行 DNS 或调用网络。
-- bundle 必须是绝对、本地、大小为 `1..100 MiB` 的普通文件；拒绝 symlink、junction、reparse point、UNC、设备路径和其他非磁盘文件。
+- bundle 必须是绝对、本地、大小为 1 字节至 100 MiB 的普通文件。安装器拒绝 symlink、junction、reparse point、UNC、设备路径和其他非磁盘文件。
 - Unix 拒绝 group/world writable 来源；Windows 拒绝 Users、Authenticated Users 或 Everyone 可写来源。
 - 安装器先把来源复制到自己创建的私有临时目录，再对副本验证调用方提供的 SHA-256；验证期间不再次读取外部路径。
 - 在线与离线仅 acquisition 不同，随后必须进入同一条验证和激活链，不能维护宽松的离线旁路。
@@ -61,7 +97,7 @@ outer SHA-256
 
 ## REL-INSTALL-003：事务、回滚与失败注入
 
-安装事务依次发布已验证 version、分离旧 active、切换新 active、发布三个入口、发布 launcher、更新 PATH、持久化 commit。失败时依据受限 journal 逆序恢复；未知或无法安全恢复的状态必须保留恢复材料并 fail closed。
+安装事务依次发布已验证 version、分离旧 active、切换新 active、发布三个入口及 launcher，然后处理 PATH（仅 Windows 更新用户 PATH）并持久化 commit。失败时依据受限 journal 逆序恢复。未知或无法安全恢复的状态必须保留恢复材料并 fail closed。
 
 固定前向 failpoint：
 

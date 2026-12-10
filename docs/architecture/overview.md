@@ -7,19 +7,18 @@ revision: 2026-08-28-r2
 
 ## ARCH-BOUNDARY-001：产品边界
 
-IPGW-Meta 使用单仓库、单 Go module、单 SDK 和三套薄入口。根 module 为 `github.com/UnbalancedCat/ipgw-meta`，根包名为 `ipgw`。
+IPGW-Meta 在单仓库中维护两个 Go module。根 module `github.com/UnbalancedCat/ipgw-meta` 包含公共 `ipgw` SDK、CLI、共享应用层以及 `cmd/ipgw-web` 与 `internal/webui/`。`desktop/` 是独立的 Go module `github.com/UnbalancedCat/ipgw-meta/desktop`，Wails v3 桌面壳复用根 module 的应用层与 WebUI 后端。
 
 ```text
-ipgw-legacy ─┐
-ipgw-meta ───┼─> application layer ─> public ipgw SDK ─> internal/{cas,srun,dashboard}
-ipgw ────────┘              │
-                            └─> config / credentials / renderers（SDK 之外）
+ipgw ──> ipgw-meta / ipgw-legacy ───────┐
+ipgw-web / desktop ──> internal/webui ─┴─> internal/app ─> ipgw SDK ─> CAS / Srun / Dashboard
+                                                └─> 配置与凭据托管
 ```
 
 - `ipgw-legacy`：1.x 兼容旧工作流，无参数保持旧登录语义。
 - `ipgw-meta`：新命令；无参数只执行只读 status/help。
 - `ipgw`：只做模式选择和进程分发，不包含网络或凭据逻辑。
-- 三个入口共用同一 SDK、应用服务与 renderer，作为一个原子发布包安装和回滚。
+- 三个 CLI 入口作为同一个原子发布包安装和回滚。`ipgw-meta` 和 `ipgw-legacy` 共用应用服务、SDK 和 CLI renderer。
 
 ## ARCH-MODE-001：模式选择
 
@@ -35,7 +34,7 @@ SDK 是无配置文件、无 profile、无 keyring 决策的状态无关协议�
 - 三入口兼容与退出码；
 - launcher 和协议缓存的持久化位置。
 
-协议内部边界为 CAS、Srun 和 Dashboard。v1 CLI 原子包继续保持纯 Go、零 CGO、无图形依赖；1.x 扩展依据 [`ADR-0031`](decisions/ADR-0031-webui-desktop-and-keepalive.md) 在同仓提供独立的无头 WebUI 入口（`cmd/ipgw-web` + `internal/webui`）及后续独立子模块的 Wails v3 桌面壳，复用同一应用层与 SDK。非 Go 客户端优先使用稳定 JSON CLI 或 `ipgw-web` HTTP/SSE API。
+协议内部边界为 CAS、Srun 和 Dashboard。CLI 原子包保持纯 Go、零 CGO、无图形依赖。无头 WebUI 与桌面壳共用 `internal/webui/` 的 API 和保活服务，通过 `ui-v*` 独立发布。非 Go 客户端可使用稳定 JSON CLI 或 `ipgw-web` HTTP/SSE API。见 [ADR-0031](decisions/ADR-0031-webui-desktop-and-keepalive.md)。
 
 ## ARCH-CONCURRENCY-001：生命周期
 

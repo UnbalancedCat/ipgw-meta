@@ -50,7 +50,7 @@ ipgw-meta
     remove NAME
     migrate [-y|--yes] [--credential PROFILE=PROVIDER]
   doctor [--probe]
-  logo [--style pixel|shade|ascii|all]
+  logo [-s|--style pixel|shade|ascii|all]
   update [--check] [-y|--yes]
   help [command]
 ```
@@ -63,7 +63,9 @@ ipgw-meta
 
 `network list` 只枚举本地 UP、非 loopback IPv4；`network scan` 才对候选地址组合调用 status。单网卡超时仅记入该项错误，不中断整次扫描；父上下文取消时立即中止。
 
-`logout [-a|--all] [-y|--yes]` 默认注销当前解析目标；使用 `--all` 时不可与全局 `--bind-ip` 混用，按本机可用 IPv4 去重逐项注销并完整报告每项成败（账号名下其他设备仍由 `session kick --all` 管理）。网卡枚举失败或无活跃 IPv4 时直接报错不回退默认路由；非 TTY 或 `--json` 模式强制要求 `--yes`，人类 TTY 未传 `--yes` 时在 stderr 确认（拒绝返回退出码 `130`）；存在任一失败返回首个失败对应的非零退出码。
+`logout` 默认注销当前解析目标。`logout --all` 按本机可用 IPv4 去重并逐项注销，账号名下其他设备由 `session kick --all` 管理。`--all` 与全局 `--bind-ip` 互斥，非 TTY 或 JSON 模式必须提供 `--yes`。人类 TTY 未传 `--yes` 时在 stderr 请求确认，拒绝返回退出码 `130`。
+
+网卡枚举失败或没有可用 IPv4 时，在任何注销请求前直接报错，且不回退到默认路由。开始批量注销后，单项失败会被记录并继续处理其余网卡，退出码取首个单项失败。取消会立即中止，并保留已完成项的结果。
 
 `doctor [--probe]` 输出脱敏诊断报告（版本、配置、Profile 托管类型与静态就绪度、活跃 IPv4 与绑定检查）。默认纯离线只读且绝不读取明文凭据；仅显式 `--probe` 时发起一次匿名只读 `status` 探测。仅存在 `fail` 项时返回首个失败对应的非零退出码（配置类 `2`、网络类 `3`），`warn` 项仍返回 `0`。
 
@@ -85,18 +87,22 @@ ipgw-meta
 
 - 默认 method 是 `password`；QR、短信登录与官方 Gateway Key 必须分别显式使用 `login --method qr`、`login --method sms` 或 `login --method key`（不提供 `--key` 明文命令行参数，Key 同样通过 profile 的 `keyring`/`env`/`file`/`prompt` 托管）。
 - 使用 `--method sms` 时（仅限人类 TTY），CLI 会将官方图形验证码保存至仅当前用户可读写的私有临时文件并在输入完成或取消后自动删除；手机号、图形验证码答案与 6 位短信验证码仅在内存中消费，绝不落盘或写入日志。非 TTY 或 `--json` 模式直接返回 `interaction_required`（退出码 `7`）。
-- 使用 `--method qr` 时，可通过 `--qr-provider <neu|wechat>` 选择智慧东大 App（`neu`，CLI 默认）或企业微信/微信（`wechat`）扫码渠道（亦可在 profile 中通过 `--qr-provider` 配置默认渠道），并可通过显式 `--qr-image` 导出仅当前用户可访问的临时 PNG 二维码（登录结束、失败或取消后自动删除）。
+- 使用 `--method qr` 时，扫码渠道按命令行 `--qr-provider neu|wechat`、profile 的 `qr_provider`、默认 `neu` 的顺序解析。`neu` 对应智慧东大 App，`wechat` 对应企业微信或微信。`--qr-image` 额外导出仅当前用户可访问的临时 PNG，登录结束、失败或取消后自动删除。
 - `ExpectedUsername` 必须来自显式参数或选定 profile，不得从在线状态反推目标账号。
 - 同账号已在线返回成功 `already_online`，且不读取凭据。
-- 异账号在线默认退出 5；只有显式 `--switch` 才先注销，注销及离线复核失败时不得继续。
+- 异账号在线时，`login --switch` 或 profile 的 `logout-current` 策略允许先注销。否则采用默认 `refuse` 策略并返回退出码 `5`。只有注销及离线复核成功后才继续登录。
 - meta 不提供推荐的命令行密码参数。`ipgw-legacy -p` 只为 1.x 兼容保留，并必须警告 shell history 风险。
 - 非 TTY 或 JSON 模式遇到二维码、OTP 或设备验证时不呈现、不轮询，返回 `interaction_required` 和退出码 7。
 
 ## CLI-STREAM-001：输出通道
 
-人类模式为默认。业务结果写 stdout；提示、二维码、警告和脱敏诊断写 stderr。v1.4 起人类模式采用无右框开放表格与对齐键值块（基于 Unicode East Asian Width 计算宽度并将中文/变宽列固定置尾，避免非 2:1 字体错位），且仅在安全 TTY、非 `TERM=dumb` 且未设置 `NO_COLOR` 时启用克制语义配色；非 TTY / 管道 / `--json` 自动纯文本。`--json` 时 stdout 恰好包含一个以换行结尾的 JSON envelope；stderr 不得混入 JSON 或秘密。取消、参数解析错误和启动期失败也遵循同一规则。
+人类模式为默认。业务结果写 stdout，提示、二维码、警告和脱敏诊断写 stderr。v1.4 起人类模式使用开放表格与按 Unicode East Asian Width 对齐的键值输出。人类输出的配色要求 stdin 和 stderr 均连接实际终端、`TERM` 非 `dumb` 且 `NO_COLOR` 为空或未设置。JSON 模式下，stdout 恰好包含一个以换行结尾的 JSON envelope，无 ANSI 控制码。stderr 只输出脱敏诊断。取消、参数解析错误和启动期失败也遵循同一规则。
 
-启用配色且 stdout 连接终端时，顶层 ipgw-meta 帮助、doctor 报告和 update 结果前会显示彩色横幅。COLUMNS 指定终端列数，默认 80 列，少于 60 列时显示单行版本标题。
+### 彩虹横幅与 `logo`
+
+配色启用且 stdout 也连接终端时，顶层 `ipgw-meta` 帮助、`doctor` 报告和 `update` 结果会在正文前自动显示随机样式的彩虹横幅。宽度依次取正整数 `COLUMNS`、stdout 的终端宽度、100 列。每种样式按宽度选择图标与字标并排、仅字标与版本行，或单行版本标题。
+
+`ipgw-meta logo [-s|--style pixel|shade|ascii|all]` 单独显示横幅。省略样式时随机选择 `pixel`、`shade` 或 `ascii`，`all` 依次显示三种样式。显式调用 `logo` 时按人类模式的配色条件渲染，配色禁用时 stdout 只输出一行纯文本 `IPGW-Meta VERSION`。JSON 模式返回所选样式与可用样式列表。[`logo` JSON 字段](json-cli.md#json-error-001错误对象)
 
 ## CLI-EXIT-001：稳定退出码
 
@@ -148,7 +154,14 @@ ipgw-meta profile add campus-prompt \
 
 file provider 的路径应使用绝对路径。迁移命令强制绝对路径；普通 profile 虽可把相对引用解释为 BaseDir 下路径，也不建议依赖这一行为。Unix credential 文件不得授予 group/other 或 execute 权限；Windows 必须通过当前用户 ACL 检查。profile YAML 只记录引用。
 
-`profile list`、`profile show [NAME]`、`profile edit NAME` 和 `profile remove NAME` 分别用于枚举、查看、原地修改和删除。`profile edit NAME` 仅修改显式传入的字段，支持 `--clear-bind-ip` 与 `--clear-qr-provider` 显式清除可选绑定；普通字段编辑保留原凭据引用且不触碰凭据后端；显式 `--rotate-credential` 或切换至 `keyring` 时要求人类 TTY 隐藏输入，生成新不透明引用写入回读后再原子提交配置，提交成功后尽力清理旧 keyring 项。remove 不删除 keyring 项、环境变量或 credential file，防止在共享 provider 场景误删秘密；需要时由用户在对应 provider 中单独清理。
+`profile list` 与 `profile show [NAME]` 分别用于枚举和查看。`profile remove NAME` 只删除配置项，keyring 项、环境变量和凭据文件仍由相应 provider 管理。
+
+### 编辑 profile
+
+`profile edit NAME` 要求至少传入一个修改参数。编辑 username、绑定 IP、切换策略或默认扫码渠道时保留原凭据引用。`--clear-bind-ip` 与 `--clear-qr-provider` 可分别清空对应字段，不可与对应设置参数同时使用。`--default` 同时把该 profile 设为默认。`--switch refuse|logout-current` 只写入后续登录使用的切换策略。
+
+- 切换到 `env` 或 `file` 时必须提供 `--credential-ref`，分别填写环境变量名或凭据文件路径。切换到 `prompt` 时省略引用，原引用会被清空。这些修改只写配置。
+- `--rotate-credential` 只适用于编辑后使用 `keyring` 的 profile。轮换、切换至 `keyring` 或更换 keyring 引用均要求在人类 TTY 隐藏输入新凭据。默认生成新引用，也可显式提供未使用的 `--credential-ref`。新项写入并回读验证后才原子提交配置。若原凭据存于 keyring，提交成功后会尝试清理旧项。切换出 keyring 时旧项仍由用户管理。
 
 ### 迁移旧配置
 

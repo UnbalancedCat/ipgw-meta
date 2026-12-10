@@ -1,6 +1,6 @@
 ---
 plan_id: IPGW-META-V1
-revision: 2026-08-28-r2
+revision: 2026-12-11
 ---
 
 # 功能与兼容迁移矩阵
@@ -22,8 +22,8 @@ revision: 2026-08-28-r2
 ## MIG-NET-001：接口绑定与网络扫描
 
 - 旧能力：指定接口并显示接口信息。
-- v1 目标：`ListInterfaces` 只执行本地枚举；`network scan` 由 CLI 组合 `Status`。
-- 入口与阶段：SDK + meta，M1–M2。
+- 扫描行为为本地枚举可用 IPv4，再逐出口只读探测网关状态。`all` 扫描全部可用接口，`bound` 只扫描指定本机 IPv4，结果逐接口记录状态或错误。
+- 入口与阶段：SDK + CLI（M1–M2），1.x WebUI 和桌面端复用 `internal/app` 的 `ListInterfaces` 与 `Status`，各入口组装扫描范围与结果。v1.8 为共享应用层加入三态出口绑定。
 
 ## `neucn/ipgw` JSON 配置
 
@@ -66,11 +66,26 @@ revision: 2026-08-28-r2
 - 迁移目标：按 SDK、meta、legacy 顺序迁移，且不得将 Dashboard HTML 或 API 细节暴露为公共 SDK 类型。
 - 入口与阶段：account，v1.2 已实现（`ListUsageHistory`/`ListBills`/`ListRecharges`、`ipgw-meta account {usage, bills, recharges}`、`ipgw-legacy info -l/-b/-r/-a`）。
 
+## v1.3：Gateway Key
+
+- 通过 `login --method key` 显式选择官方 Gateway Key。由 credential provider 读取密钥，按 `PROTO-LOGIN-001` 验证最终身份。Gateway Key 仅用于网关登录。见 [ADR-0029](../architecture/decisions/ADR-0029-gateway-key-auth.md)。
+
 ## MIG-UPDATE-001：安全自更新
 
 - 旧风险：旧版自更新缺少完整性校验、大小限制和原子回滚。
 - 1.x 目标：v1.5 起依据 [`ADR-0030`](../architecture/decisions/ADR-0030-self-update-trust-and-atomic-apply.md) 恢复 `ipgw-meta update` / `ipgw-legacy update`（HTTPS-only、内外层 SHA-256 + `bundle-manifest.json` 校验、官方安装器与裸目录双布局原子替换及失败回滚）。
 - 入口与阶段：meta / legacy，v1.5 已实现。
+
+## v1.7：扫码与主动短信登录
+
+- `login --method qr` 支持 `--qr-provider neu|wechat`，CLI 默认 `neu`（智慧东大 App）。`--qr-image` 在私有临时目录生成 PNG，退出时自动清理。
+- `login --method sms` 由用户在交互模式中完成图形验证码和短信验证码。网关扫码与主动短信均已现网验证。`:8800` 自助服务 QR/SMS 仍为 `live_unverified`，密码或扫码后触发的被动短信挑战仍为 `detected_only`。见 [认证能力矩阵](../compatibility/auth-capabilities.md)。
+
+## v1.8：CLI 命令与共享应用层
+
+- `profile edit` 原地修改配置，支持显式清空绑定以及安全轮换托管凭据。`doctor [--probe]` 默认离线诊断，显式 `--probe` 才探测网关。
+- `logout --all` 按本机可用 IPv4 去重并聚合注销结果，JSON/非交互调用须提供 `--yes`。`logo` 提供三种字符画风格与纯文本降级。见 [CLI 参考](../reference/cli.md)。
+- CLI、WebUI 和桌面端共用应用层的出口绑定、换号与逐出口注销操作。各入口按各自的错误处理规则聚合本机批量注销结果。Profile 凭据与配置提交共用事务逻辑，自动重连规则可明确选择默认路由和禁止换号。见 [WebUI 与桌面端参考](../reference/webui.md)。
 
 ## 明确不迁移
 
@@ -78,4 +93,5 @@ revision: 2026-08-28-r2
 - 把公网连通性当作登录成功、注销失败后继续切换账号。
 - 打印错误仍返回退出码 `0`。
 - 在日志、JSON、配置或 fixture 中存储凭据与认证材料。
-- v1 的 GUI、daemon、多语言 RPC、通用协议插件和 command credential provider。
+- CLI 稳定发布包保持独立。桌面 GUI 与无头 WebUI 通过 `ui-v*` 独立发布，见 [ADR-0031](../architecture/decisions/ADR-0031-webui-desktop-and-keepalive.md)。
+- CLI 守护进程、多语言 RPC、通用协议插件和 command credential provider。

@@ -500,6 +500,64 @@ func TestRollbackFailpointsPreserveRecoveryMaterials(t *testing.T) {
 	}
 }
 
+func TestInstallRejectsReadOnlyTargetBeforeDownload(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write to a directory without write permission bits")
+	}
+	const downloadCommand = "curl -fsSL https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.sh"
+	for _, target := range []string{"install root", "binary directory"} {
+		t.Run(target, func(t *testing.T) {
+			f := newUnixFixture(t)
+			ancestor := f.install
+			if target == "binary directory" {
+				ancestor = f.bin
+				f.bin = filepath.Join(ancestor, "missing", "bin")
+			}
+			if err := os.Mkdir(ancestor, 0o500); err != nil {
+				t.Fatalf("create read-only directory: %v", err)
+			}
+			output, err := f.run(t, []string{"--install-root", f.install, "--bin-dir", f.bin}, map[string]string{
+				"IPGW_INSTALL_TEST_ROOT":  "",
+				"IPGW_INSTALL_TEST_TOKEN": "",
+			})
+			if _, err := os.Stat(filepath.Join(f.root, "curl-called")); !os.IsNotExist(err) {
+				t.Fatalf("installer reached curl before rejecting a read-only %s: %v\n%s", target, err, output)
+			}
+			if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != 1 {
+				t.Fatalf("installer returned %v, want exit code 1\n%s", err, output)
+			}
+			for _, want := range []string{
+				ancestor,
+				"not writable",
+				downloadCommand + ` | bash -s -- --install-root "$HOME/.local/share/ipgw-meta" --bin-dir "$HOME/.local/bin"`,
+				downloadCommand + " | sudo bash",
+			} {
+				if !strings.Contains(output, want) {
+					t.Errorf("installer did not print %q:\n%s", want, output)
+				}
+			}
+		})
+	}
+}
+
+func TestInstallNormalizesTMPDIRTrailingSlash(t *testing.T) {
+	f := newUnixFixture(t)
+	bundle := buildBundle(t, f.root, "v1.0.0", "")
+	tempDir := f.tempDir
+	if runtime.GOOS == "darwin" && (strings.HasPrefix(tempDir, "/private/var/") || strings.HasPrefix(tempDir, "/private/tmp/")) {
+		tempDir = strings.TrimPrefix(tempDir, "/private")
+	}
+	output, err := f.installBundleWithOverrides(t, bundle, map[string]string{
+		"IPGW_INSTALL_TEST_ROOT":  "",
+		"IPGW_INSTALL_TEST_TOKEN": "",
+		"TMPDIR":                  tempDir + "///",
+	})
+	if err != nil {
+		t.Fatalf("install with trailing slashes in TMPDIR: %v\n%s", err, output)
+	}
+	assertInstalledVersion(t, f, bundle.version)
+}
+
 func TestOfflineInputPathAndPermissionRejections(t *testing.T) {
 	t.Run("missing checksum has no target side effects", func(t *testing.T) {
 		f := newUnixFixture(t)

@@ -188,6 +188,26 @@ validate_directory_ancestors() {
     done
 }
 
+check_writable_target() {
+    local path=$1
+    local label=$2
+    local ancestor=$path
+    while [[ ! -d $ancestor ]]; do
+        ancestor=${ancestor%/*}
+        ancestor=${ancestor:-/}
+    done
+    if [[ ! -w $ancestor ]]; then
+        printf '%s is not writable: %s (nearest existing directory: %s)\n' "$label" "$path" "$ancestor" >&2
+        cat >&2 <<'EOF'
+User-level install (no sudo)
+  curl -fsSL https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.sh | bash -s -- --install-root "$HOME/.local/share/ipgw-meta" --bin-dir "$HOME/.local/bin"
+System-wide install
+  curl -fsSL https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.sh | sudo bash
+EOF
+        exit 1
+    fi
+}
+
 path_is_within() {
     local child=$1
     local parent=$2
@@ -328,6 +348,9 @@ EOF
     fi
 fi
 
+check_writable_target "$install_root" "install root"
+check_writable_target "$bin_dir" "binary directory"
+
 ensure_real_directory() {
     local path=$1
     local mode=${2:-0755}
@@ -354,6 +377,14 @@ if ((test_mode)); then
     ensure_real_directory "$temp_parent" 0700
 else
     temp_parent=${TMPDIR:-/tmp}
+    while [[ $temp_parent != / && $temp_parent == */ ]]; do
+        temp_parent=${temp_parent%/}
+    done
+    if [[ $kernel == Darwin ]]; then
+        case "$temp_parent" in
+            /var|/var/*|/tmp|/tmp/*) temp_parent="/private$temp_parent" ;;
+        esac
+    fi
     validate_clean_absolute_path "$temp_parent" "temporary directory"
     validate_directory_ancestors "$temp_parent" "temporary directory"
     if [[ -L $temp_parent || ! -d $temp_parent ]]; then

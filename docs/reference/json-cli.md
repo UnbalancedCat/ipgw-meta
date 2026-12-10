@@ -61,9 +61,11 @@ v1.2 起：
 - `account.recharges` 成功时返回 `data: {"page": N, "records": [{"id","amount","paid_at"}]}`。
 
 v1.8 起：
-- `profile.edit` 成功时返回与 `profile.add` / `profile.show` 一致的 `namedProfile` 对象（不含任何明文秘密）；
-- `logout.all` 全部成功时返回 `data: {"items": [{"interface":{"name","index","ip"},"outcome","status"?,"error"?}], "succeeded": N, "failed": 0}`；存在部分或全部失败时返回 `ok: false`（`error.code` 为首个失败的稳定错误码），并在 `error.details.logout_all` 附带完整脱敏逐项结果；
-- `doctor` 无 `fail` 项时返回 `ok: true` 与 `data: {"version","os","arch","config_path"?,"probed","checks":[{"id","status","summary"}]}`；存在任一 `fail` 项时返回 `ok: false`（`error.code` 为首个 `fail` 对应的稳定错误码），并在 `error.details.doctor` 附带完整脱敏诊断报告。
+
+- `profile.edit` 成功时返回与 `profile.add` / `profile.show` 一致的 `data: {"name","default","profile"}`，凭据仅以引用表示。轮换 keyring 凭据、切换至 keyring 或更换 keyring 引用都要求人类 TTY，在 JSON 模式返回 `config`（退出码 `2`）。切换至 `env` 或 `file` 时须指定 `--credential-ref`，切换至 `prompt` 时省略引用。[编辑 profile](cli.md#编辑-profile)
+- `logout.all` 全部成功时返回 `data: {"items": [{"interface":{"name","index","ip"},"outcome","status"?,"error"?}], "succeeded": N, "failed": 0}`。存在部分或全部单项失败时返回 `ok: false`，`error.code` 取首个失败的稳定错误码，`error.details.logout_all` 包含脱敏逐项结果。参数检查失败、网卡枚举失败、没有可用 IPv4 或首项完成前取消时，直接返回错误并省略 `logout_all`。执行中取消时，`error.details.logout_all` 只包含已完成项。
+- `doctor` 无 `fail` 项时返回 `ok: true` 与 `data: {"version","os","arch","config_path"?,"probed","checks":[{"id","status","summary"}]}`。存在任一 `fail` 项时返回 `ok: false`（`error.code` 为首个 `fail` 对应的稳定错误码），并在 `error.details.doctor` 附带完整脱敏诊断报告。
+- `logo [-s|--style pixel|shade|ascii|all]` 成功时返回 `data: {"style":"all","available_styles":["pixel","shade","ascii"]}`，其中 `style` 为显式选择的值，省略参数时从 `available_styles` 随机选择。所有样式的 JSON 输出均只包含这些数据，终端宽度与彩虹横幅规则仅适用于 [人类输出](cli.md#彩虹横幅与-logo)。
 
 ## JSON-VALUE-001：值编码
 

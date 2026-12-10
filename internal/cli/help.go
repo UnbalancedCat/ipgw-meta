@@ -240,6 +240,7 @@ func (r commandRuntime) printMetaCommandHelp(topic string) {
 		{Left: "network <list|scan>", Right: "枚举本地网卡或逐接口探测网关状态"},
 		{Left: "profile <list|show|add|edit|default|remove|migrate>", Right: "管理已记住的多账号与旧配置迁移"},
 		{Left: "doctor [--probe]", Right: "输出脱敏诊断报告（可选 --probe 探测网关连通性）"},
+		{Left: "logo [--style pixel|shade|ascii|all]", Right: "输出彩色终端 Logo 字符画（默认随机风格）"},
 		{Left: "update [--check] [-y]", Right: "检查或原子更新至最新正式版（SHA-256 校验与失败回滚）"},
 		{Left: "help [command]", Right: "查看全局或指定子命令帮助"},
 	})
@@ -297,15 +298,6 @@ func (r commandRuntime) printLegacyCommandHelp(topic string) {
 			{Left: "-h, --help", Right: "显示本帮助信息"},
 		})
 		return
-	case "logo":
-		_, _ = fmt.Fprintf(w, "%s\n  ipgw-meta [global flags] logo [--style pixel|shade|ascii|all]\n", p.bold("Usage:"))
-		_, _ = fmt.Fprintln(w, "\n输出彩色终端 Logo 字符画（纯本地只读，不触碰网络与凭据；默认随机选择一种风格，非 TTY 或 NO_COLOR 自动降级为纯文本）。")
-		renderHelpSection(w, p, "Flags:", []helpEntry{
-			{Left: "-s, --style <pixel|shade|ascii|all>", Right: "渲染风格：pixel（高清半块 + ANSI Shadow）、shade（几何密度 + 浮雕大字）、ascii（纯 ASCII + Slant 斜体）或 all（全部展示）；省略时随机"},
-			{Left: "-h, --help", Right: "显示本帮助信息"},
-		})
-		return
-
 	case "update":
 		_, _ = fmt.Fprintf(w, "%s\n  ipgw-legacy update [--check] [-y|--yes]\n", p.bold("Usage:"))
 		_, _ = fmt.Fprintln(w, "\n复用 ipgw-meta 安全自更新通道检查或原子更新三入口（SHA-256 校验与失败回滚）。")
