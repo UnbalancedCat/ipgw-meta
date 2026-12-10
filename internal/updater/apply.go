@@ -12,38 +12,8 @@ import (
 	"strings"
 )
 
-type installerLayout struct {
-	installRoot string
-	binDir      string
-}
-
-// detectInstallerLayout detects the official versioned-bundle-v1 layout created
-// by install.sh / install.ps1:
-//   <install-root>/versions/<ver>/<binary>
-//   <install-root>/active
-//   <install-root>/bin (optional sibling)
-func detectInstallerLayout(exePath string) (installerLayout, bool) {
-	absExe, err := filepath.Abs(exePath)
-	if err != nil {
-		return installerLayout{}, false
-	}
-	versionDir := filepath.Dir(absExe)
-	versionsParent := filepath.Dir(versionDir)
-	if !strings.EqualFold(filepath.Base(versionsParent), "versions") {
-		return installerLayout{}, false
-	}
-	installRoot := filepath.Dir(versionsParent)
-	if _, err := os.Lstat(filepath.Join(installRoot, "active")); err != nil {
-		return installerLayout{}, false
-	}
-	binDir := filepath.Join(installRoot, "bin")
-	if info, err := os.Stat(binDir); err != nil || !info.IsDir() {
-		binDir = ""
-	}
-	return installerLayout{installRoot: installRoot, binDir: binDir}, true
-}
-
 func runOfflineInstaller(ctx context.Context, goos, scriptPath, archivePath, bundleSHA256, targetVersion string, layout installerLayout) error {
+	env := append(os.Environ(), "IPGW_MANAGED_ACTIVE="+layout.activeVersion)
 	var cmd *exec.Cmd
 	if goos == "windows" {
 		args := []string{
@@ -53,9 +23,7 @@ func runOfflineInstaller(ctx context.Context, goos, scriptPath, archivePath, bun
 			"-BundleSha256", bundleSHA256,
 			"-Version", targetVersion,
 			"-InstallRoot", layout.installRoot,
-		}
-		if layout.binDir != "" {
-			args = append(args, "-BinDir", layout.binDir)
+			"-BinDir", layout.binDir,
 		}
 		cmd = exec.CommandContext(ctx, "powershell.exe", args...)
 	} else {
@@ -65,12 +33,12 @@ func runOfflineInstaller(ctx context.Context, goos, scriptPath, archivePath, bun
 			"--bundle-sha256", bundleSHA256,
 			"--version", targetVersion,
 			"--install-root", layout.installRoot,
+			"--bin-dir", layout.binDir,
 		}
-		if layout.binDir != "" {
-			args = append(args, "--bin-dir", layout.binDir)
-		}
-		cmd = exec.CommandContext(ctx, "sh", args...)
+		cmd = exec.CommandContext(ctx, "bash", args...)
+		env = append(env, "IPGW_MANAGED_UPDATE=1")
 	}
+	cmd.Env = env
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("offline installer failed: %w (%s)", err, strings.TrimSpace(string(output)))
@@ -82,10 +50,19 @@ func runOfflineInstaller(ctx context.Context, goos, scriptPath, archivePath, bun
 // targetDir (ipgw, ipgw-meta, ipgw-legacy) with backup + reverse rollback on
 // any error. On Windows, renaming a running .exe to .old.<nonce> succeeds so
 // the new binary can take its place immediately.
-func applyStandaloneDirectory(targetDir, stageDir, goos string, failAfterEntry int) (int, error) {
+func applyStandaloneDirectory(targetDir, stageDir, goos string, failAfterEntry int, recheck func() error) (int, error) {
 	info, err := os.Lstat(targetDir)
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return 0, errors.New("refusing to update symlink or non-directory target")
+	}
+
+	lock := filepath.Join(targetDir, layoutLock)
+	if err := os.Mkdir(lock, 0o700); err != nil {
+		return 0, fmt.Errorf("acquire CLI binary directory lock: %w", err)
+	}
+	defer os.Remove(lock)
+	if err := recheck(); err != nil {
+		return 0, err
 	}
 
 	cleanupStaleBackups(targetDir)
@@ -112,8 +89,8 @@ func applyStandaloneDirectory(targetDir, stageDir, goos string, failAfterEntry i
 		target := filepath.Join(targetDir, name)
 		hadOld := false
 		if st, err := os.Lstat(target); err == nil {
-			if st.Mode()&os.ModeSymlink != 0 || st.IsDir() {
-				return 0, fmt.Errorf("refusing to replace symlink or directory %s", name)
+			if !st.Mode().IsRegular() {
+				return 0, fmt.Errorf("refusing to replace non-regular CLI entry %s", name)
 			}
 			hadOld = true
 		} else if !errors.Is(err, os.ErrNotExist) {

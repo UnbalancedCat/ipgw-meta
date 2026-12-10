@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -155,6 +156,11 @@ func (f *unixFixture) installBundle(t *testing.T, bundle testBundle, failpoint, 
 
 func buildBundle(t *testing.T, root, version, extraName string) testBundle {
 	t.Helper()
+	return buildBundleWithEntries(t, root, version, extraName, nil)
+}
+
+func buildBundleWithEntries(t *testing.T, root, version, extraName string, entryContents map[string][]byte) testBundle {
+	t.Helper()
 	target := runtime.GOOS + "-" + runtime.GOARCH
 	entryNames := []string{"ipgw", "ipgw-meta", "ipgw-legacy"}
 	contents := make(map[string][]byte)
@@ -163,6 +169,9 @@ func buildBundle(t *testing.T, root, version, extraName string) testBundle {
 			"#!/bin/sh\nif [ \"${1:-}\" = \"--version\" ]; then printf 'IPGW-Meta %%s\\n' '%s'; exit 0; fi\nprintf '%%s\\n' '%s %s'\n",
 			version, name, version,
 		))
+	}
+	for name, content := range entryContents {
+		contents[name] = content
 	}
 	contents["LICENSE"] = []byte("synthetic installer test license\n")
 	contents["launcher-default.yaml"] = []byte("schema_version: 1\nmode: meta\ncohort: new-install\n")
@@ -252,6 +261,38 @@ func hashBytes(value []byte) string {
 	return fmt.Sprintf("%x", sum[:])
 }
 
+func readUnixBundleEntry(t *testing.T, bundle, name string) []byte {
+	t.Helper()
+	archive, err := os.Open(bundle)
+	if err != nil {
+		t.Fatalf("open Unix bundle: %v", err)
+	}
+	defer archive.Close()
+	uncompressed, err := gzip.NewReader(archive)
+	if err != nil {
+		t.Fatalf("decompress Unix bundle: %v", err)
+	}
+	defer uncompressed.Close()
+	entries := tar.NewReader(uncompressed)
+	for {
+		entry, err := entries.Next()
+		if err == io.EOF {
+			t.Fatalf("Unix bundle does not contain %s", name)
+		}
+		if err != nil {
+			t.Fatalf("read Unix bundle header: %v", err)
+		}
+		if entry.Name != name {
+			continue
+		}
+		content, err := io.ReadAll(entries)
+		if err != nil {
+			t.Fatalf("read Unix bundle entry %s: %v", name, err)
+		}
+		return content
+	}
+}
+
 func unixUpgradeBundle(t *testing.T, f *unixFixture, fallbackVersion string) testBundle {
 	t.Helper()
 	if !nativeInstallArtifactConfigured() {
@@ -330,6 +371,20 @@ func TestNativeReleaseAssetSmoke(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(f.root, "curl-called")); !os.IsNotExist(err) {
 			t.Fatal("native release-asset offline install invoked the curl tripwire")
 		}
+		if output, err := f.run(t, []string{"--uninstall", "--install-root", f.install, "--bin-dir", f.bin}, nil); err != nil {
+			t.Fatalf("uninstall packaged CLI: %v\n%s", err, output)
+		}
+		for _, path := range []string{f.install, filepath.Join(f.bin, "ipgw"), filepath.Join(f.bin, "ipgw-meta"), filepath.Join(f.bin, "ipgw-legacy")} {
+			if _, err := os.Lstat(path); !os.IsNotExist(err) {
+				t.Fatalf("packaged uninstall left %s: %v", path, err)
+			}
+		}
+		if string(mustReadFile(t, filepath.Join(f.config, "ipgw-meta", "launcher.yaml"))) != string(launcher) {
+			t.Fatal("packaged uninstall changed launcher configuration")
+		}
+		if _, err := os.Stat(filepath.Join(f.root, "curl-called")); !os.IsNotExist(err) {
+			t.Fatal("packaged offline uninstall invoked the curl tripwire")
+		}
 	})
 
 	t.Run("upgrade preserves launcher", func(t *testing.T) {
@@ -385,6 +440,45 @@ func TestNativeReleaseAssetSmoke(t *testing.T) {
 		assertUnixVersionEntries(t, f, oldVersions)
 		assertNoTransactionArtifacts(t, f)
 	})
+}
+
+func TestNativeManagedPathUpdate(t *testing.T) {
+	f := newUnixFixture(t)
+	baseline := buildBundleWithEntries(t, f.root, testUpdateCurrent, "", map[string][]byte{
+		"ipgw":      nativeManagedLauncher(t, f.root, f.script, "ipgw", readUnixBundleEntry),
+		"ipgw-meta": nativeUpdaterHelper(t),
+	})
+	if output, err := f.installBundle(t, baseline, "", ""); err != nil {
+		t.Fatalf("install running updater fixture: %v\n%s", err, output)
+	}
+	active := filepath.Join(f.install, "active")
+	oldActive := mustReadlink(t, active)
+	candidate := buildBundle(t, f.root, testUpdateTarget, "")
+	staleUpdate := map[string]string{
+		"IPGW_MANAGED_UPDATE": "1",
+		"IPGW_MANAGED_ACTIVE": "0000000000000000-20000101000000-0",
+	}
+	if output, err := f.installBundleWithOverrides(t, candidate, staleUpdate); err == nil ||
+		!strings.Contains(output, "active CLI version changed") {
+		t.Fatalf("installer did not reject a stale generation: %v\n%s", err, output)
+	}
+	if got := mustReadlink(t, active); got != oldActive {
+		t.Fatalf("stale update moved active to %q, want %q", got, oldActive)
+	}
+	assertNoTransactionArtifacts(t, f)
+	environment := nativeUpdateServer(t, f.root, f.script, candidate.path, candidate.sha256)
+	environment["PATH"] = f.bin + ":" + f.stubDir + ":/usr/bin:/bin:/usr/sbin:/sbin"
+	runNativeManagedUpdate(t, f.root, f.environment(environment))
+	if got := mustReadlink(t, active); got == oldActive {
+		t.Fatalf("self-update left active pointing to %q", got)
+	}
+	assertInstalledVersion(t, f, candidate.version)
+	for _, name := range []string{"ipgw", "ipgw-meta", "ipgw-legacy"} {
+		if got, want := mustReadlink(t, filepath.Join(f.bin, name)), filepath.Join(active, name); got != want {
+			t.Fatalf("published entry %s points to %q, want %q", name, got, want)
+		}
+	}
+	assertNoTransactionArtifacts(t, f)
 }
 
 func TestOfflineFreshInstallAndUpgrade(t *testing.T) {
@@ -711,6 +805,33 @@ func TestOfflineInputPathAndPermissionRejections(t *testing.T) {
 }
 
 func TestUnixInstallerUninstall(t *testing.T) {
+	t.Run("refuses the wrong binary directory for an older installation", func(t *testing.T) {
+		f := newUnixFixture(t)
+		bundle := buildBundle(t, f.root, "v1.8.0-test", "")
+		if output, err := f.installBundle(t, bundle, "", ""); err != nil {
+			t.Fatalf("install legacy fixture baseline: %v\n%s", err, output)
+		}
+		activePath := filepath.Join(f.install, "active")
+		oldActive := mustReadlink(t, activePath)
+		if err := os.Remove(filepath.Join(f.install, oldActive, ".ipgw-meta-layout")); err != nil {
+			t.Fatalf("remove receipt from older installation fixture: %v", err)
+		}
+		output, err := f.run(t, []string{"--uninstall", "--install-root", f.install, "--bin-dir", f.stubDir}, nil)
+		if err == nil || !strings.Contains(output, "use the original CLI install root and binary directory") {
+			t.Fatalf("uninstall did not reject the wrong directory: %v\n%s", err, output)
+		}
+		if got := mustReadlink(t, activePath); got != oldActive {
+			t.Fatalf("uninstall moved active to %q, want %q", got, oldActive)
+		}
+		assertInstalledVersion(t, f, bundle.version)
+		if output, err := f.run(t, []string{"--uninstall", "--install-root", f.install, "--bin-dir", f.bin}, nil); err != nil {
+			t.Fatalf("uninstall from the original directories: %v\n%s", err, output)
+		}
+		if _, err := os.Lstat(activePath); !os.IsNotExist(err) {
+			t.Fatalf("active survived uninstall from the original directories: %v", err)
+		}
+	})
+
 	t.Run("removes managed entries and install root while preserving config and unrelated files", func(t *testing.T) {
 		f := newUnixFixture(t)
 		bundle := buildBundle(t, f.root, "v1.8.1-test", "")
@@ -857,9 +978,11 @@ func assertTargetsAbsent(t *testing.T, f *unixFixture) {
 func assertNoTransactionArtifacts(t *testing.T, f *unixFixture) {
 	t.Helper()
 	patterns := []string{
+		filepath.Join(f.install, ".ipgw-meta-lock"),
 		filepath.Join(f.install, ".transaction.*"),
 		filepath.Join(f.install, ".staging.*"),
 		filepath.Join(f.install, ".active-next.*"),
+		filepath.Join(f.bin, ".ipgw-meta-lock"),
 		filepath.Join(f.bin, ".ipgw-meta-backup.*"),
 		filepath.Join(f.bin, ".*.next.*"),
 		filepath.Join(f.config, "ipgw-meta", ".launcher.*"),

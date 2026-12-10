@@ -45,9 +45,15 @@ $sha256 = (Select-String -LiteralPath (Join-Path $bundleDir 'SHA256SUMS') -Patte
 
 归档、临时目录和安装目录须位于本地固定磁盘，且路径上不能有 junction 或其他 reparse point。自定义 `-InstallRoot` 与 `-BinDir` 须位于同一卷。下载的 `.ps1` 若被 PowerShell 执行策略阻止，见 [README 的 Windows 安装说明](../../README.md#一键安装与卸载-cli)。
 
+## 旧版 Windows 安装迁移与恢复
+
+`v1.5.0` 至 `v1.8.1` 的内置自更新可能只替换 PATH 中的 CLI 文件，导致它们与安装目录里的 `active` 不一致。使用包含本修复的同批正式版安装脚本和归档，按原来的安装路径覆盖安装一次。在线用户可使用 README 的 PowerShell 安装命令。离线用户可照上面的步骤执行。当前 CLI 已显示目标版本时，覆盖安装仍可以恢复受管状态。验收可用 `ipgw -V`、`ipgw-meta -V` 与 `ipgw-legacy -V` 核对三个入口。
+
+安装器验证现有 `active` 和入口的归属。可接受的入口为当前受管版本、已校验的目标归档，或与八个历史正式版的官方 Windows x64 / ARM64 同名文件大小和 SHA-256 匹配的文件。有效受管安装也能补回缺失的入口。未知文件、异常链接或损坏的受管版本需要先核对安装路径和文件归属，脚本会保留冲突文件。迁移会保留现有 launcher 配置、账号配置和凭据。
+
 ## 卸载 CLI
 
-`install.sh --uninstall` 与 `install.ps1 -Uninstall` 支持离线直接卸载（不发起网络请求），仅移除受管的三个 CLI 入口（`ipgw` / `ipgw-meta` / `ipgw-legacy`）与受管的 `install_root`，并在 Windows 上清理对应用户 `PATH` 条目；未受管文件、用户配置（`config.yaml` / `launcher.yaml`）与系统凭据库均保留。自定义安装目录时传入相同的 `--install-root` / `--bin-dir`（或 `-InstallRoot` / `-BinDir`）。
+`install.sh --uninstall` 与 `install.ps1 -Uninstall` 在拿到脚本后可以离线执行。卸载仅移除能够确认属于 CLI 的入口和版本文件，空的安装目录随之清理。同目录 GUI、未受管文件、用户配置（`config.yaml` / `launcher.yaml`）和系统凭据库会保留。Windows 仅清理有记录证明由 CLI 安装器添加、且目录不再有共享用途的用户 `PATH` 条目。自定义安装须传入原来的 `--install-root` / `--bin-dir`（或 `-InstallRoot` / `-BinDir`）。
 
 ## REL-INSTALL-001：离线 acquisition
 
@@ -127,4 +133,4 @@ before_remove_new_version
 
 测试变量只允许 `IPGW_INSTALL_TEST_ROOT`、`IPGW_INSTALL_TEST_TOKEN`、`IPGW_INSTALL_TEST_FAILPOINT`、`IPGW_INSTALL_TEST_ROLLBACK_FAILPOINT`。只有离线模式、测试根由当前运行创建且权限私有、token 精确匹配、所有输入和目标经解析后严格位于测试根内时才生效。禁止 eval、任意命令/路径、命令替换和 sleep hook。
 
-六个原生平台都必须执行 fresh install、upgrade、三入口 `--version`、launcher 默认行为和基础 rollback。Linux amd64、Windows amd64、macOS arm64 还必须覆盖所有固定 failpoint、rollback failure、路径攻击和权限矩阵。原生 runner 不可用时门禁为 blocked，交叉编译不能替代。
+六个原生平台都必须验证发布脚本的安装、升级、卸载、三入口 `--version`、launcher 默认行为和基础回滚。还须通过 PATH 中的 launcher 执行受管自更新，并再次运行安装器验证三个入口与活动版本一致。Linux amd64、Windows amd64、macOS arm64 还必须覆盖所有固定 failpoint、rollback failure、路径攻击和权限矩阵。原生 runner 不可用时门禁为 blocked，交叉编译不能替代。

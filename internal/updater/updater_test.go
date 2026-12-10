@@ -260,23 +260,3 @@ func TestUpdaterRejectsInsecureURLAndBadChecksum(t *testing.T) {
 		t.Fatalf("tampered checksum err = %v, want ErrChecksumMismatch", err)
 	}
 }
-
-func TestDetectInstallerLayout(t *testing.T) {
-	root := t.TempDir()
-	verDir := filepath.Join(root, "versions", "v1.4.0")
-	binDir := filepath.Join(root, "bin")
-	if err := os.MkdirAll(verDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(binDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "active"), []byte("v1.4.0"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	exe := filepath.Join(verDir, "ipgw-meta")
-	layout, ok := detectInstallerLayout(exe)
-	if !ok || layout.installRoot != root || layout.binDir != binDir {
-		t.Fatalf("detectInstallerLayout = (%#v, %v)", layout, ok)
-	}
-}

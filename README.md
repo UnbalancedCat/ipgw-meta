@@ -155,7 +155,7 @@ docker compose up -d
 # 安装（默认当前用户，自动加入用户 PATH）
 irm https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.ps1 | iex
 
-# 卸载（移除三个 CLI 入口、安装根目录与用户 PATH 条目，默认保留 config.yaml 与 Windows 凭据管理器）
+# 卸载（保留 GUI、用户配置和 Windows 凭据管理器）
 & ([scriptblock]::Create((irm https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.ps1))) -Uninstall
 ```
 
@@ -168,6 +168,8 @@ irm https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.
 ```
 
 下载 `.ps1` 文件后直接运行时，以本机 PowerShell 执行策略为准。可用 `Get-ExecutionPolicy -List` 查看策略。若 `RemoteSigned` 阻止运行，核对脚本 SHA-256 后用 `Unblock-File -LiteralPath .\install.ps1` 解除下载标记。
+
+旧版 `ipgw update` 后若出现 `Existing binary entries do not match the managed active version`，请在修复版发布后用上面的 PowerShell 安装命令覆盖一次。自定义安装须带上原来的两个目录参数。安装器会自动修复可核验的官方 CLI 文件。见 [旧版 Windows 安装迁移与恢复](docs/operations/offline-install.md#旧版-windows-安装迁移与恢复)。
 
 #### Linux / macOS
 
