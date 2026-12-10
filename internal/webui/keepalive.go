@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/netip"
 	"sort"
 	"strings"
@@ -33,6 +34,8 @@ const (
 	maxKeepAliveInterval       = 3600
 	defaultKeepAliveMaxBackoff = 300
 )
+
+var errKeepAlivePersistence = errors.New("failed to save keep-alive rules")
 
 // KeepAliveConfig is preserved for CLI flag initialization and legacy API callers.
 type KeepAliveConfig struct {
@@ -136,6 +139,7 @@ type ruleWorker struct {
 	wakeCh chan struct{}
 	stopCh chan struct{}
 	doneCh chan struct{}
+	cancel context.CancelFunc
 	active bool
 }
 
@@ -147,7 +151,7 @@ type KeepAliveManager struct {
 	stateStore *StateStore
 	broker     *EventBroker
 
-	configMu    sync.Mutex // serializes rule mutations, persistence and toggle broadcasts
+	configMu    sync.Mutex // serializes worker lifecycle and rule configuration changes
 	mu          sync.Mutex
 	workers     map[string]*ruleWorker
 	order       []string
@@ -220,6 +224,8 @@ func (m *KeepAliveManager) addWorkerLocked(r KeepAliveRule) *ruleWorker {
 }
 
 func (m *KeepAliveManager) Start(ctx context.Context) {
+	m.configMu.Lock()
+	defer m.configMu.Unlock()
 	m.mu.Lock()
 	if m.running {
 		m.mu.Unlock()
@@ -247,6 +253,8 @@ func (m *KeepAliveManager) Start(ctx context.Context) {
 }
 
 func (m *KeepAliveManager) Stop() {
+	m.configMu.Lock()
+	defer m.configMu.Unlock()
 	m.mu.Lock()
 	if !m.running {
 		m.mu.Unlock()
@@ -259,10 +267,8 @@ func (m *KeepAliveManager) Stop() {
 	m.watchDone = nil
 	var waitList []chan struct{}
 	for _, w := range m.workers {
-		if w.active {
-			close(w.stopCh)
-			w.active = false
-			waitList = append(waitList, w.doneCh)
+		if done := m.stopWorkerLocked(w); done != nil {
+			waitList = append(waitList, done)
 		}
 	}
 	m.mu.Unlock()
@@ -348,13 +354,16 @@ func (m *KeepAliveManager) startWorkerLocked(w *ruleWorker) {
 	w.active = true
 	w.stopCh = make(chan struct{})
 	w.doneCh = make(chan struct{})
-	go m.workerLoop(m.runCtx, w, w.stopCh, w.doneCh)
+	ctx, cancel := context.WithCancel(m.runCtx)
+	w.cancel = cancel
+	go m.workerLoop(ctx, w, w.stopCh, w.doneCh)
 }
 
 func (m *KeepAliveManager) stopWorkerLocked(w *ruleWorker) chan struct{} {
 	if !w.active {
 		return nil
 	}
+	w.cancel()
 	close(w.stopCh)
 	w.active = false
 	return w.doneCh
@@ -437,12 +446,12 @@ func (m *KeepAliveManager) snapshotLocked() KeepAliveSnapshot {
 	return snap
 }
 
-func (m *KeepAliveManager) persistSnapshot(snap KeepAliveSnapshot, paused *[]string) {
+func (m *KeepAliveManager) persistSnapshot(snap KeepAliveSnapshot, paused *[]string) error {
 	rules := make([]KeepAliveRule, 0, len(snap.Rules))
 	for _, status := range snap.Rules {
 		rules = append(rules, status.Rule)
 	}
-	_ = m.stateStore.setKeepAliveRules(rules, paused)
+	return m.stateStore.setKeepAliveRules(rules, paused)
 }
 
 // UpsertRule creates or updates a keep-alive rule by ID and persists state.
@@ -463,7 +472,37 @@ func (m *KeepAliveManager) upsertRule(rule KeepAliveRule) (KeepAliveSnapshot, er
 
 	m.mu.Lock()
 	w, exists := m.workers[rule.ID]
-	var waitDone chan struct{}
+	var done chan struct{}
+	if exists {
+		done = m.stopWorkerLocked(w)
+	}
+	m.mu.Unlock()
+	if done != nil {
+		<-done
+	}
+
+	// Save the candidate configuration before making it visible or starting a worker.
+	snap := m.Snapshot()
+	if exists {
+		for i := range snap.Rules {
+			if snap.Rules[i].Rule.ID == rule.ID {
+				snap.Rules[i].Rule = rule
+			}
+		}
+	} else {
+		snap.Rules = append(snap.Rules, KeepAliveRuleStatus{Rule: rule})
+	}
+	err := m.persistSnapshot(snap, nil)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err != nil {
+		if done != nil {
+			m.startWorkerLocked(w)
+		}
+		return KeepAliveSnapshot{}, fmt.Errorf("%w: %w", errKeepAlivePersistence, err)
+	}
+
 	if !exists {
 		w = m.addWorkerLocked(rule)
 	} else {
@@ -471,28 +510,16 @@ func (m *KeepAliveManager) upsertRule(rule KeepAliveRule) (KeepAliveSnapshot, er
 		w.failures = 0
 		w.lastCode = ""
 	}
-
+	w.nextChk = nil
 	if !rule.Enabled {
 		w.state = KeepAliveStopped
-		w.nextChk = nil
 		w.lastMsg = "已关闭"
-		waitDone = m.stopWorkerLocked(w)
 	} else {
 		w.state = KeepAliveReconnecting
 		w.lastMsg = "已启用"
-		if !w.active {
-			m.startWorkerLocked(w)
-		} else {
-			signalWake(w.wakeCh)
-		}
+		m.startWorkerLocked(w)
 	}
-	snap := m.snapshotLocked()
-	m.mu.Unlock()
-	m.persistSnapshot(snap, nil)
-
-	if waitDone != nil {
-		<-waitDone
-	}
+	snap = m.snapshotLocked()
 	m.broker.Publish(EventKeepAlive, snap)
 	return snap, nil
 }
@@ -502,13 +529,38 @@ func (m *KeepAliveManager) DeleteRule(id string) (KeepAliveSnapshot, error) {
 	m.configMu.Lock()
 	defer m.configMu.Unlock()
 	id = strings.TrimSpace(id)
+
 	m.mu.Lock()
 	w, ok := m.workers[id]
 	if !ok {
 		m.mu.Unlock()
 		return KeepAliveSnapshot{}, errors.New("keep-alive rule not found")
 	}
-	waitDone := m.stopWorkerLocked(w)
+	done := m.stopWorkerLocked(w)
+	m.mu.Unlock()
+	if done != nil {
+		<-done
+	}
+
+	snap := m.Snapshot()
+	kept := snap.Rules[:0]
+	for _, status := range snap.Rules {
+		if status.Rule.ID != id {
+			kept = append(kept, status)
+		}
+	}
+	snap.Rules = kept
+	err := m.persistSnapshot(snap, nil)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err != nil {
+		if done != nil {
+			m.startWorkerLocked(w)
+		}
+		return KeepAliveSnapshot{}, fmt.Errorf("%w: %w", errKeepAlivePersistence, err)
+	}
+
 	delete(m.workers, id)
 	nextOrder := make([]string, 0, len(m.order)-1)
 	for _, cur := range m.order {
@@ -517,13 +569,7 @@ func (m *KeepAliveManager) DeleteRule(id string) (KeepAliveSnapshot, error) {
 		}
 	}
 	m.order = nextOrder
-	snap := m.snapshotLocked()
-	m.mu.Unlock()
-	m.persistSnapshot(snap, nil)
-
-	if waitDone != nil {
-		<-waitDone
-	}
+	snap = m.snapshotLocked()
 	m.broker.Publish(EventKeepAlive, snap)
 	return snap, nil
 }
@@ -648,7 +694,7 @@ func (m *KeepAliveManager) SetAllEnabled(enabled bool) KeepAliveSnapshot {
 	if replaceMemory {
 		memory = &paused
 	}
-	m.persistSnapshot(snap, memory)
+	_ = m.persistSnapshot(snap, memory)
 	m.broker.Publish(EventKeepAlive, snap)
 	return snap
 }
@@ -706,6 +752,10 @@ func (m *KeepAliveManager) workerLoop(ctx context.Context, w *ruleWorker, stopCh
 
 	for {
 		m.mu.Lock()
+		if ctx.Err() != nil {
+			m.mu.Unlock()
+			return
+		}
 		rule := w.rule
 		state := w.state
 		m.mu.Unlock()
@@ -715,20 +765,21 @@ func (m *KeepAliveManager) workerLoop(ctx context.Context, w *ruleWorker, stopCh
 			wait = m.runRuleOnce(ctx, w, rule)
 		}
 
+		m.mu.Lock()
+		if ctx.Err() != nil {
+			m.mu.Unlock()
+			return
+		}
 		if wait > 0 {
 			next := time.Now().UTC().Add(wait)
-			m.mu.Lock()
 			w.nextChk = &next
-			snap := m.snapshotLocked()
-			m.mu.Unlock()
-			m.broker.Publish(EventKeepAlive, snap)
+			m.broker.Publish(EventKeepAlive, m.snapshotLocked())
 			timer.Reset(wait)
 		} else {
-			m.mu.Lock()
 			w.nextChk = nil
-			m.mu.Unlock()
 			timer.Stop()
 		}
+		m.mu.Unlock()
 
 		select {
 		case <-ctx.Done():
@@ -755,21 +806,35 @@ func (m *KeepAliveManager) runRuleOnce(ctx context.Context, w *ruleWorker, rule 
 
 	now := time.Now().UTC()
 	expectedUser := m.resolveExpectedUsername(rule.Profile)
-	reqOpts := app.RequestOptions{Profile: rule.Profile, BindIP: rule.BindIP}
-
-	status, err := m.gateway.Status(checkCtx, reqOpts)
-	if err != nil {
-		return m.recordRuleFailure(now, w, rule, err, "status_check")
+	reqOpts := app.RequestOptions{
+		Profile:    rule.Profile,
+		BindIP:     strings.TrimSpace(rule.BindIP),
+		BindPolicy: app.BindDefaultRoute,
+	}
+	if reqOpts.BindIP != "" {
+		reqOpts.BindPolicy = app.BindExplicitIP
 	}
 
-	// Only broadcast global status event for default-route rule or single-rule setups
-	if rule.BindIP == "" {
+	if ctx.Err() != nil {
+		return 0
+	}
+	status, err := m.gateway.Status(checkCtx, reqOpts)
+	if err != nil {
+		return m.recordRuleFailure(ctx, now, w, rule, err, "status_check")
+	}
+
+	m.mu.Lock()
+	if ctx.Err() != nil {
+		m.mu.Unlock()
+		return 0
+	}
+	// The global status represents the default route.
+	if reqOpts.BindPolicy == app.BindDefaultRoute {
 		m.broker.Publish(EventStatus, status)
 	}
 
 	if status.Session == ipgw.SessionOnline {
 		if expectedUser == "" || status.Username == expectedUser {
-			m.mu.Lock()
 			w.lastChk = &now
 			w.failures = 0
 			w.lastCode = ""
@@ -787,7 +852,6 @@ func (m *KeepAliveManager) runRuleOnce(ctx context.Context, w *ruleWorker, rule 
 
 		// Different account online on this NIC.
 		if !rule.AutoSwitch {
-			m.mu.Lock()
 			w.lastChk = &now
 			w.lastCode = string(ipgw.CodeSessionConflict)
 			w.state = KeepAlivePausedConflict
@@ -802,7 +866,6 @@ func (m *KeepAliveManager) runRuleOnce(ctx context.Context, w *ruleWorker, rule 
 	}
 
 	// Offline or auto_switch enabled: attempt re-login on this NIC.
-	m.mu.Lock()
 	w.state = KeepAliveReconnecting
 	w.lastChk = &now
 	w.lastMsg = "正在尝试重连…"
@@ -810,19 +873,31 @@ func (m *KeepAliveManager) runRuleOnce(ctx context.Context, w *ruleWorker, rule 
 	m.mu.Unlock()
 	m.broker.Publish(EventKeepAlive, snap)
 
+	switchPolicy := app.SwitchForceRefuse
+	if rule.AutoSwitch {
+		switchPolicy = app.SwitchForceLogout
+	}
+	if ctx.Err() != nil {
+		return 0
+	}
 	res, err := m.gateway.Login(checkCtx, app.LoginOptions{
 		RequestOptions: reqOpts,
 		Switch:         rule.AutoSwitch,
+		SwitchPolicy:   switchPolicy,
 		Method:         ipgw.AuthMethodPassword,
 	})
 	if err != nil {
-		return m.recordRuleFailure(now, w, rule, err, "relogin")
+		return m.recordRuleFailure(ctx, now, w, rule, err, "relogin")
 	}
 
-	if rule.BindIP == "" {
+	m.mu.Lock()
+	if ctx.Err() != nil {
+		m.mu.Unlock()
+		return 0
+	}
+	if reqOpts.BindPolicy == app.BindDefaultRoute {
 		m.broker.Publish(EventStatus, res.Status)
 	}
-	m.mu.Lock()
 	w.lastChk = &now
 	w.failures = 0
 	w.lastCode = ""
@@ -839,7 +914,7 @@ func (m *KeepAliveManager) runRuleOnce(ctx context.Context, w *ruleWorker, rule 
 	return time.Duration(rule.IntervalSeconds) * time.Second
 }
 
-func (m *KeepAliveManager) recordRuleFailure(now time.Time, w *ruleWorker, rule KeepAliveRule, err error, phase string) time.Duration {
+func (m *KeepAliveManager) recordRuleFailure(ctx context.Context, now time.Time, w *ruleWorker, rule KeepAliveRule, err error, phase string) time.Duration {
 	var sdkErr *ipgw.Error
 	code := string(ipgw.CodeInternal)
 	msg := "keep-alive " + phase + " failed"
@@ -851,6 +926,10 @@ func (m *KeepAliveManager) recordRuleFailure(now time.Time, w *ruleWorker, rule 
 	}
 
 	m.mu.Lock()
+	if ctx.Err() != nil {
+		m.mu.Unlock()
+		return 0
+	}
 	w.lastChk = &now
 	w.lastCode = code
 	w.lastMsg = msg
@@ -871,11 +950,12 @@ func (m *KeepAliveManager) recordRuleFailure(now time.Time, w *ruleWorker, rule 
 		w.state = KeepAliveReconnecting
 	}
 	failures := w.failures
+	state := w.state
 	snap := m.snapshotLocked()
 	m.mu.Unlock()
 
 	m.broker.Publish(EventKeepAlive, snap)
-	m.broker.RecordActivity("keepalive", string(w.state), code, ruleLabel(rule)+": "+msg)
+	m.broker.RecordActivity("keepalive", string(state), code, ruleLabel(rule)+": "+msg)
 
 	if pause {
 		return 0

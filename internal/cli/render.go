@@ -63,6 +63,36 @@ type wireErrorDetails struct {
 	HelpID       string                  `json:"help_id,omitempty"`
 	Migration    *wireMigrationReport    `json:"migration,omitempty"`
 	Kick         *wireKickResult         `json:"kick,omitempty"`
+	LogoutAll    *wireLogoutAllResult    `json:"logout_all,omitempty"`
+	Doctor       *wireDoctorReport       `json:"doctor,omitempty"`
+}
+
+type wireLogoutAllItem struct {
+	Interface wireInterface `json:"interface"`
+	Outcome   string        `json:"outcome"`
+	Status    *wireStatus   `json:"status,omitempty"`
+	Error     *wireError    `json:"error,omitempty"`
+}
+
+type wireLogoutAllResult struct {
+	Items     []wireLogoutAllItem `json:"items"`
+	Succeeded int                 `json:"succeeded"`
+	Failed    int                 `json:"failed"`
+}
+
+type wireDoctorCheck struct {
+	ID      string `json:"id"`
+	Status  string `json:"status"`
+	Summary string `json:"summary"`
+}
+
+type wireDoctorReport struct {
+	Version    string            `json:"version"`
+	OS         string            `json:"os"`
+	Arch       string            `json:"arch"`
+	ConfigPath string            `json:"config_path,omitempty"`
+	Probed     bool              `json:"probed"`
+	Checks     []wireDoctorCheck `json:"checks"`
 }
 
 type wireKickItem struct {
@@ -212,6 +242,12 @@ func (r renderer) failureWithDetails(command string, err error, supplied wireErr
 	}
 	if supplied.Kick != nil {
 		details.Kick = supplied.Kick
+	}
+	if supplied.LogoutAll != nil {
+		details.LogoutAll = supplied.LogoutAll
+	}
+	if supplied.Doctor != nil {
+		details.Doctor = supplied.Doctor
 	}
 	message := wireErrorMessage(err, code)
 	if r.mode == outputJSON {
@@ -395,7 +431,70 @@ func sanitizeWireDetails(code string, details wireErrorDetails) wireErrorDetails
 	if details.Kick != nil {
 		clean.Kick = sanitizeWireKick(details.Kick)
 	}
+	if details.LogoutAll != nil {
+		clean.LogoutAll = sanitizeWireLogoutAll(details.LogoutAll)
+	}
+	if details.Doctor != nil {
+		clean.Doctor = sanitizeWireDoctor(details.Doctor)
+	}
 	return clean
+}
+
+func sanitizeWireLogoutAll(value *wireLogoutAllResult) *wireLogoutAllResult {
+	if value == nil {
+		return nil
+	}
+	items := make([]wireLogoutAllItem, 0, len(value.Items))
+	for _, item := range value.Items {
+		outcome := item.Outcome
+		if outcome != string(ipgw.LogoutLoggedOut) && outcome != string(ipgw.LogoutAlreadyOffline) && outcome != "failed" {
+			outcome = "failed"
+		}
+		cleanItem := wireLogoutAllItem{
+			Interface: item.Interface,
+			Outcome:   outcome,
+		}
+		if item.Status != nil {
+			st := *item.Status
+			cleanItem.Status = &st
+		}
+		if item.Error != nil {
+			errCopy := *item.Error
+			cleanItem.Error = &errCopy
+		}
+		items = append(items, cleanItem)
+	}
+	return &wireLogoutAllResult{
+		Items:     items,
+		Succeeded: value.Succeeded,
+		Failed:    value.Failed,
+	}
+}
+
+func sanitizeWireDoctor(value *wireDoctorReport) *wireDoctorReport {
+	if value == nil {
+		return nil
+	}
+	checks := make([]wireDoctorCheck, 0, len(value.Checks))
+	for _, chk := range value.Checks {
+		status := chk.Status
+		if status != "pass" && status != "warn" && status != "fail" {
+			status = "fail"
+		}
+		checks = append(checks, wireDoctorCheck{
+			ID:      chk.ID,
+			Status:  status,
+			Summary: chk.Summary,
+		})
+	}
+	return &wireDoctorReport{
+		Version:    value.Version,
+		OS:         value.OS,
+		Arch:       value.Arch,
+		ConfigPath: value.ConfigPath,
+		Probed:     value.Probed,
+		Checks:     checks,
+	}
 }
 
 func sanitizeWireKick(value *wireKickResult) *wireKickResult {

@@ -78,18 +78,40 @@ func (p *smsPresenter) PromptSMSCode(ctx context.Context) (ipgw.SMSCodeResponse,
 }
 
 func (p *smsPresenter) readPromptLine(ctx context.Context, label string) (string, error) {
+	return readCancelableLine(ctx, p.reader, p.errWriter, label)
+}
+
+func readCancelableLine(ctx context.Context, reader *bufio.Reader, errWriter io.Writer, label string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	_, _ = fmt.Fprint(p.errWriter, label)
-	line, err := p.reader.ReadString('\n')
-	if err != nil && len(line) == 0 {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return "", ctxErr
-		}
-		return "", err
+	if reader == nil {
+		return "", fmt.Errorf("interactive input is unavailable")
 	}
-	return strings.TrimRight(line, "\r\n"), nil
+	if errWriter != nil && label != "" {
+		_, _ = fmt.Fprint(errWriter, label)
+	}
+	type lineResult struct {
+		line string
+		err  error
+	}
+	ch := make(chan lineResult, 1)
+	go func() {
+		line, err := reader.ReadString('\n')
+		ch <- lineResult{line: line, err: err}
+	}()
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case res := <-ch:
+		if res.err != nil && len(res.line) == 0 {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return "", ctxErr
+			}
+			return "", res.err
+		}
+		return strings.TrimRight(res.line, "\r\n"), nil
+	}
 }
 
 func (p *smsPresenter) writePrivateCaptchaImage(imageBytes []byte, contentType string) (string, string, error) {

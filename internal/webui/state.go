@@ -190,13 +190,19 @@ func (s *StateStore) setKeepAliveRules(rules []KeepAliveRule, paused *[]string) 
 		cp[i] = r.normalized()
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	previousRules := s.state.KeepAliveRules
+	previousPaused := s.state.PausedKeepAliveRuleIDs
 	if paused != nil {
 		s.state.PausedKeepAliveRuleIDs = append([]string(nil), (*paused)...)
 	}
 	s.state.KeepAliveRules = cp
-	err := s.saveLocked()
-	s.mu.Unlock()
-	return err
+	if err := s.saveLocked(); err != nil {
+		s.state.KeepAliveRules = previousRules
+		s.state.PausedKeepAliveRuleIDs = previousPaused
+		return err
+	}
+	return nil
 }
 
 func (s *StateStore) PausedKeepAliveRuleIDs() []string {

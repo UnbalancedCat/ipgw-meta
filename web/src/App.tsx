@@ -172,6 +172,8 @@ export default function App() {
   const [autostart, setAutostart] = useState<{ available: boolean; enabled: boolean } | null>(null);
   const [trayMode, setTrayMode] = useState<TrayModeStatus | null>(null);
   const [savingTrayMode, setSavingTrayMode] = useState(false);
+  const [advancedSettingsOpen, setAdvancedSettingsOpen] = useState(false);
+  const advancedSettingsTriggerRef = useRef<HTMLButtonElement>(null);
   const [prefs, setPrefs] = useState<Preferences>({
     silent_start: false,
     close_to_tray: true,
@@ -320,6 +322,7 @@ export default function App() {
   }, [tab]);
 
   useEffect(() => {
+    setAdvancedSettingsOpen(false);
     if (!auth?.authenticated || !auth.desktop_mode || tab !== "settings") return;
     let canceled = false;
     setTrayMode(null);
@@ -1373,6 +1376,22 @@ export default function App() {
     } catch (err) {
       notify("error", err instanceof Error ? err.message : "导入配置备份失败");
     }
+  };
+
+  const handleChangeTrayMode = async (mode: TrayMode) => {
+    setSavingTrayMode(true);
+    try {
+      setTrayMode(await api.setTrayMode(mode));
+    } catch {
+      notify("error", "保存托盘快控方式失败");
+    } finally {
+      setSavingTrayMode(false);
+    }
+  };
+
+  const closeAdvancedSettings = () => {
+    setAdvancedSettingsOpen(false);
+    advancedSettingsTriggerRef.current?.focus();
   };
 
   const handleToggleLogRecording = async (enabled: boolean) => {
@@ -3431,35 +3450,16 @@ export default function App() {
                     />
                   </div>
                   {trayMode?.available && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
-                      <div>
-                        <label htmlFor="desktop-tray-mode" className="font-medium">托盘快控方式</label>
-                        <p className="mt-1 text-muted-foreground">
-                          当前方式为「{trayMode.effective === "main_window" ? "复用主窗口" : "贴边快控"}」。设置仅保存在本机。
-                        </p>
-                      </div>
-                      <select
-                        id="desktop-tray-mode"
-                        className="h-9 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground disabled:opacity-50"
-                        value={trayMode.mode}
-                        disabled={savingTrayMode}
-                        onChange={async (event) => {
-                          const mode = event.currentTarget.value as TrayMode;
-                          setSavingTrayMode(true);
-                          try {
-                            setTrayMode(await api.setTrayMode(mode));
-                          } catch {
-                            notify("error", "保存托盘快控方式失败");
-                          } finally {
-                            setSavingTrayMode(false);
-                          }
-                        }}
-                      >
-                        <option value="auto">自动</option>
-                        <option value="main_window">复用主窗口</option>
-                        <option value="popover">贴边快控</option>
-                      </select>
-                    </div>
+                    <button
+                      ref={advancedSettingsTriggerRef}
+                      type="button"
+                      aria-haspopup="dialog"
+                      onClick={() => setAdvancedSettingsOpen(true)}
+                      className="w-full flex items-center justify-between px-5 py-3.5 hover:bg-muted/50 transition-colors cursor-pointer text-left"
+                    >
+                      <span className="font-medium">高级设置</span>
+                      <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" aria-hidden="true" />
+                    </button>
                   )}
                 </div>
               </Card>
@@ -3827,6 +3827,50 @@ export default function App() {
         </div>
         </main>
       </div>
+
+      {tab === "settings" && trayMode?.available && advancedSettingsOpen && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 backdrop-blur-xs">
+          <Card
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="advanced-settings-title"
+            className="w-full sm:max-w-md rounded-t-2xl rounded-b-none sm:rounded-xl p-5 safe-bottom-sheet sm:pb-5 max-h-[88dvh] overflow-y-auto space-y-4"
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !event.defaultPrevented) {
+                event.preventDefault();
+                closeAdvancedSettings();
+              }
+            }}
+          >
+            <div className="mx-auto -mt-1 mb-1 h-1 w-10 rounded-full bg-muted-foreground/30 sm:hidden" />
+            <div className="flex items-center justify-between gap-2">
+              <h3 id="advanced-settings-title" className="text-sm font-semibold">高级设置</h3>
+              <Button type="button" variant="ghost" size="icon" onClick={closeAdvancedSettings} aria-label="关闭" autoFocus>
+                <X className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </div>
+            <div className="space-y-2 text-xs">
+              <label className="flex flex-wrap items-center justify-between gap-2 font-medium">
+                托盘快控方式
+                <Select
+                  value={trayMode.mode ?? "auto"}
+                  onValueChange={(value) => void handleChangeTrayMode(value as TrayMode)}
+                  disabled={savingTrayMode}
+                  className="w-full sm:w-44"
+                  options={[
+                    { value: "auto", label: "自动" },
+                    { value: "main_window", label: "复用主窗口" },
+                    { value: "popover", label: "贴边快控" },
+                  ]}
+                />
+              </label>
+              <p className="text-muted-foreground">
+                当前方式为「{trayMode.effective === "main_window" ? "复用主窗口" : "贴边快控"}」。设置仅保存在本机。
+              </p>
+            </div>
+          </Card>
+        </div>
+      )}
 
       <QrModal
         open={qrOpen}

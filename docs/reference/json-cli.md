@@ -60,6 +60,11 @@ v1.2 起：
 - `account.bills` 成功时返回 `data: {"page": N, "records": [{"id","cost","traffic_bytes","duration_seconds","date"}]}`；
 - `account.recharges` 成功时返回 `data: {"page": N, "records": [{"id","amount","paid_at"}]}`。
 
+v1.8 起：
+- `profile.edit` 成功时返回与 `profile.add` / `profile.show` 一致的 `namedProfile` 对象（不含任何明文秘密）；
+- `logout.all` 全部成功时返回 `data: {"items": [{"interface":{"name","index","ip"},"outcome","status"?,"error"?}], "succeeded": N, "failed": 0}`；存在部分或全部失败时返回 `ok: false`（`error.code` 为首个失败的稳定错误码），并在 `error.details.logout_all` 附带完整脱敏逐项结果；
+- `doctor` 无 `fail` 项时返回 `ok: true` 与 `data: {"version","os","arch","config_path"?,"probed","checks":[{"id","status","summary"}]}`；存在任一 `fail` 项时返回 `ok: false`（`error.code` 为首个 `fail` 对应的稳定错误码），并在 `error.details.doctor` 附带完整脱敏诊断报告。
+
 ## JSON-VALUE-001：值编码
 
 - 时间：UTC RFC3339 字符串。

@@ -352,6 +352,10 @@ func (s *Server) handleKeepAliveRuleUpsert(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	snap, err := s.keepAlive.UpsertRule(rule)
+	if errors.Is(err, errKeepAlivePersistence) {
+		writeErrorJSON(w, http.StatusInternalServerError, "internal", errKeepAlivePersistence.Error(), false)
+		return
+	}
 	if err != nil {
 		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", err.Error(), false)
 		return
@@ -366,6 +370,10 @@ func (s *Server) handleKeepAliveRuleDelete(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	snap, err := s.keepAlive.DeleteRule(id)
+	if errors.Is(err, errKeepAlivePersistence) {
+		writeErrorJSON(w, http.StatusInternalServerError, "internal", errKeepAlivePersistence.Error(), false)
+		return
+	}
 	if err != nil {
 		writeErrorJSON(w, http.StatusNotFound, "not_found", err.Error(), false)
 		return
@@ -1006,54 +1014,34 @@ func compareSimpleSemVer(a, b simpleSemVer) int {
 	return 0
 }
 
-// --- Secure Profile Secret Provisioning Helpers ---
-
-func (s *Server) provisionProfileSecret(provider config.CredentialProvider, profileName, reference, secret string) (string, error) {
-	if secret == "" {
-		return reference, nil
+// provisionProfileSecret writes a validated file credential.
+func (s *Server) provisionProfileSecret(reference, secret string) (string, error) {
+	if strings.TrimSpace(s.opts.ConfigBaseDir) == "" {
+		return "", errors.New("config base directory is unavailable for file credential storage")
 	}
-	switch provider {
-	case config.ProviderKeyring:
-		opts := config.ProviderOptions{Keyring: s.opts.Keyring}
-		if reference == "" {
-			freshRef, err := config.NewOpaqueKeyringReference("profile-")
-			if err != nil {
-				return "", err
-			}
-			ref := config.CredentialRef{Provider: config.ProviderKeyring, Reference: freshRef}
-			if err := config.SetFreshKeyringPassword(ref, secret, opts); err != nil {
-				return "", err
-			}
-			return freshRef, nil
-		}
-		ref := config.CredentialRef{Provider: config.ProviderKeyring, Reference: reference}
-		if err := config.SetKeyringPassword(ref, secret, opts); err != nil {
+	if filepath.IsAbs(reference) {
+		return "", errors.New("file credential reference must be a relative path inside the config directory when writing from WebUI")
+	}
+	clean := filepath.Clean(reference)
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return "", errors.New("file credential reference must not escape the config directory")
+	}
+	target := filepath.Join(s.opts.ConfigBaseDir, clean)
+	if store, ok := s.opts.Store.(*config.Store); ok {
+		configPath, err := filepath.Abs(store.Path)
+		if err != nil {
 			return "", err
 		}
-		return reference, nil
-
-	case config.ProviderFile:
-		if strings.TrimSpace(s.opts.ConfigBaseDir) == "" {
-			return "", errors.New("config base directory is unavailable for file credential storage")
+		targetPath, err := filepath.Abs(target)
+		if err != nil {
+			return "", err
 		}
-		rel := strings.TrimSpace(reference)
-		if rel == "" {
-			rel = filepath.Join("secrets", profileName+".secret")
+		if relative, err := filepath.Rel(configPath, targetPath); err == nil && relative == "." {
+			return "", errors.New("file credential reference must not target the profile configuration")
 		}
-		if filepath.IsAbs(rel) {
-			return "", errors.New("file credential reference must be a relative path inside the config directory when writing from WebUI")
-		}
-		clean := filepath.Clean(rel)
-		if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-			return "", errors.New("file credential reference must not escape the config directory")
-		}
-		target := filepath.Join(s.opts.ConfigBaseDir, clean)
-		if err := config.WritePrivateFile(target, []byte(secret)); err != nil {
-			return "", fmt.Errorf("write restricted credential file: %w", err)
-		}
-		return filepath.ToSlash(clean), nil
-
-	default:
-		return "", fmt.Errorf("saving a secret is only supported for keyring or file providers")
 	}
+	if err := config.WritePrivateFile(target, []byte(secret)); err != nil {
+		return "", fmt.Errorf("write restricted credential file: %w", err)
+	}
+	return filepath.ToSlash(clean), nil
 }

@@ -87,11 +87,31 @@ func (r commandRuntime) printMetaCommandHelp(topic string) {
 		return
 
 	case "logout":
-		_, _ = fmt.Fprintf(w, "%s\n  ipgw-meta [global flags] logout\n", p.bold("Usage:"))
-		_, _ = fmt.Fprintln(w, "\n通过 HTTPS 注销当前校园网网关会话，并复核状态已离线。")
+		_, _ = fmt.Fprintf(w, "%s\n  ipgw-meta [global flags] logout [-a|--all] [-y|--yes]\n", p.bold("Usage:"))
+		_, _ = fmt.Fprintln(w, "\n通过 HTTPS 注销当前校园网网关会话并复核离线；使用 --all 时按本机可用 IPv4 逐项注销。")
+		renderHelpSection(w, p, "Flags:", []helpEntry{
+			{Left: "-a, --all", Right: "逐项注销本机全部可用 IPv4 网卡（账号名下其他设备请用 session kick -a）"},
+			{Left: "-y, --yes", Right: "（仅 -a）跳过交互确认；非 TTY 或 --json 模式必填"},
+			{Left: "-h, --help", Right: "显示本帮助信息"},
+		})
 		renderHelpSection(w, p, "Examples:", []helpEntry{
 			{Left: "ipgw-meta logout", Right: "注销当前会话"},
-			{Left: "ipgw-meta --json logout", Right: "注销并以 JSON 输出结果"},
+			{Left: "ipgw-meta logout --all", Right: "交互确认后注销本机全部可用 IPv4 网卡"},
+			{Left: "ipgw-meta --json logout --all --yes", Right: "无交互全网卡注销并以 JSON 输出逐项结果"},
+		})
+		return
+
+	case "doctor":
+		_, _ = fmt.Fprintf(w, "%s\n  ipgw-meta [global flags] doctor [--probe]\n", p.bold("Usage:"))
+		_, _ = fmt.Fprintln(w, "\n输出脱敏诊断报告（默认纯离线只读，不读取明文凭据；仅显式 --probe 时发起匿名网关状态探测）。")
+		renderHelpSection(w, p, "Flags:", []helpEntry{
+			{Left: "--probe", Right: "额外发起一次匿名只读网关状态探测，用于区分配置问题与网关不可达"},
+			{Left: "-h, --help", Right: "显示本帮助信息"},
+		})
+		renderHelpSection(w, p, "Examples:", []helpEntry{
+			{Left: "ipgw-meta doctor", Right: "运行本地离线脱敏诊断"},
+			{Left: "ipgw-meta doctor --probe", Right: "本地诊断并探测网关连通性"},
+			{Left: "ipgw-meta --json doctor --probe", Right: "以单 envelope JSON 输出诊断报告"},
 		})
 		return
 
@@ -155,20 +175,32 @@ func (r commandRuntime) printMetaCommandHelp(topic string) {
 		return
 
 	case "profile":
-		_, _ = fmt.Fprintf(w, "%s\n  ipgw-meta [global flags] profile <list|show|add|default|remove|migrate> [flags]\n", p.bold("Usage:"))
+		_, _ = fmt.Fprintf(w, "%s\n  ipgw-meta [global flags] profile <list|show|add|edit|default|remove|migrate> [flags]\n", p.bold("Usage:"))
 		_, _ = fmt.Fprintln(w, "\n管理多账号 profile 与安全凭据引用（YAML 永不保存明文密码或 Key）。")
 		renderHelpSection(w, p, "Subcommands:", []helpEntry{
 			{Left: "list", Right: "列出所有已保存的 profile 及默认项"},
 			{Left: "show [NAME]", Right: "查看指定（或默认）profile 详情"},
 			{Left: "add NAME [flags]", Right: "新增 profile（桌面默认使用系统 keyring 记住凭据）"},
+			{Left: "edit NAME [flags]", Right: "原地修改已保存 profile（支持 --clear-bind-ip / --clear-qr-provider / --rotate-credential）"},
 			{Left: "default NAME", Right: "将已保存的 profile 设为默认账号"},
 			{Left: "remove NAME", Right: "删除 profile 记录（不自动删除外部凭据存储）"},
 			{Left: "migrate [-y|--yes] ...", Right: "事务化迁移旧版 neucn/ipgw JSON 或早期 YAML 配置"},
 		})
 		renderHelpSection(w, p, "Examples:", []helpEntry{
 			{Left: "ipgw-meta profile add campus --username 20260001 --default", Right: "用系统 keyring 记住账号并设为默认"},
+			{Left: "ipgw-meta profile edit campus --clear-bind-ip --switch logout-current", Right: "清除出口绑定并修改切换策略"},
+			{Left: "ipgw-meta profile edit campus --rotate-credential", Right: "在 TTY 中安全轮换 keyring 凭据"},
 			{Left: "ipgw-meta profile default backup", Right: "切换默认账号为 backup"},
 			{Left: "ipgw-meta profile migrate", Right: "交互式预览并迁移旧版配置"},
+		})
+		return
+
+	case "logo":
+		_, _ = fmt.Fprintf(w, "%s\n  ipgw-meta [global flags] logo [--style pixel|shade|ascii|all]\n", p.bold("Usage:"))
+		_, _ = fmt.Fprintln(w, "\n输出彩色终端 Logo 字符画（纯本地只读，不触碰网络与凭据；默认随机选择一种风格，非 TTY 或 NO_COLOR 自动降级为纯文本）。")
+		renderHelpSection(w, p, "Flags:", []helpEntry{
+			{Left: "-s, --style <pixel|shade|ascii|all>", Right: "渲染风格：pixel（高清半块 + ANSI Shadow）、shade（几何密度 + 浮雕大字）、ascii（纯 ASCII + Slant 斜体）或 all（全部展示）；省略时随机"},
+			{Left: "-h, --help", Right: "显示本帮助信息"},
 		})
 		return
 
@@ -189,13 +221,16 @@ func (r commandRuntime) printMetaCommandHelp(topic string) {
 	}
 
 	// Top-level ipgw-meta help
+	if topic == "" {
+		r.printBanner()
+	}
 	_, _ = fmt.Fprintf(w, "%s\n  ipgw-meta [global flags] <command> [command flags]\n", p.bold("Usage:"))
 	_, _ = fmt.Fprintln(w, "\n东北大学校园网现代 CLI 客户端（无参数默认只读查询 status；使用 'ipgw mode' 切换默认分发模式）。")
 
 	renderHelpSection(w, p, "Gateway Commands (网关认证):", []helpEntry{
 		{Left: "status", Right: "查询当前在线状态（无参数默认行为）"},
-		{Left: "login [-m password|qr|key] [-s]", Right: "登录校园网网关（支持密码、终端扫码、官方 Key）"},
-		{Left: "logout", Right: "注销当前网关会话并复核离线"},
+		{Left: "login [-m password|qr|sms|key] [-s]", Right: "登录校园网网关（支持密码、终端扫码、短信、官方 Key）"},
+		{Left: "logout [-a|--all] [-y|--yes]", Right: "注销当前网关会话，或逐项注销本机全部可用 IPv4 网卡"},
 	})
 	renderHelpSection(w, p, "Dashboard Commands (:8800 自助服务):", []helpEntry{
 		{Left: "session <list|kick>", Right: "查看在线设备列表、按 SID 或 -a 批量下线"},
@@ -203,7 +238,8 @@ func (r commandRuntime) printMetaCommandHelp(topic string) {
 	})
 	renderHelpSection(w, p, "Network & Profile Commands (网络与多账号):", []helpEntry{
 		{Left: "network <list|scan>", Right: "枚举本地网卡或逐接口探测网关状态"},
-		{Left: "profile <list|show|add|default|remove|migrate>", Right: "管理已记住的多账号与旧配置迁移"},
+		{Left: "profile <list|show|add|edit|default|remove|migrate>", Right: "管理已记住的多账号与旧配置迁移"},
+		{Left: "doctor [--probe]", Right: "输出脱敏诊断报告（可选 --probe 探测网关连通性）"},
 		{Left: "update [--check] [-y]", Right: "检查或原子更新至最新正式版（SHA-256 校验与失败回滚）"},
 		{Left: "help [command]", Right: "查看全局或指定子命令帮助"},
 	})
@@ -261,6 +297,15 @@ func (r commandRuntime) printLegacyCommandHelp(topic string) {
 			{Left: "-h, --help", Right: "显示本帮助信息"},
 		})
 		return
+	case "logo":
+		_, _ = fmt.Fprintf(w, "%s\n  ipgw-meta [global flags] logo [--style pixel|shade|ascii|all]\n", p.bold("Usage:"))
+		_, _ = fmt.Fprintln(w, "\n输出彩色终端 Logo 字符画（纯本地只读，不触碰网络与凭据；默认随机选择一种风格，非 TTY 或 NO_COLOR 自动降级为纯文本）。")
+		renderHelpSection(w, p, "Flags:", []helpEntry{
+			{Left: "-s, --style <pixel|shade|ascii|all>", Right: "渲染风格：pixel（高清半块 + ANSI Shadow）、shade（几何密度 + 浮雕大字）、ascii（纯 ASCII + Slant 斜体）或 all（全部展示）；省略时随机"},
+			{Left: "-h, --help", Right: "显示本帮助信息"},
+		})
+		return
+
 	case "update":
 		_, _ = fmt.Fprintf(w, "%s\n  ipgw-legacy update [--check] [-y|--yes]\n", p.bold("Usage:"))
 		_, _ = fmt.Fprintln(w, "\n复用 ipgw-meta 安全自更新通道检查或原子更新三入口（SHA-256 校验与失败回滚）。")

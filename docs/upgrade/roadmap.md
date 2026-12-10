@@ -1,6 +1,6 @@
 ---
 plan_id: IPGW-META-1X
-revision: 2026-12-01
+revision: 2026-12-09
 ---
 
 # IPGW-Meta 1.x 完整 Roadmap
@@ -19,6 +19,9 @@ revision: 2026-12-01
 | **v1.5** | `ADR-0030`<br>`MIG-UPDATE-001`<br>精简 `README.md` | 1. 安全自更新：`ipgw-meta update` / `ipgw-legacy update`（`--check` / `-y` / `--json`）<br>2. 精简快速上手版 `README.md`（安装 + 5 条核心命令 + `docs/` 文档导航） | HTTPS-only + 系统 PKI、内外层 `SHA256SUMS` 与 `bundle-manifest.json` 校验、官方安装器与裸目录双布局原子替换及失败回滚 | 已发布 `v1.5.0`–`v1.5.2` |
 | **v1.6** | CLI 交互打磨与通俗 `README` | 1. `ipgw update` / `install.ps1` 实时下载进度条与速率<br>2. 慢网络操作 TTY 轻量进度行、无参智能引导、常见错误下一步提示与通俗化 `README.md` | 仅作用于人类模式 `stderr`/展示层，`--json` 零破坏 | 已发布 `v1.6.0` |
 | **v1.7** | `ADR-0032`<br>智慧东大 QR + 短信登录抽象 | 1. `--qr-provider neu\|wechat`（智慧东大 App 扫码已设为 CLI 默认，支持 profile 配置）<br>2. 显式 `--qr-image` 私有临时 PNG（`0600`/ACL，退出自动删除）<br>3. SDK 级 `AuthMethodSMS` 与纯人工图形验证码回调（供 CLI 与 WebUI/GUI 复用） | 严禁自动识别/绕过图形验证码；手机号/验证码/QR payload 严禁落盘；严格遵循 `PROTO-LOGIN-001` | 已发布 `v1.7.0`；智慧东大 App 扫码与网关短信登录均已完成校园网现网实测 |
+| **v1.8** | CLI 能力补齐与核心层同步 | 1. CLI 新命令：`profile edit`（原地修改、显式清空与安全轮换）、`doctor [--probe]`（默认离线脱敏诊断）、`logout --all`（本机全网卡去重注销）、`logo`（三套彩虹字符画风格）<br>2. CLI 随机彩色字符画 Banner（仅 TTY 人类模式顶层 `help` / `doctor` / `update`，窄终端自适应降级）与 CLI 小修（`network scan` 单网卡超时隔离、`account summary` 短信预检、可取消终端输入）<br>3. SDK / `internal/app` / `internal/config` 底层加固：出口三态（`BindInherit` / `BindDefaultRoute` / `BindExplicitIP`）、换号三态、同进程按出口互斥锁、换号前依赖预检与凭据原子提交下沉<br>4. GUI 后端同步接入三态出口/换号、保活在途取消与持久化错误可见、Profile 原子提交，以及 Linux 桌面端 `BL-016` 托盘快控移入高级设置 | 严格保持 `--json` 单 envelope 零污染与脱敏白名单；`logout --all` 非交互/JSON 强制 `--yes`；`doctor` 默认零网络请求且不读明文凭据；`ipgw-legacy` 保持兼容 | 待发布 `v1.8.0` / `ui-v0.1.13-beta` |
+| **v1.9** | 无状态前台保活与配置迁移（规划中） | 1. 面向 Linux 服务器 / SSH 无桌面场景的**无状态前台 `ipgw-meta keepalive run`**（单 Profile、单出口、可取消与指数退避、默认禁止换号，支持托管密码与 Gateway Key），不读写 `ipgw-web` 状态文件；后台常驻交由 `systemd --user` / `tmux`（附只读 `systemd` unit 生成辅助，不做跨平台自 daemonize）<br>2. 无秘密 `profile export` / `profile import`（先预览冲突与凭据重绑，再原子提交） | 前台保活严禁静默换号（强制 `SwitchForceRefuse` 除非显式启用）；不与 `ipgw-gui` / `ipgw-web` 争抢状态文件或制造双保活冲突；导出文件绝不包含任何明文密码/Key | 规划中 |
+| **v1.10** | 面向 Linux / SSH 的轻量交互控制台（规划中） | 面向无桌面 Linux 服务器与 SSH 用户的轻量终端 TUI（`ipgw-meta tui`）：顶部彩色 Logo + 实时状态概览、多账号切换、终端直接扫码登录、`:8800` 在线设备管理、多网卡扫描与脱敏诊断 | 独立子包（不污染单次 CLI 命令路径与 `--json`）；绝不绕过 HTTPS/TLS 或凭据边界；仅在人类 TTY 中启动 | 规划中 |
 
 ## 后续备选（未承诺排期）
 

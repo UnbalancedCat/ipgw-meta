@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -297,10 +299,7 @@ func (s *Server) probeStatusPayload(ctx context.Context, opts app.RequestOptions
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
-	opts := app.RequestOptions{
-		Profile: strings.TrimSpace(r.URL.Query().Get("profile")),
-		BindIP:  strings.TrimSpace(r.URL.Query().Get("bind_ip")),
-	}
+	opts := statusLogoutOptions(r.URL.Query().Get("profile"), r.URL.Query().Get("bind_ip"))
 	payload, err := s.probeStatusPayload(r.Context(), opts)
 	if err != nil {
 		st, code, msg, retryable := httpStatusForError(err)
@@ -309,6 +308,20 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	s.broker.Publish(EventStatus, payload)
 	writeOKJSON(w, http.StatusOK, payload)
+}
+
+func statusLogoutOptions(profile, bindIP string) app.RequestOptions {
+	opts := app.RequestOptions{
+		Profile: strings.TrimSpace(profile),
+		BindIP:  strings.TrimSpace(bindIP),
+	}
+	switch {
+	case opts.BindIP != "":
+		opts.BindPolicy = app.BindExplicitIP
+	case opts.Profile == "":
+		opts.BindPolicy = app.BindDefaultRoute
+	}
+	return opts
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -403,10 +416,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "invalid JSON request body", false)
 		return
 	}
-	res, err := s.opts.Gateway.Logout(r.Context(), app.RequestOptions{
-		Profile: strings.TrimSpace(req.Profile),
-		BindIP:  strings.TrimSpace(req.BindIP),
-	})
+	res, err := s.opts.Gateway.Logout(r.Context(), statusLogoutOptions(req.Profile, req.BindIP))
 	if err != nil {
 		st, code, msg, retryable := httpStatusForError(err)
 		s.broker.RecordActivity("logout", "failed", code, msg)
@@ -458,7 +468,7 @@ func (s *Server) handleLogoutAll(w http.ResponseWriter, r *http.Request) {
 	succeeded := 0
 	failed := 0
 	for _, tgt := range targets {
-		res, err := s.opts.Gateway.Logout(r.Context(), app.RequestOptions{BindIP: tgt.bindIP})
+		res, err := s.opts.Gateway.Logout(r.Context(), statusLogoutOptions("", tgt.bindIP))
 		if err != nil {
 			failed++
 			_, code, msg, retryable := httpStatusForError(err)
@@ -482,7 +492,7 @@ func (s *Server) handleLogoutAll(w http.ResponseWriter, r *http.Request) {
 	}
 
 	probeCtx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
-	statusPayload, probeErr := s.probeStatusPayload(probeCtx, app.RequestOptions{})
+	statusPayload, probeErr := s.probeStatusPayload(probeCtx, app.RequestOptions{BindPolicy: app.BindDefaultRoute})
 	cancel()
 	if probeErr == nil {
 		s.broker.Publish(EventStatus, statusPayload)
@@ -572,42 +582,127 @@ func (s *Server) handleProfilesUpsert(w http.ResponseWriter, r *http.Request) {
 	}
 
 	name := strings.TrimSpace(req.Name)
-	ref := strings.TrimSpace(req.Reference)
-	if req.Secret != "" {
-		provisionedRef, err := s.provisionProfileSecret(req.Provider, name, ref, req.Secret)
-		if err != nil {
-			writeErrorJSON(w, http.StatusBadRequest, "config", err.Error(), false)
-			return
-		}
-		ref = provisionedRef
+	if name == "" {
+		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "profile name is required", false)
+		return
 	}
 
+	keyringSecret := req.Provider == config.ProviderKeyring && req.Secret != ""
+	fileSecret := req.Provider == config.ProviderFile && req.Secret != ""
+	if req.Secret != "" && !keyringSecret && !fileSecret {
+		writeErrorJSON(w, http.StatusBadRequest, "config", "saving a secret is only supported for keyring or file providers", false)
+		return
+	}
+
+	cfg, _, err := s.opts.Store.Load()
+	if err != nil {
+		writeErrorJSON(w, http.StatusInternalServerError, "config", "failed to load profile configuration", false)
+		return
+	}
+	_, exists := cfg.Profiles[name]
 	profile := config.Profile{
 		Username: strings.TrimSpace(req.Username),
 		Credential: config.CredentialRef{
 			Provider:  req.Provider,
-			Reference: ref,
+			Reference: strings.TrimSpace(req.Reference),
 		},
 		Network:    config.Network{BindIP: strings.TrimSpace(req.BindIP)},
 		Switch:     req.Switch,
 		QRProvider: req.QRProvider,
 	}
+	prepare := func(existing config.Profile) (config.Profile, error) {
+		next := profile
+		switch {
+		case keyringSecret && (exists || next.Credential.Reference == ""):
+			ref, err := config.NewOpaqueKeyringReference("profile-")
+			if err != nil {
+				return config.Profile{}, err
+			}
+			next.Credential.Reference = ref
+		case exists && req.Provider == config.ProviderKeyring && next.Credential.Reference == "":
+			next.Credential.Reference = existing.Credential.Reference
+		case fileSecret && next.Credential.Reference == "":
+			next.Credential.Reference = filepath.Join("secrets", name+".secret")
+		}
 
-	if err := s.opts.Store.Update(func(cfg *config.Config) error {
-		if cfg.Profiles == nil {
-			cfg.Profiles = make(map[string]config.Profile)
+		candidate := config.Default()
+		candidate.Profiles[name] = next
+		if err := candidate.Validate(); err != nil {
+			return config.Profile{}, err
 		}
-		cfg.Profiles[name] = profile
-		if req.SetDefault || cfg.DefaultProfile == "" {
-			cfg.DefaultProfile = name
+		if fileSecret {
+			ref, err := s.provisionProfileSecret(next.Credential.Reference, req.Secret)
+			if err != nil {
+				return config.Profile{}, err
+			}
+			next.Credential.Reference = ref
 		}
-		return cfg.Validate()
-	}); err != nil {
+		return next, nil
+	}
+
+	providerOpts := config.ProviderOptions{Keyring: s.opts.Keyring}
+	store, coreStore := s.opts.Store.(*config.Store)
+	var saved config.Profile
+	switch {
+	case coreStore && exists:
+		var result config.ProfileCommitResult
+		result, err = config.CommitProfileEdit(store, name, prepare, req.SetDefault, keyringSecret, req.Secret, providerOpts)
+		saved = result.Profile
+	case coreStore && keyringSecret:
+		saved, err = prepare(config.Profile{})
+		if err == nil {
+			_, err = config.CommitProfileAdd(store, name, saved, req.SetDefault, req.Secret, providerOpts)
+		}
+	default:
+		// The core add helper provisions a secret for every keyring profile.
+		// This path also supports reference-only adds and injected stores.
+		var previous config.CredentialRef
+		keyringStored := false
+		err = s.opts.Store.Update(func(cfg *config.Config) error {
+			existing, stillExists := cfg.Profiles[name]
+			if stillExists != exists {
+				return fmt.Errorf("profile %q changed while saving; retry the request", name)
+			}
+			next, err := prepare(existing)
+			if err != nil {
+				return err
+			}
+			candidate := *cfg
+			candidate.Profiles = maps.Clone(cfg.Profiles)
+			if candidate.Profiles == nil {
+				candidate.Profiles = make(map[string]config.Profile)
+			}
+			candidate.Profiles[name] = next
+			if req.SetDefault || (!exists && candidate.DefaultProfile == "") {
+				candidate.DefaultProfile = name
+			}
+			if err := candidate.Validate(); err != nil {
+				return err
+			}
+			if keyringSecret {
+				if err := config.SetFreshKeyringPassword(next.Credential, req.Secret, providerOpts); err != nil {
+					return err
+				}
+				keyringStored = true
+			}
+			saved = next
+			previous = existing.Credential
+			*cfg = candidate
+			return nil
+		})
+		if err != nil {
+			err = config.ResolveProfileCommitError(saved.Credential, keyringStored, err, providerOpts)
+		} else if keyringStored && previous.Provider == config.ProviderKeyring &&
+			previous.Reference != "" && previous.Reference != saved.Credential.Reference {
+			_ = config.DeleteKeyringPassword(previous, providerOpts)
+		}
+	}
+	if err != nil {
 		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", err.Error(), false)
 		return
 	}
 	s.broker.RecordActivity("profile_upsert", "ok", "", "profile saved: "+name)
-	writeOKJSON(w, http.StatusOK, map[string]any{"name": name, "reference": ref})
+	writeOKJSON(w, http.StatusOK, map[string]any{"name": name, "reference": saved.Credential.Reference})
 }
 
 func (s *Server) handleProfilesDelete(w http.ResponseWriter, r *http.Request) {
