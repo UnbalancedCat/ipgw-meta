@@ -8,7 +8,11 @@ install_root=${IPGW_INSTALL_ROOT:-/usr/local/lib/ipgw-meta}
 bin_dir=${IPGW_BIN_DIR:-/usr/local/bin}
 bundle_path=""
 bundle_sha256=""
-expected_version=${IPGW_VERSION:-}
+expected_version=""
+install_root_set=0
+bin_dir_set=0
+managed_update=${IPGW_MANAGED_UPDATE:-0}
+expected_active=${IPGW_MANAGED_ACTIVE:-}
 uninstall=0
 
 require_value() {
@@ -34,21 +38,19 @@ while (($# > 0)); do
             ;;
         --version)
             require_value "$1" "${2:-}"
-            if [[ -n ${IPGW_VERSION:-} && $2 != "$IPGW_VERSION" ]]; then
-                echo "--version does not match the pinned installer version" >&2
-                exit 2
-            fi
             expected_version=$2
             shift 2
             ;;
         --install-root)
             require_value "$1" "${2:-}"
             install_root=$2
+            install_root_set=1
             shift 2
             ;;
         --bin-dir)
             require_value "$1" "${2:-}"
             bin_dir=$2
+            bin_dir_set=1
             shift 2
             ;;
         --uninstall)
@@ -77,6 +79,15 @@ if ((uninstall == 1)); then
         echo "--uninstall cannot be combined with --bundle, --bundle-sha256, or --version" >&2
         exit 2
     fi
+else
+    pinned_version=${ipgw_pinned_release_version:-}
+    requested_version=${expected_version:-${IPGW_VERSION:-}}
+    if [[ -n $pinned_version && -n $requested_version && $requested_version != "$pinned_version" ]] ||
+       [[ -z $pinned_version && -n ${IPGW_VERSION:-} && -n $expected_version && $expected_version != "$IPGW_VERSION" ]]; then
+        echo "--version does not match the pinned installer version" >&2
+        exit 2
+    fi
+    expected_version=${pinned_version:-$requested_version}
 fi
 if [[ -n $bundle_path || -n $bundle_sha256 ]]; then
     if [[ -z $bundle_path || -z $bundle_sha256 ]]; then
@@ -84,6 +95,16 @@ if [[ -n $bundle_path || -n $bundle_sha256 ]]; then
         exit 2
     fi
     offline=1
+fi
+if [[ $managed_update != 0 ]] &&
+   [[ $managed_update != 1 || $offline != 1 || $install_root_set != 1 || $bin_dir_set != 1 ]]; then
+    echo "a managed CLI update requires an offline bundle and both explicit installation directories" >&2
+    exit 2
+fi
+if [[ -n $expected_active ]] &&
+   [[ $managed_update != 1 || ! $expected_active =~ ^[0-9a-f]{16}-[0-9]{14}-[0-9]+$ ]]; then
+    echo "invalid managed CLI active version" >&2
+    exit 2
 fi
 if [[ -n $bundle_sha256 && ! $bundle_sha256 =~ ^[0-9A-Fa-f]{64}$ ]]; then
     echo "--bundle-sha256 must be exactly 64 hexadecimal characters" >&2
@@ -132,14 +153,15 @@ if ((uninstall == 0)); then
         exit 2
     fi
 
-    if command -v sha256sum >/dev/null 2>&1; then
-        hash_file() { sha256sum "$1" | awk '{print tolower($1)}'; }
-    elif command -v shasum >/dev/null 2>&1; then
-        hash_file() { shasum -a 256 "$1" | awk '{print tolower($1)}'; }
-    else
-        echo "sha256sum or shasum is required to install IPGW-Meta" >&2
-        exit 2
-    fi
+fi
+
+if command -v sha256sum >/dev/null 2>&1; then
+    hash_file() { sha256sum "$1" | awk '{print tolower($1)}'; }
+elif command -v shasum >/dev/null 2>&1; then
+    hash_file() { shasum -a 256 "$1" | awk '{print tolower($1)}'; }
+else
+    echo "sha256sum or shasum is required to install or uninstall IPGW-Meta" >&2
+    exit 2
 fi
 
 size_file() {
@@ -355,55 +377,199 @@ if [[ -n $test_root || -n $test_token || -n $test_failpoint || -n $test_rollback
     test_mode=1
 fi
 
-if ((uninstall == 1)); then
-    managed_entries=()
-    if [[ -d $bin_dir ]]; then
-        for name in ipgw ipgw-meta ipgw-legacy; do
-            entry="$bin_dir/$name"
-            if [[ -L $entry ]]; then
-                link_target=$(readlink -- "$entry" || true)
-                if [[ $link_target == "$install_root/active/$name" || $link_target == "$install_root/"* ]]; then
-                    managed_entries+=("$entry")
-                else
-                    printf 'Leaving unmanaged symlink untouched: %s -> %s\n' "$entry" "$link_target" >&2
-                fi
-            elif [[ -e $entry ]]; then
-                printf 'Leaving unmanaged entry untouched: %s\n' "$entry" >&2
-            fi
-        done
-    fi
+bin_lock=""
+root_lock=""
 
-    has_install_root=0
-    if [[ -d $install_root ]]; then
-        if [[ -L $install_root/active || -d $install_root/versions ]] || [[ -z $(ls -A -- "$install_root") ]]; then
-            has_install_root=1
-        else
-            printf 'refusing to remove %s: directory does not look like a managed IPGW-Meta install root\n' "$install_root" >&2
+acquire_install_locks() {
+    local lock
+    if [[ -d $bin_dir ]]; then
+        lock="$bin_dir/.ipgw-meta-lock"
+        if ! mkdir -- "$lock"; then
+            echo "another CLI operation holds the binary directory lock" >&2
+            return 1
+        fi
+        bin_lock=$lock
+    fi
+    lock="$install_root/.ipgw-meta-lock"
+    if ! mkdir -- "$lock"; then
+        echo "another CLI operation holds the installation directory lock" >&2
+        return 1
+    fi
+    root_lock=$lock
+}
+
+release_install_locks() {
+    if [[ -n $root_lock ]]; then rmdir -- "$root_lock" || true; root_lock=""; fi
+    if [[ -n $bin_lock ]]; then rmdir -- "$bin_lock" || true; bin_lock=""; fi
+}
+
+assert_no_pending_transaction() {
+    local pending_path
+    for pending_path in \
+        "$install_root"/.transaction.* \
+        "$install_root"/.staging.* \
+        "$install_root"/.active-next.* \
+        "$bin_dir"/.ipgw-meta-backup.* \
+        "$bin_dir"/.ipgw.next.* \
+        "$bin_dir"/.ipgw-meta.next.* \
+        "$bin_dir"/.ipgw-legacy.next.*; do
+        if [[ -e $pending_path || -L $pending_path ]]; then
+            echo "an unfinished installer transaction requires recovery before continuing" >&2
             exit 1
         fi
+    done
+}
+
+verify_installed_members() {
+    local directory=$1
+    local expected file extra actual
+    if [[ -L $directory/SHA256SUMS || ! -f $directory/SHA256SUMS ]] ||
+       [[ $(size_file "$directory/SHA256SUMS") -gt 65536 ]]; then
+        return 1
+    fi
+    local seen='|'
+    local verified_count=0
+    while read -r expected file extra; do
+        if [[ ! $expected =~ ^[0-9A-Fa-f]{64}$ || -n ${extra:-} ]]; then
+            echo "invalid internal checksum record" >&2
+            return 1
+        fi
+        case "${file:-}" in
+            ipgw|ipgw-meta|ipgw-legacy|LICENSE|launcher-default.yaml|bundle-manifest.json) ;;
+            *) echo "unexpected internal checksum target" >&2; return 1 ;;
+        esac
+        case "$seen" in *"|$file|"*) echo "duplicate internal checksum target" >&2; return 1 ;; esac
+        if [[ ! -f $directory/$file || -L $directory/$file ]]; then
+            echo "bundle member is missing or not a regular file: $file" >&2
+            return 1
+        fi
+        local limit=65536 current_size
+        case "$file" in
+            ipgw|ipgw-meta|ipgw-legacy) limit=67108864 ;;
+            LICENSE) limit=4194304 ;;
+        esac
+        current_size=$(size_file "$directory/$file")
+        if ((current_size < 1 || current_size > limit)); then return 1; fi
+        actual=$(hash_file "$directory/$file") || return 1
+        expected=$(lower_hex "$expected")
+        if [[ $actual != "$expected" ]]; then
+            echo "bundle member failed SHA-256 verification: $file" >&2
+            return 1
+        fi
+        seen="$seen$file|"
+        ((verified_count += 1))
+    done <"$directory/SHA256SUMS"
+    if [[ $verified_count -ne 6 ]]; then
+        echo "bundle checksum manifest is incomplete" >&2
+        return 1
+    fi
+}
+
+is_managed_version() {
+    local directory=$1
+    [[ ${directory##*/} =~ ^[0-9a-f]{16}-[0-9]{14}-[0-9]+$ ]] &&
+        [[ -d $directory && ! -L $directory ]] &&
+        verify_installed_members "$directory" >/dev/null 2>&1 &&
+        grep -Fqx '  "product": "ipgw-meta",' "$directory/bundle-manifest.json" &&
+        grep -Fqx '  "module": "github.com/UnbalancedCat/ipgw-meta",' "$directory/bundle-manifest.json" &&
+        grep -Fqx '  "layout": "versioned-bundle-v1",' "$directory/bundle-manifest.json"
+}
+
+emit_layout() {
+    printf 'schema_version=1\ninstall_root=%s\nbin_dir=%s\npath_owned=0\n' "$install_root" "$bin_dir"
+}
+
+is_matching_layout() {
+    local record=$1
+    [[ -f $record && ! -L $record && $(size_file "$record") -le 65536 ]] &&
+        cmp -s "$record" <(emit_layout)
+}
+
+if ((uninstall == 1)); then
+    if [[ ! -d $install_root ]]; then
+        printf 'IPGW-Meta CLI is not installed in %s / %s (nothing to remove).\n' "$install_root" "$bin_dir"
+        exit 0
     fi
 
-    if (( ${#managed_entries[@]} > 0 )); then
+    check_writable_uninstall_dir "$install_root" "install root"
+    if [[ -d $bin_dir ]]; then
         check_writable_uninstall_dir "$bin_dir" "binary directory"
     fi
-    if ((has_install_root == 1)); then
-        install_parent=${install_root%/*}
-        install_parent=${install_parent:-/}
-        check_writable_uninstall_dir "$install_parent" "install root parent"
-        check_writable_uninstall_dir "$install_root" "install root"
+    trap release_install_locks EXIT
+    acquire_install_locks
+    assert_no_pending_transaction
+
+    active_path="$install_root/active"
+    versions_dir="$install_root/versions"
+    active_target=""
+    if [[ -L $versions_dir || (-e $versions_dir && ! -d $versions_dir) ]]; then
+        echo "refusing an unmanaged versions path" >&2
+        exit 1
+    fi
+    if [[ -L $active_path ]]; then
+        active_target=$(readlink "$active_path")
+        if [[ ! $active_target =~ ^versions/[0-9a-f]{16}-[0-9]{14}-[0-9]+$ ]] ||
+           ! is_managed_version "$install_root/$active_target"; then
+            echo "refusing to uninstall an unverified active version" >&2
+            exit 1
+        fi
+        active_record="$install_root/$active_target/.ipgw-meta-layout"
+        owns_bin=0
+        if [[ -e $active_record || -L $active_record ]]; then
+            if is_matching_layout "$active_record"; then owns_bin=1; fi
+        else
+            for name in ipgw ipgw-meta ipgw-legacy; do
+                entry="$bin_dir/$name"
+                if [[ -L $entry && $(readlink "$entry") == "$active_path/$name" ]]; then
+                    owns_bin=1
+                    break
+                fi
+            done
+        fi
+        if ((owns_bin == 0)); then
+            echo "use the original CLI install root and binary directory to uninstall" >&2
+            exit 1
+        fi
+    elif [[ -e $active_path || ! -d $versions_dir ]]; then
+        echo "directory does not look like a managed IPGW-Meta install root" >&2
+        exit 1
     fi
 
     removed_any=0
-    if (( ${#managed_entries[@]} > 0 )); then
-        for entry in "${managed_entries[@]}"; do
-            rm -f -- "$entry"
-            removed_any=1
+    if [[ -n $active_target ]]; then
+        for name in ipgw ipgw-meta ipgw-legacy; do
+            entry="$bin_dir/$name"
+            if [[ -L $entry && $(readlink "$entry") == "$active_path/$name" ]]; then
+                rm -f -- "$entry"
+            elif [[ -e $entry || -L $entry ]]; then
+                printf 'Leaving unmanaged entry untouched: %s\n' "$entry" >&2
+            fi
         done
-    fi
-    if ((has_install_root == 1)); then
-        rm -rf -- "$install_root"
+        rm -f -- "$active_path"
         removed_any=1
     fi
+    for directory in "$versions_dir"/*; do
+        if ! is_managed_version "$directory"; then
+            if [[ -e $directory || -L $directory ]]; then
+                printf 'Leaving unverified version directory untouched: %s\n' "$directory" >&2
+            fi
+            continue
+        fi
+        record="$directory/.ipgw-meta-layout"
+        if [[ -z $active_target || -e $record || -L $record ]] && ! is_matching_layout "$record"; then
+            printf 'Leaving version with unverified layout untouched: %s\n' "$directory" >&2
+            continue
+        fi
+        for name in ipgw ipgw-meta ipgw-legacy LICENSE launcher-default.yaml bundle-manifest.json SHA256SUMS; do
+            rm -f -- "$directory/$name"
+        done
+        if [[ -f $record && ! -L $record ]]; then rm -f -- "$record"; fi
+        rmdir -- "$directory" 2>/dev/null || true
+        removed_any=1
+    done
+    rmdir -- "$versions_dir" 2>/dev/null || true
+    release_install_locks
+    rmdir -- "$install_root" 2>/dev/null || true
 
     if ((removed_any == 1)); then
         printf 'IPGW-Meta CLI uninstalled from %s and %s.\n' "$install_root" "$bin_dir"
@@ -512,6 +678,7 @@ new_active_target=""
 rollback_failed=0
 declare -a installed_entries=()
 declare -a backed_entries=()
+declare -a backed_states=()
 
 write_journal() {
     local phase=$1
@@ -565,7 +732,7 @@ rollback() {
         fi
     fi
 
-    if ((${#installed_entries[@]} > 0)); then
+    if ((${#installed_entries[@]} > 0 || ${#backed_entries[@]} > 0)); then
         if rollback_failpoint_matches before_restore_entry_1; then
             echo "installer rollback failpoint triggered: before_restore_entry_1" >&2
             failed=1
@@ -582,7 +749,10 @@ rollback() {
             for ((index=${#backed_entries[@]} - 1; index >= 0; index--)); do
                 name=${backed_entries[index]}
                 target="$bin_dir/$name"
-                if [[ -e $target || -L $target || ! -e $backup_dir/$name && ! -L $backup_dir/$name ]]; then
+                if [[ ! -e $backup_dir/$name && ! -L $backup_dir/$name ]]; then
+                    # A failed move may have left the original entry in place.
+                    if [[ $(entry_state "$target") != "${backed_states[index]}" ]]; then failed=1; fi
+                elif [[ -e $target || -L $target ]]; then
                     failed=1
                 else
                     mv "$backup_dir/$name" "$target" || failed=1
@@ -661,6 +831,7 @@ finish() {
     if ((bundle_fd_open)); then exec 9<&-; fi
     if [[ -n $download_dir && -d $download_dir && ! -L $download_dir ]]; then rm -rf -- "$download_dir"; fi
     if ((test_mode)) && [[ -n ${temp_parent:-} && -d $temp_parent && ! -L $temp_parent ]]; then rmdir "$temp_parent" 2>/dev/null || true; fi
+    release_install_locks
     exit "$status"
 }
 trap finish EXIT
@@ -817,19 +988,8 @@ if paths_overlap "$bin_dir" "$install_root" || paths_overlap "$bin_dir" "$instal
     echo "binary directory must be distinct from the install and versions directories" >&2
     exit 1
 fi
-for pending_path in \
-    "$install_root"/.transaction.* \
-    "$install_root"/.staging.* \
-    "$install_root"/.active-next.* \
-    "$bin_dir"/.ipgw-meta-backup.* \
-    "$bin_dir"/.ipgw.next.* \
-    "$bin_dir"/.ipgw-meta.next.* \
-    "$bin_dir"/.ipgw-legacy.next.*; do
-    if [[ -e $pending_path || -L $pending_path ]]; then
-        echo "an unfinished installer transaction requires recovery before continuing" >&2
-        exit 1
-    fi
-done
+acquire_install_locks
+assert_no_pending_transaction
 stage=$(mktemp -d "$install_root/.staging.XXXXXX")
 chmod 0700 "$stage"
 
@@ -868,33 +1028,7 @@ if ((actual_total != declared_total || actual_total > 205717504 || actual_total 
     exit 1
 fi
 
-allowed='|ipgw|ipgw-meta|ipgw-legacy|LICENSE|launcher-default.yaml|bundle-manifest.json|'
-seen='|'
-verified_count=0
-while read -r expected file extra; do
-    if [[ ! $expected =~ ^[0-9A-Fa-f]{64}$ || -n ${extra:-} ]]; then
-        echo "invalid internal checksum record" >&2
-        exit 1
-    fi
-    case "$allowed" in *"|$file|"*) ;; *) echo "unexpected internal checksum target" >&2; exit 1 ;; esac
-    case "$seen" in *"|$file|"*) echo "duplicate internal checksum target" >&2; exit 1 ;; esac
-    if [[ ! -f $stage/$file || -L $stage/$file ]]; then
-        echo "bundle member is missing or not a regular file: $file" >&2
-        exit 1
-    fi
-    actual=$(hash_file "$stage/$file")
-    expected=$(lower_hex "$expected")
-    if [[ $actual != "$expected" ]]; then
-        echo "bundle member failed SHA-256 verification: $file" >&2
-        exit 1
-    fi
-    seen="$seen$file|"
-    ((verified_count += 1))
-done <"$stage/SHA256SUMS"
-if [[ $verified_count -ne 6 ]]; then
-    echo "bundle checksum manifest is incomplete" >&2
-    exit 1
-fi
+verify_installed_members "$stage"
 
 manifest_file="$stage/bundle-manifest.json"
 manifest_line_count=$(wc -l <"$manifest_file" | tr -d '[:space:]')
@@ -1009,8 +1143,47 @@ elif [[ -e $active_path ]]; then
     exit 1
 fi
 
+if ((had_active)); then
+    if [[ -n $expected_active && $old_active != "versions/$expected_active" ]]; then
+        echo "active CLI version changed while preparing the update; retry ipgw update" >&2
+        exit 1
+    fi
+    old_record="$old_active_path/.ipgw-meta-layout"
+    if [[ -e $old_record || -L $old_record ]] && ! is_matching_layout "$old_record"; then
+        echo "use the original CLI install root and binary directory to update" >&2
+        exit 1
+    fi
+else
+    if ((managed_update)); then
+        echo "managed active version is missing; rerun the CLI installer with the original paths" >&2
+        exit 1
+    fi
+fi
+
+entry_state() {
+    local entry=$1
+    local target fields digest
+    if [[ -L $entry ]]; then
+        target=$(readlink "$entry") || return 1
+        printf 'link:%s\n' "$target"
+    elif [[ -f $entry ]]; then
+        fields=$(stat_fields "$entry") || return 1
+        digest=$(hash_file "$entry") || return 1
+        printf 'file:%s:%s\n' "$fields" "$digest"
+    elif [[ ! -e $entry ]]; then
+        printf 'missing\n'
+    else
+        return 1
+    fi
+}
+
+entry_states=()
 for name in ipgw ipgw-meta ipgw-legacy; do
     destination="$bin_dir/$name"
+    if ((managed_update)) && [[ ! -L $destination || $(readlink "$destination") != "$active_path/$name" || ! -f $destination ]]; then
+        echo "managed CLI entry changed; rerun the CLI installer with the original paths" >&2
+        exit 1
+    fi
     if [[ -d $destination && ! -L $destination ]]; then
         echo "refusing to replace directory: $destination" >&2
         exit 1
@@ -1023,7 +1196,14 @@ for name in ipgw ipgw-meta ipgw-legacy; do
         echo "refusing to replace an unmanaged binary link: $destination" >&2
         exit 1
     fi
+    if ! state=$(entry_state "$destination"); then
+        echo "could not verify the current binary entry" >&2
+        exit 1
+    fi
+    entry_states+=("$state")
 done
+emit_layout >"$stage/.ipgw-meta-layout"
+chmod 0644 "$stage/.ipgw-meta-layout"
 
 hash_prefix=${actual_hash:0:16}
 version_dir="$install_root/versions/$hash_prefix-$(date -u +%Y%m%d%H%M%S)-$$"
@@ -1047,6 +1227,10 @@ new_active_target="versions/${version_dir##*/}"
 active_next="$install_root/.active-next.$$"
 ln -s "$new_active_target" "$active_next"
 if ((had_active)); then
+    if [[ ! -L $active_path || $(readlink "$active_path") != "$old_active" ]]; then
+        echo "managed active link changed during installation" >&2
+        exit 1
+    fi
     active_detached=1
     mv "$active_path" "$transaction_dir/active.previous"
 fi
@@ -1068,6 +1252,10 @@ chmod 0700 "$backup_dir"
 entry_index=0
 for name in ipgw ipgw-meta ipgw-legacy; do
     destination="$bin_dir/$name"
+    if [[ $(entry_state "$destination") != "${entry_states[entry_index]}" ]]; then
+        echo "binary entry changed during installation" >&2
+        exit 1
+    fi
     if [[ -e $destination || -L $destination ]]; then
         if [[ -L $destination && $(readlink "$destination") != "$active_path/$name" ]]; then
             echo "binary entry changed to an unmanaged link during installation" >&2
@@ -1077,8 +1265,17 @@ for name in ipgw ipgw-meta ipgw-legacy; do
             echo "binary entry changed to a non-regular path during installation" >&2
             exit 1
         fi
+        backed_states+=("${entry_states[entry_index]}")
         backed_entries+=("$name")
         mv "$destination" "$backup_dir/$name"
+        if [[ $(entry_state "$backup_dir/$name") != "${entry_states[entry_index]}" ]]; then
+            echo "binary entry changed while being moved to backup" >&2
+            exit 1
+        fi
+    fi
+    if [[ -e $destination || -L $destination ]]; then
+        echo "binary entry appeared during installation" >&2
+        exit 1
     fi
     entry_next="$bin_dir/.${name}.next.$$"
     ln -s "$active_path/$name" "$entry_next"

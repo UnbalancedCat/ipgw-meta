@@ -51,7 +51,6 @@ import {
   type BillRecord,
   type ChangelogResponse,
   type ConfigBackup,
-  type DualUpdateCheckResult,
   type GatewayStatus,
   type KeepAliveRule,
   type KeepAliveSnapshot,
@@ -75,6 +74,7 @@ import {
   type TrayModeStatus,
   type UsageRecord,
 } from "./lib/api";
+import { uiUpdateState, type UIUpdateState } from "./lib/update";
 import { formatBytes, formatDuration, formatMoney } from "./lib/utils";
 import {
   Badge,
@@ -203,8 +203,9 @@ export default function App() {
   const [scanResults, setScanResults] = useState<NetworkScanItem[]>([]);
   const [networkLoading, setNetworkLoading] = useState(false);
 
-  const [updateInfo, setUpdateInfo] = useState<DualUpdateCheckResult | null>(null);
+  const [updateCheck, setUpdateCheck] = useState<UIUpdateState | null>(null);
   const [updateChecking, setUpdateChecking] = useState(false);
+  const updateRequestRef = useRef<Promise<UIUpdateState> | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [logoutMenuOpen, setLogoutMenuOpen] = useState(false);
@@ -282,6 +283,25 @@ export default function App() {
   const notify = useCallback((tone: "info" | "error", text: string) => {
     setToast({ tone, text });
     window.setTimeout(() => setToast((cur) => (cur?.text === text ? null : cur)), 5500);
+  }, []);
+
+  const checkUIUpdate = useCallback(() => {
+    if (!updateRequestRef.current) {
+      updateRequestRef.current = api.checkUpdate()
+        .then(uiUpdateState)
+        .catch((err: unknown): UIUpdateState => ({
+          kind: "error",
+          detail: err instanceof Error && err.message ? err.message : "请求失败",
+        }))
+        .then((result) => {
+          setUpdateCheck(result);
+          return result;
+        })
+        .finally(() => {
+          updateRequestRef.current = null;
+        });
+    }
+    return updateRequestRef.current;
   }, []);
 
   useEffect(() => {
@@ -370,10 +390,7 @@ export default function App() {
       setInterfaces(ifaceRes.interfaces ?? []);
       if (logRes) setLogs(logRes);
       if (prefRes.auto_check_update !== false) {
-        api
-          .checkUpdate()
-          .then((res) => setUpdateInfo(res))
-          .catch(() => {});
+        void checkUIUpdate();
       }
       if (!isTrayRoute && !changelogCheckedRef.current) {
         changelogCheckedRef.current = true;
@@ -394,7 +411,7 @@ export default function App() {
         notify("error", e instanceof Error ? e.message : "加载配置失败");
       }
     }
-  }, [isTrayRoute, notify]);
+  }, [checkUIUpdate, isTrayRoute, notify]);
 
   const refreshStatus = useCallback(
     async (profileOverride?: string) => {
@@ -1307,15 +1324,16 @@ export default function App() {
   const handleCheckUpdate = async () => {
     setUpdateChecking(true);
     try {
-      const res = await api.checkUpdate();
-      setUpdateInfo(res);
-      if (res.ui.update_available || res.core.update_available) {
-        notify("info", "发现可用新版本，请在下方查看详情");
+      const result = await checkUIUpdate();
+      if (result.kind === "error") {
+        notify("error", `检查客户端更新失败：${result.detail}`);
+      } else if (result.kind === "available") {
+        notify("info", `客户端可更新至 ${result.version}`);
+      } else if (result.kind === "no_release") {
+        notify("info", "暂无客户端发布");
       } else {
-        notify("info", "客户端界面与内置协议内核均已是最新状态");
+        notify("info", "暂无可用的客户端更新");
       }
-    } catch (err) {
-      notify("error", err instanceof Error ? err.message : "检查更新失败");
     } finally {
       setUpdateChecking(false);
     }
@@ -1647,6 +1665,8 @@ export default function App() {
   const isMobileLayout = (!auth.desktop_mode && mobileViewport) || isMobilePreview;
   const isCompactSidebar = sidebarCollapsed || narrowViewport;
   const isBetaVersion = /beta/i.test(auth.version || "");
+  const availableUpdate = updateCheck?.kind === "available" ? updateCheck.version : "";
+  const uiReleaseURL = updateCheck && "releaseURL" in updateCheck ? updateCheck.releaseURL : "";
 
   const handleSelectMobileGroup = (groupKey: MobileGroupKey) => {
     const currentGroup = groupForTab(tab);
@@ -1659,7 +1679,7 @@ export default function App() {
     }
   };
 
-  // Shared Dual-Channel Version & Update Card (shown inside Settings on desktop, and inside dedicated About tab on mobile)
+  // Desktop Settings and mobile About share the version and update card.
   const versionUpdateCard = (
     <Card className="@container p-5 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1669,7 +1689,7 @@ export default function App() {
             <h2 className="text-sm font-semibold">版本与安全更新</h2>
           </div>
           <p className="text-xs text-muted-foreground">
-            独立版本线：客户端界面（<span className="font-mono">ui-v*</span>）与内置协议内核（<span className="font-mono">v1.x</span>）分离检查，仅经系统 PKI HTTPS
+            内置协议内核随客户端一起发布。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -1691,29 +1711,22 @@ export default function App() {
             <span className="font-mono text-muted-foreground">{auth.version}</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {updateInfo?.ui.error ? (
+            {updateCheck?.kind === "error" ? (
               <Badge tone="danger">检查失败</Badge>
-            ) : updateInfo?.ui.update_available ? (
-              <span title={`可更新至 ${updateInfo.ui.latest_version}`}>
+            ) : availableUpdate ? (
+              <span title={`可更新至 ${availableUpdate}`}>
                 <Badge tone="warning">
-                  可更新<span className="hidden @[420px]:inline">至 {updateInfo.ui.latest_version}</span>
+                  可更新<span className="hidden @[420px]:inline">至 {availableUpdate}</span>
                 </Badge>
               </span>
-            ) : updateInfo ? (
-              <span title={updateInfo.ui.latest_version ? `最新 (${updateInfo.ui.latest_version})` : "暂无 ui-v* 发布"}>
-                <Badge tone="success">
-                  {updateInfo.ui.latest_version ? (
-                    <>
-                      最新<span className="hidden @[420px]:inline"> ({updateInfo.ui.latest_version})</span>
-                    </>
-                  ) : (
-                    "暂无发布"
-                  )}
-                </Badge>
+            ) : updateCheck?.kind === "no_update" ? (
+              <span title={`最新发布 ${updateCheck.version}`}>
+                <Badge tone="success">无可用更新</Badge>
               </span>
+            ) : updateCheck?.kind === "no_release" ? (
+              <Badge>暂无发布</Badge>
             ) : null}
-            {updateInfo?.ui.update_available &&
-              updateInfo.ui.latest_version &&
+            {availableUpdate &&
               systemInfo?.can_self_update === true &&
               systemInfo.update_method === "in_place" && (
                 <Button
@@ -1722,7 +1735,7 @@ export default function App() {
                     selfUpdate !== null &&
                     ["downloading", "verifying", "applying", "restarting"].includes(selfUpdate.state)
                   }
-                  onClick={() => void handleApplySelfUpdate(updateInfo.ui.latest_version ?? "")}
+                  onClick={() => void handleApplySelfUpdate(availableUpdate)}
                 >
                   <Download className="h-3.5 w-3.5" />
                   {selfUpdate &&
@@ -1731,9 +1744,9 @@ export default function App() {
                     : "立即更新并重启"}
                 </Button>
               )}
-            {updateInfo?.ui.release_url && (
+            {uiReleaseURL && (
               <a
-                href={updateInfo.ui.release_url}
+                href={uiReleaseURL}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-0.5 font-medium text-foreground hover:underline whitespace-nowrap shrink-0"
@@ -1744,6 +1757,12 @@ export default function App() {
             )}
           </div>
         </div>
+
+        {updateCheck?.kind === "error" && (
+          <div role="status" className="px-3.5 py-2.5 break-words text-destructive">
+            {updateCheck.detail}
+          </div>
+        )}
 
         {selfUpdate && selfUpdate.state !== "idle" && (
           <div className="px-3.5 py-2.5 space-y-1.5 bg-muted/40">
@@ -1764,7 +1783,7 @@ export default function App() {
           </div>
         )}
 
-        {updateInfo?.ui.update_available && systemInfo && systemInfo.can_self_update === false && (
+        {availableUpdate && systemInfo && systemInfo.can_self_update === false && (
           <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[11px] text-muted-foreground bg-muted/20">
             {systemInfo.update_method === "docker" ? (
               <>
@@ -1825,35 +1844,12 @@ export default function App() {
 
         <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <span className="font-medium">内置协议内核 (SDK / CLI)</span>
-            <span className="font-mono text-muted-foreground">{auth.core_version || "v1.8.1"}</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {updateInfo?.core.error ? (
-              <Badge tone="danger">检查失败</Badge>
-            ) : updateInfo?.core.update_available ? (
-              <span title={`内核新版 ${updateInfo.core.latest_version}`}>
-                <Badge tone="warning">
-                  可更新<span className="hidden @[420px]:inline"> ({updateInfo.core.latest_version})</span>
-                </Badge>
-              </span>
-            ) : updateInfo ? (
-              <span title={`最新 (${updateInfo.core.latest_version})`}>
-                <Badge tone="success">
-                  最新<span className="hidden @[420px]:inline"> ({updateInfo.core.latest_version})</span>
-                </Badge>
-              </span>
-            ) : null}
-            {updateInfo?.core.release_url && (
-              <a
-                href={updateInfo.core.release_url}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-0.5 font-medium text-foreground hover:underline whitespace-nowrap shrink-0"
-              >
-                Release
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              </a>
+            <span className="font-medium">内置协议内核</span>
+            <span className="font-mono text-muted-foreground">{auth.core_version || "—"}</span>
+            {auth.source_build && (
+              <Badge>
+                源码构建{auth.build_revision && <span className="ml-1 font-mono">{auth.build_revision}</span>}
+              </Badge>
             )}
           </div>
         </div>
@@ -1904,7 +1900,7 @@ export default function App() {
         <MobileTopBar
           activeTab={tab}
           onSelectTab={setTab}
-          hasUpdate={Boolean(updateInfo?.ui.update_available)}
+          hasUpdate={Boolean(availableUpdate)}
         />
       )}
 
@@ -1970,12 +1966,12 @@ export default function App() {
                     >
                       {item.icon}
                       {!isCompactSidebar && <span>{item.label}</span>}
-                      {item.key === "settings" && updateInfo?.ui.update_available && (
+                      {item.key === "settings" && availableUpdate && (
                         <span
                           className={`h-2 w-2 rounded-full bg-amber-500 ${
                             isCompactSidebar ? "absolute top-1.5 right-2" : "ml-auto"
                           }`}
-                          title={`可更新至 ${updateInfo.ui.latest_version}`}
+                          title={`可更新至 ${availableUpdate}`}
                         />
                       )}
                     </button>
@@ -3740,7 +3736,7 @@ export default function App() {
               </div>
             </Card>
 
-            {/* Dual-Channel Version & Update Card (desktop only here; mobile shows it in dedicated About tab) */}
+            {/* Mobile shows the version and update card in About. */}
             {!isMobileLayout && versionUpdateCard}
 
             <Card className="p-5 space-y-3">
@@ -4008,7 +4004,7 @@ export default function App() {
         <MobileBottomDock
           activeTab={tab}
           onSelectGroup={handleSelectMobileGroup}
-          hasUpdate={Boolean(updateInfo?.ui.update_available)}
+          hasUpdate={Boolean(availableUpdate)}
         />
       )}
 

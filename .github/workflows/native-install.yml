@@ -154,7 +154,7 @@ jobs:
         if: matrix.test_mode == 'smoke'
         env:
           IPGW_NATIVE_INSTALL_ARTIFACT_ROOT: ${{ runner.temp }}/ipgw-native-install
-        run: go test -count=1 -run '^TestNativeReleaseAssetSmoke$' ./internal/installtest
+        run: go test -count=1 -run '^TestNative(ReleaseAssetSmoke|ManagedPathUpdate)$' ./internal/installtest
       - name: Run release-asset and complete failure matrix
         if: matrix.test_mode == 'full'
         env:

@@ -184,7 +184,7 @@ install_sh_tmp=$(mktemp "$release_dir/.install.sh.XXXXXX")
 temporary_files+=("$install_sh_tmp")
 {
     printf '#!/usr/bin/env bash\n'
-    printf "IPGW_VERSION='%s'\nexport IPGW_VERSION\n" "$version"
+    printf "ipgw_pinned_release_version='%s'\n" "$version"
     tail -n +2 "$install_sh_source"
 } >"$install_sh_tmp"
 chmod 0755 "$install_sh_tmp"
@@ -197,7 +197,7 @@ awk -v version="$version" '
     !inserted && $0 == ")" {
         print ""
         print "# Generated release asset: remain pinned to this release batch."
-        print "$Version = \047" version "\047"
+        print "$PinnedReleaseVersion = \047" version "\047"
         inserted = 1
     }
     END { if (!inserted) exit 42 }

@@ -14,7 +14,7 @@
 
 | ID | 状态 | 适用版本线 | 优先级 | 标题 | 记录日期 |
 |---|---|---|---|---|---|
-| `BL-001` | `已处理` | `ui-v*`（GUI / WebUI / Docker） | 中 | 内置协议内核版本 `coreVersion` 硬编码导致版本显示错位，改为单一来源 + CI 自动注入 | 2026-12-04 |
+| `BL-001` | `已处理` | `ui-v*`（GUI / WebUI / Docker） | 中 | 内置协议内核版本 `coreVersion` 硬编码导致版本显示错位，改为内核版本单一来源 | 2026-12-04 |
 | `BL-002` | `已处理` | `ui-v*`（Desktop GUI / WebUI） | 高 | 开机断网后手动连 Wi-Fi，托盘长期卡在「检测中」且无法即时感知网络恢复 | 2026-12-05 |
 | `BL-003` | `已处理` | `ui-v*`（Desktop GUI） | 中 | 桌面 GUI 自动更新重启后仍沿用静默启动缩在托盘，改为重启后主动展示主界面 | 2026-12-05 |
 | `BL-004` | `已处理` | `ui-v*`（Desktop GUI） | 低 | 桌面 GUI 自动更新重启打开主界面后，自动弹出展示最近几个版本的更新日志摘要 | 2026-12-05 |
@@ -37,7 +37,7 @@
 
 ### `BL-001` 内置协议内核版本 `coreVersion` 硬编码导致版本显示错位
 
-- **状态**：`已处理`（已收口至 `internal/webui/version.go` 的 `DefaultCoreVersion` / `NormalizeCoreVersion`，`Dockerfile`、`release-gui.yml` 与 `release-web-docker.yml` 自动获取最近 `v*` 标签并注入 `-X main.coreVersion=...`，附单测 `version_test.go`）
+- **状态**：`已处理`。内核版本收口至 `internal/webui/version.go` 并有版本单测。此前发布构建使用最近 CLI 标签进行注入。待发布的 `ui-v0.1.15-beta` 使用仓库声明的内核版本 `v1.8.1`，UI 只检查自身发布线。
 - **适用版本线**：`ui-v*`（Desktop GUI / Headless WebUI / Docker）
 - **现象**：
   - 在 `ui-v0.1.5-beta` 与 `v1.7.1` 基于同一提交（`115cb47`）发布后，GUI 的「版本与安全更新」卡片仍显示 `内置协议内核 (SDK / CLI) v1.7.0`，并亮起黄标 `内核新版 v1.7.1`。
@@ -47,7 +47,7 @@
     - `desktop/main.go`（`coreVersion = "v1.7.0"`）
     - `cmd/ipgw-web/main.go`（`coreVersion = "v1.7.0"`）
     - `internal/webui/server.go`（`opts.CoreVersion = "v1.7.0"`）
-- **建议修复方案**：
+- **当时的修复方案**：
   1. 将三处默认值收口为单一默认常量，避免多处手工维护。
   2. 在 `.github/workflows/release-gui.yml`、`.github/workflows/release-web-docker.yml` 与 `Dockerfile` 中，构建时自动获取当前提交对应的最新 `v*` 标签（如 `git describe --tags --abbrev=0 --match 'v*'`），通过 `-ldflags "-X main.coreVersion=..."` 注入 `ipgw-gui` 与 `ipgw-web`。
   3. 同步补充单元测试与发布前检查。

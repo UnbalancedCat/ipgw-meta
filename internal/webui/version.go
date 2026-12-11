@@ -1,9 +1,12 @@
 package webui
 
-import "strings"
+import (
+	"encoding/hex"
+	"runtime/debug"
+	"strings"
+)
 
-// DefaultCoreVersion is the single fallback version for the embedded IPGW-Meta
-// core SDK/CLI when main.coreVersion is not injected via -ldflags at build time.
+// DefaultCoreVersion is the bundled protocol version shipped by the UI.
 const DefaultCoreVersion = "v1.8.1"
 
 // NormalizeCoreVersion returns a trimmed core version string, falling back to
@@ -14,4 +17,39 @@ func NormalizeCoreVersion(v string) string {
 		return DefaultCoreVersion
 	}
 	return v
+}
+
+type buildMetadata struct {
+	source   bool
+	revision string
+}
+
+func currentBuildMetadata(version string) buildMetadata {
+	if reUITag.MatchString(strings.TrimSpace(version)) {
+		return buildMetadata{}
+	}
+	info, _ := debug.ReadBuildInfo()
+	return buildMetadata{source: true, revision: shortGitRevision(info)}
+}
+
+func shortGitRevision(info *debug.BuildInfo) string {
+	if info == nil {
+		return ""
+	}
+	var vcs, revision string
+	for _, setting := range info.Settings {
+		switch setting.Key {
+		case "vcs":
+			vcs = setting.Value
+		case "vcs.revision":
+			revision = setting.Value
+		}
+	}
+	if vcs != "git" || (len(revision) != 40 && len(revision) != 64) {
+		return ""
+	}
+	if _, err := hex.DecodeString(revision); err != nil {
+		return ""
+	}
+	return strings.ToLower(revision[:12])
 }

@@ -21,7 +21,7 @@ revision: 2026-12-11
 |---|---|
 | ![设置与安全](../assets/screenshots/settings.png) | <img src="../assets/screenshots/tray.png" width="260" alt="托盘快控面板" /> |
 
-| 手机端 WebUI 首页（窄屏自适应） | 手机端「关于」与双通道版本 |
+| 手机端 WebUI 首页（窄屏自适应） | 手机端「关于」与版本信息 |
 |---|---|
 | <img src="../assets/screenshots/mobile-overview.png" width="260" alt="手机端 WebUI 首页" /> | <img src="../assets/screenshots/mobile-about.png" width="260" alt="手机端关于页" /> |
 
@@ -29,7 +29,9 @@ revision: 2026-12-11
 
 ## 一键安装（GUI / WebUI）
 
-桌面端与 WebUI 共用独立的 `ui-v*` 版本线。`ui-v0.1.13-beta` 内置 `v1.8.0` 协议内核。
+桌面端与 WebUI 共用独立的 `ui-v*` 版本线。当前发布版为 [`ui-v0.1.14-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.14-beta)。下一版 `ui-v0.1.15-beta` 待发布，内置协议内核为 `v1.8.1`。
+
+设置页只检查 `ui-v*` 客户端更新。内核版本来自当前构建。自行构建时显示「源码构建」，有 Git 构建信息时附前 12 位提交号。
 
 - **Windows (PowerShell)**：
   ```powershell
@@ -91,7 +93,7 @@ docker compose up -d
 ```
 
 **镜像标签与升级**：
-- 预发布阶段默认使用浮动标签 `beta`（自动指向最新 `ui-v*` 预发布版本；发布正式版时不会更新 `beta`）；正式版发布后可切换为 `latest` / `X.Y`，或锁定具体版本（如 `0.1.13-beta`）。
+- 预发布阶段默认使用浮动标签 `beta`（自动指向最新 `ui-v*` 预发布版本；发布正式版时不会更新 `beta`）；正式版发布后可切换为 `latest` / `X.Y`，或锁定具体版本（如已发布的 `0.1.14-beta`）。
 - Docker 不会自动替换本地缓存的浮动标签，升级时执行：
   ```bash
   docker compose pull && docker compose up -d
@@ -160,7 +162,7 @@ location ~ ^/ {
 所有 JSON 接口返回统一信封：`{"ok": true, "data": ...}` 或 `{"ok": false, "error": {"code": "...", "message": "...", "retryable": false}}`。
 
 - `GET /api/v1/health`：健康检查（免鉴权）
-- `GET /api/v1/auth/status`、`POST /api/v1/auth/session`、`DELETE /api/v1/auth/session`：WebUI Token 鉴权与 `HttpOnly; SameSite=Strict` 会话管理
+- `GET /api/v1/auth/status`、`POST /api/v1/auth/session`、`DELETE /api/v1/auth/session` 提供 WebUI Token 鉴权与 `HttpOnly; SameSite=Strict` 会话管理。状态接口通过 `version` 和 `core_version` 分别返回客户端与内置内核版本。源码构建附 `source_build: true`，有 Git 构建信息时附 12 位 `build_revision`。
 - `GET /api/v1/events`：SSE 实时推送（`status`、`keepalive`、`autostart`、`preferences`、`qr_prompt`、`qr_status`、`sms_captcha`、`sms_status`、`dashboard_data`、`activity`）。桌面连接与重连时会收到当前 `preferences` 快照。
 - `GET /api/v1/status`：网关实时状态探测
 - `POST /api/v1/login`（支持 `password` / `qr` + `qr_provider: neu|wechat` / `key`）、`GET /api/v1/login/qr/status`、`DELETE /api/v1/login/qr`、`POST /api/v1/logout`
@@ -171,7 +173,8 @@ location ~ ^/ {
 - `GET/POST /api/v1/sessions`、`POST /api/v1/sessions/kick`
 - `GET/POST /api/v1/account/summary`、`GET/POST /api/v1/account/usage?page=N`、`GET/POST /api/v1/account/bills?page=N`、`GET/POST /api/v1/account/recharges?page=N`
 - `GET /api/v1/network/interfaces`、`POST /api/v1/network/scan`
-- `GET /api/v1/update/check`、`GET /api/v1/update/status`、`POST /api/v1/update/apply`：双版本线更新检查（客户端界面 `ui-v*` + 内置协议内核 `v1.x`，仅 HTTPS）和受支持的桌面及本机 WebUI 应用内 SHA256 校验自更新（Docker 模式禁用）
+- `GET /api/v1/update/check` 仅通过 HTTPS 检查客户端界面 `ui-v*`。响应保留旧 `core` 对象以兼容调用方，返回 `current_version`、`platform` 和固定为 `false` 的 `update_available`，省略内核候选版本、发布链接及错误。
+- `GET /api/v1/update/status` 与 `POST /api/v1/update/apply` 提供受支持的桌面及本机 WebUI 应用内 SHA-256 校验自更新。Docker 模式禁用应用内替换。
 - `GET /api/v1/update/changelog` 通过 HTTPS 读取最近最多五个 `ui-v*` 版本摘要，供「设置与安全 → 版本与安全更新 → 查看更新日志」使用。启动时以 `?only_check=1` 检查是否需要显示升级摘要，首次安装静默记录当前版本。`POST /api/v1/update/changelog/seen` 将当前版本标记为已阅。
 - `GET/PUT /api/v1/preferences`：读写无秘密本地偏好（`silent_start`、`close_to_tray`、`default_qr_provider`、`log_level`、`auto_check_update`、`confirm_before_logout`、`window_mode: full|mini`、`mini_always_on_top`，持久化至 `webui-state.json`）
 - `GET/PUT /api/v1/keepalive`、`POST /api/v1/keepalive/rules`、`DELETE /api/v1/keepalive/rules/{id}`、`POST /api/v1/keepalive/toggle-all`、`POST /api/v1/keepalive/trigger`：多网卡、多/同账号独立自动重连规则调度与原子批量暂停/恢复

@@ -45,6 +45,8 @@ export interface AuthStatus {
   desktop_mode?: boolean;
   version: string;
   core_version?: string;
+  source_build?: boolean;
+  build_revision?: string;
 }
 
 export type LogLevel = "debug" | "info" | "warn" | "error";

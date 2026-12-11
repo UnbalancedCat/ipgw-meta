@@ -6,6 +6,7 @@ import (
 	"archive/zip"
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -211,6 +212,11 @@ func main() {
 
 func buildWindowsBundle(t *testing.T, root, version, extraName, specialName string) windowsTestBundle {
 	t.Helper()
+	return buildWindowsBundleWithEntries(t, root, version, extraName, specialName, nil)
+}
+
+func buildWindowsBundleWithEntries(t *testing.T, root, version, extraName, specialName string, entryContents map[string][]byte) windowsTestBundle {
+	t.Helper()
 	target := runtime.GOOS + "-" + runtime.GOARCH
 	entryNames := []string{"ipgw.exe", "ipgw-meta.exe", "ipgw-legacy.exe"}
 	entryBinary := syntheticWindowsBinary(t, version)
@@ -220,6 +226,9 @@ func buildWindowsBundle(t *testing.T, root, version, extraName, specialName stri
 		"ipgw-legacy.exe":       entryBinary,
 		"LICENSE":               []byte("synthetic installer test license\n"),
 		"launcher-default.yaml": []byte("schema_version: 1\nmode: meta\ncohort: new-install\n"),
+	}
+	for name, content := range entryContents {
+		contents[name] = content
 	}
 	entryHash := map[string]string{}
 	for _, name := range entryNames {
@@ -299,6 +308,32 @@ func buildWindowsBundle(t *testing.T, root, version, extraName, specialName stri
 func hashWindowsBytes(value []byte) string {
 	sum := sha256.Sum256(value)
 	return fmt.Sprintf("%x", sum[:])
+}
+
+func readWindowsBundleEntry(t *testing.T, bundle, name string) []byte {
+	t.Helper()
+	archive, err := zip.OpenReader(bundle)
+	if err != nil {
+		t.Fatalf("open Windows bundle: %v", err)
+	}
+	defer archive.Close()
+	for _, entry := range archive.File {
+		if entry.Name != name {
+			continue
+		}
+		reader, err := entry.Open()
+		if err != nil {
+			t.Fatalf("open Windows bundle entry %s: %v", name, err)
+		}
+		defer reader.Close()
+		content, err := io.ReadAll(reader)
+		if err != nil {
+			t.Fatalf("read Windows bundle entry %s: %v", name, err)
+		}
+		return content
+	}
+	t.Fatalf("Windows bundle does not contain %s", name)
+	return nil
 }
 
 func windowsUpgradeBundle(t *testing.T, f *windowsFixture, fallbackVersion string) windowsTestBundle {
@@ -393,6 +428,32 @@ func TestNativeReleaseAssetSmoke(t *testing.T) {
 		assertNoWindowsTransactionArtifacts(t, f)
 	})
 
+	t.Run("packaged installer uninstalls its private CLI", func(t *testing.T) {
+		f := newWindowsFixture(t)
+		asset := prepareNativeInstallAsset(t, f.root)
+		f.script = asset.installerPath
+		bundle := windowsTestBundle{path: asset.bundlePath, sha256: asset.bundleSHA256, version: asset.version}
+		if output, err := f.installBundle(t, bundle, "", ""); err != nil {
+			t.Fatalf("install packaged CLI: %v\n%s", err, output)
+		}
+		launcherPath := filepath.Join(f.appData, "ipgw-meta", "launcher.yaml")
+		launcher := mustReadWindowsFile(t, launcherPath)
+		if output, err := f.run(t, []string{"-Uninstall", "-InstallRoot", f.install, "-BinDir", f.bin}, nil); err != nil {
+			t.Fatalf("uninstall packaged CLI: %v\n%s", err, output)
+		}
+		for _, path := range []string{f.install, f.bin} {
+			if _, err := os.Lstat(path); !os.IsNotExist(err) {
+				t.Fatalf("packaged uninstall left %s: %v", path, err)
+			}
+		}
+		if path := mustReadWindowsFile(t, filepath.Join(f.root, ".ipgw-user-path")); len(path) != 0 {
+			t.Fatalf("packaged uninstall left CLI on user PATH: %q", path)
+		}
+		if string(mustReadWindowsFile(t, launcherPath)) != string(launcher) {
+			t.Fatal("packaged uninstall changed launcher configuration")
+		}
+	})
+
 	t.Run("upgrade preserves launcher", func(t *testing.T) {
 		f := newWindowsFixture(t)
 		baseline := buildWindowsBundle(t, f.root, "native-baseline", "", "")
@@ -451,6 +512,32 @@ func TestNativeReleaseAssetSmoke(t *testing.T) {
 	})
 }
 
+func TestNativeManagedPathUpdate(t *testing.T) {
+	f := newWindowsFixture(t)
+	baseline := buildWindowsBundleWithEntries(t, f.root, testUpdateCurrent, "", "", map[string][]byte{
+		"ipgw.exe":      nativeManagedLauncher(t, f.root, f.script, "ipgw.exe", readWindowsBundleEntry),
+		"ipgw-meta.exe": nativeUpdaterHelper(t),
+	})
+	if output, err := f.installBundle(t, baseline, "", ""); err != nil {
+		t.Fatalf("install running updater fixture: %v\n%s", err, output)
+	}
+	oldActive := resolvedWindowsActive(t, f)
+	candidate := buildWindowsBundle(t, f.root, testUpdateTarget, "", "")
+	environment := nativeUpdateServer(t, f.root, f.script, candidate.path, candidate.sha256)
+	environment["PATH"] = f.bin + string(os.PathListSeparator) + os.Getenv("PATH")
+	runNativeManagedUpdate(t, f.root, f.environment(environment))
+	if got := resolvedWindowsActive(t, f); strings.EqualFold(got, oldActive) {
+		t.Fatalf("self-update left active pointing to %q", got)
+	}
+	assertWindowsInstalledVersion(t, f, candidate.version)
+	assertWindowsActiveVersion(t, f, candidate.version)
+	assertWindowsHardLinks(t, f)
+	if output, err := f.installBundle(t, candidate, "", ""); err != nil {
+		t.Fatalf("reinstall after the PATH update did not recover transaction state: %v\n%s", err, output)
+	}
+	assertNoWindowsTransactionArtifacts(t, f)
+}
+
 func TestWindowsOfflineFreshInstallAndUpgrade(t *testing.T) {
 	f := newWindowsFixture(t)
 	v1 := buildWindowsBundle(t, f.root, "v1.0.0", "", "")
@@ -485,6 +572,134 @@ func TestWindowsOfflineFreshInstallAndUpgrade(t *testing.T) {
 		t.Fatal("upgrade changed the existing launcher selection")
 	}
 	assertNoWindowsTransactionArtifacts(t, f)
+}
+
+func TestWindowsInstallerRepairsVerifiedEntryDrift(t *testing.T) {
+	t.Run("rolls back the exact split state, then restores hardlinks", func(t *testing.T) {
+		f := newWindowsFixture(t)
+		baseline := buildWindowsBundle(t, f.root, "v1.7.0-test", "", "")
+		if output, err := f.installBundle(t, baseline, "", ""); err != nil {
+			t.Fatalf("install baseline: %v\n%s", err, output)
+		}
+		candidate := windowsUpgradeBundle(t, f, "v1.8.0-test")
+		oldActive := resolvedWindowsActive(t, f)
+		launcher := writeWindowsLegacyLauncherSentinel(t, f)
+		newMeta := readWindowsBundleEntry(t, candidate.path, "ipgw-meta.exe")
+		replaceWindowsEntry(t, f, "ipgw-meta.exe", newMeta)
+		if err := os.Remove(filepath.Join(f.bin, "ipgw-legacy.exe")); err != nil {
+			t.Fatalf("set missing legacy entry: %v", err)
+		}
+
+		output, err := f.installBundle(t, candidate, "after_entry_2", "")
+		if err == nil || !strings.Contains(output, "after_entry_2") {
+			t.Fatalf("expected a repair rollback after entry publication: %v\n%s", err, output)
+		}
+		if got := resolvedWindowsActive(t, f); !strings.EqualFold(got, oldActive) {
+			t.Fatalf("rollback moved active to %q, want %q", got, oldActive)
+		}
+		if got := hashNativeFile(t, filepath.Join(f.bin, "ipgw-meta.exe")); got != hashWindowsBytes(newMeta) {
+			t.Fatal("rollback changed the standalone entry from the split installation")
+		}
+		if _, err := os.Lstat(filepath.Join(f.bin, "ipgw-legacy.exe")); !os.IsNotExist(err) {
+			t.Fatalf("rollback did not preserve absent legacy entry: %v", err)
+		}
+		if got, want := hashNativeFile(t, filepath.Join(f.bin, "ipgw.exe")), hashNativeFile(t, filepath.Join(oldActive, "ipgw.exe")); got != want {
+			t.Fatal("rollback changed the original launcher")
+		}
+		assertNoWindowsTransactionArtifacts(t, f)
+		if output, err := f.installBundle(t, candidate, "", ""); err != nil {
+			t.Fatalf("repair known entry drift: %v\n%s", err, output)
+		}
+		assertWindowsInstalledVersion(t, f, candidate.version)
+		assertWindowsActiveVersion(t, f, candidate.version)
+		assertWindowsHardLinks(t, f)
+		if string(mustReadWindowsFile(t, filepath.Join(f.appData, "ipgw-meta", "launcher.yaml"))) != string(launcher) {
+			t.Fatal("repair changed the launcher selection")
+		}
+		assertNoWindowsTransactionArtifacts(t, f)
+	})
+
+	t.Run("unknown entry is preserved and repair is rejected", func(t *testing.T) {
+		f := newWindowsFixture(t)
+		baseline := buildWindowsBundle(t, f.root, "v1.7.0-test", "", "")
+		if output, err := f.installBundle(t, baseline, "", ""); err != nil {
+			t.Fatalf("install baseline: %v\n%s", err, output)
+		}
+		candidate := windowsUpgradeBundle(t, f, "v1.8.0-test")
+		oldActive := resolvedWindowsActive(t, f)
+		unknown := []byte("unrelated executable\n")
+		replaceWindowsEntry(t, f, "ipgw-meta.exe", unknown)
+		if output, err := f.installBundle(t, candidate, "", ""); err == nil || !strings.Contains(output, "Existing binary entries") {
+			t.Fatalf("unknown entry should stop repair: %v\n%s", err, output)
+		}
+		if got := mustReadWindowsFile(t, filepath.Join(f.bin, "ipgw-meta.exe")); string(got) != string(unknown) {
+			t.Fatal("repair touched the unknown entry")
+		}
+		if got := resolvedWindowsActive(t, f); !strings.EqualFold(got, oldActive) {
+			t.Fatalf("rejected repair changed active to %q", got)
+		}
+		assertNoWindowsTransactionArtifacts(t, f)
+	})
+
+	t.Run("refuses locked or stale installations", func(t *testing.T) {
+		f := newWindowsFixture(t)
+		baseline := buildWindowsBundle(t, f.root, "v1.7.0-test", "", "")
+		if output, err := f.installBundle(t, baseline, "", ""); err != nil {
+			t.Fatalf("install baseline: %v\n%s", err, output)
+		}
+		lock := filepath.Join(f.bin, ".ipgw-meta-lock")
+		if err := os.Mkdir(lock, 0o700); err != nil {
+			t.Fatalf("hold installation lock: %v", err)
+		}
+		if output, err := f.installBundle(t, baseline, "", ""); err == nil || !strings.Contains(output, "stale installer lock") {
+			t.Fatalf("installer did not reject a held lock: %v\n%s", err, output)
+		}
+		if output, err := f.run(t, []string{"-Uninstall", "-InstallRoot", f.install, "-BinDir", f.bin}, nil); err == nil || !strings.Contains(output, "stale installer lock") {
+			t.Fatalf("uninstaller did not reject a held lock: %v\n%s", err, output)
+		}
+		if err := os.Remove(lock); err != nil {
+			t.Fatalf("competing operation removed a lock it did not own: %v", err)
+		}
+		active := resolvedWindowsActive(t, f)
+		previousGeneration := "0000000000000000-20000101000000-00000000"
+		if output, err := f.installBundleWithOverrides(t, baseline, map[string]string{"IPGW_MANAGED_ACTIVE": previousGeneration}); err == nil ||
+			!strings.Contains(output, "managed active version changed") {
+			t.Fatalf("installer did not reject a stale generation: %v\n%s", err, output)
+		}
+		if got := resolvedWindowsActive(t, f); !strings.EqualFold(got, active) {
+			t.Fatalf("stale update moved active to %q, want %q", got, active)
+		}
+		assertNoWindowsTransactionArtifacts(t, f)
+		if output, err := f.installBundleWithOverrides(t, baseline, map[string]string{"IPGW_MANAGED_ACTIVE": filepath.Base(active)}); err != nil {
+			t.Fatalf("retry from the current active generation: %v\n%s", err, output)
+		}
+		assertWindowsInstalledVersion(t, f, baseline.version)
+		assertWindowsHardLinks(t, f)
+		assertNoWindowsTransactionArtifacts(t, f)
+	})
+}
+
+func replaceWindowsEntry(t *testing.T, f *windowsFixture, name string, value []byte) {
+	t.Helper()
+	entry := filepath.Join(f.bin, name)
+	if err := os.Remove(entry); err != nil {
+		t.Fatalf("detach managed entry %s: %v", name, err)
+	}
+	if err := os.WriteFile(entry, value, 0o600); err != nil {
+		t.Fatalf("write standalone entry %s: %v", name, err)
+	}
+}
+
+func assertWindowsHardLinks(t *testing.T, f *windowsFixture) {
+	t.Helper()
+	active := resolvedWindowsActive(t, f)
+	for _, name := range []string{"ipgw.exe", "ipgw-meta.exe", "ipgw-legacy.exe"} {
+		binInfo := assertPlainRegularFile(t, filepath.Join(f.bin, name), "published entry")
+		activeInfo := assertPlainRegularFile(t, filepath.Join(active, name), "active entry")
+		if !os.SameFile(binInfo, activeInfo) {
+			t.Fatalf("published entry %s is not a hardlink to active", name)
+		}
+	}
 }
 
 func TestWindowsForwardFailpointsRestorePreviousInstall(t *testing.T) {
@@ -850,9 +1065,11 @@ func assertWindowsNoCommittedInstall(t *testing.T, f *windowsFixture) {
 func assertNoWindowsTransactionArtifacts(t *testing.T, f *windowsFixture) {
 	t.Helper()
 	patterns := []string{
+		filepath.Join(f.install, ".ipgw-meta-lock"),
 		filepath.Join(f.install, ".transaction.*"),
 		filepath.Join(f.install, ".staging.*"),
 		filepath.Join(f.install, ".active-next.*"),
+		filepath.Join(f.bin, ".ipgw-meta-lock"),
 		filepath.Join(f.bin, ".ipgw-meta-backup.*"),
 		filepath.Join(f.bin, ".*.next.*"),
 		filepath.Join(f.appData, "ipgw-meta", ".launcher.*"),
@@ -994,7 +1211,7 @@ func mustReadWindowsFile(t *testing.T, path string) []byte {
 }
 
 func TestWindowsInstallerUninstall(t *testing.T) {
-	t.Run("removes managed entries install root and user PATH while preserving config and unrelated files", func(t *testing.T) {
+	t.Run("preserves shared GUI files, user PATH and config", func(t *testing.T) {
 		f := newWindowsFixture(t)
 		testPathFile := filepath.Join(f.root, ".ipgw-user-path")
 		existingPath := `C:\Tools\ExistingBin`
@@ -1015,6 +1232,10 @@ func TestWindowsInstallerUninstall(t *testing.T) {
 		if err := os.WriteFile(unrelated, []byte("keep\n"), 0o600); err != nil {
 			t.Fatalf("write unrelated bin entry: %v", err)
 		}
+		gui := filepath.Join(f.install, "ipgw-gui.exe")
+		if err := os.WriteFile(gui, []byte("gui\n"), 0o600); err != nil {
+			t.Fatalf("write GUI sentry: %v", err)
+		}
 
 		output, err := f.run(t, []string{"-Uninstall", "-InstallRoot", f.install, "-BinDir", f.bin}, nil)
 		if err != nil {
@@ -1023,8 +1244,13 @@ func TestWindowsInstallerUninstall(t *testing.T) {
 		if !strings.Contains(output, "uninstalled") || !strings.Contains(output, "preserved") {
 			t.Fatalf("unexpected uninstall output:\n%s", output)
 		}
-		if _, err := os.Lstat(f.install); !os.IsNotExist(err) {
-			t.Fatalf("install root still exists after uninstall: %v", err)
+		for _, name := range []string{"active", "versions"} {
+			if _, err := os.Lstat(filepath.Join(f.install, name)); !os.IsNotExist(err) {
+				t.Fatalf("managed component %s still exists after uninstall: %v", name, err)
+			}
+		}
+		if string(mustReadWindowsFile(t, gui)) != "gui\n" {
+			t.Fatal("uninstall changed the GUI sentry in the shared root")
 		}
 		for _, name := range []string{"ipgw.exe", "ipgw-meta.exe", "ipgw-legacy.exe"} {
 			if _, err := os.Lstat(filepath.Join(f.bin, name)); !os.IsNotExist(err) {
@@ -1037,8 +1263,9 @@ func TestWindowsInstallerUninstall(t *testing.T) {
 		if string(mustReadWindowsFile(t, configFile)) != "profiles: {}\n" {
 			t.Fatal("user config.yaml was modified or removed")
 		}
-		if gotPath := strings.TrimSpace(string(mustReadWindowsFile(t, testPathFile))); gotPath != existingPath {
-			t.Fatalf("user PATH after uninstall = %q, want %q", gotPath, existingPath)
+		wantPath := existingPath + ";" + f.bin
+		if gotPath := strings.TrimSpace(string(mustReadWindowsFile(t, testPathFile))); gotPath != wantPath {
+			t.Fatalf("user PATH after uninstall = %q, want %q", gotPath, wantPath)
 		}
 
 		// Idempotent second uninstall

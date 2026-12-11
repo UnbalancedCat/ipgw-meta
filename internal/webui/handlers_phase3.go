@@ -17,7 +17,6 @@ import (
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
 	"github.com/UnbalancedCat/ipgw-meta/internal/app"
 	"github.com/UnbalancedCat/ipgw-meta/internal/config"
-	"github.com/UnbalancedCat/ipgw-meta/internal/updater"
 )
 
 // --- 1.7.0 CAS SMS Login Handlers (ADR-0032) ---
@@ -381,7 +380,7 @@ func (s *Server) handleKeepAliveRuleDelete(w http.ResponseWriter, r *http.Reques
 	writeOKJSON(w, http.StatusOK, snap)
 }
 
-// --- Safe Read-Only Dual-Channel Update Check (UI ui-v* + Core v*) ---
+// --- Read-Only UI Update Check ---
 
 const defaultUIReleasesURL = "https://api.github.com/repos/UnbalancedCat/ipgw-meta/releases?per_page=20"
 
@@ -395,7 +394,8 @@ type UpdateChannelResult struct {
 }
 
 type DualUpdateCheckResult struct {
-	UI   UpdateChannelResult `json:"ui"`
+	UI UpdateChannelResult `json:"ui"`
+	// Core reports the bundled version for clients using the existing API shape.
 	Core UpdateChannelResult `json:"core"`
 }
 
@@ -415,22 +415,6 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 
-	// 1. Check Core (v1.x) via ADR-0030 updater
-	coreClient := s.opts.Updater
-	if coreClient == nil {
-		coreClient = updater.New(updater.Options{CurrentVersion: s.opts.CoreVersion})
-	}
-	if coreRes, err := coreClient.Check(checkCtx); err != nil {
-		result.Core.Error = err.Error()
-	} else {
-		result.Core.CurrentVersion = coreRes.CurrentVersion
-		result.Core.LatestVersion = coreRes.LatestVersion
-		result.Core.UpdateAvailable = coreRes.UpdateAvailable
-		result.Core.Platform = coreRes.Platform
-		result.Core.ReleaseURL = coreRes.ReleaseURL
-	}
-
-	// 2. Check UI (ui-v*) via GitHub Releases list (HTTPS-only, bounded)
 	uiURL := s.opts.UIReleasesURL
 	if uiURL == "" {
 		uiURL = defaultUIReleasesURL
