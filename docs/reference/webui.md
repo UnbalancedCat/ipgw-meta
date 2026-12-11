@@ -31,7 +31,7 @@ revision: 2026-12-11
 
 ## 一键安装（GUI / WebUI）
 
-桌面端与 WebUI 共用独立的 `ui-v*` 版本线。当前发布版为 [`ui-v0.1.14-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.14-beta)。下一版 `ui-v0.1.15-beta` 待发布，内置协议内核为 `v1.8.1`。
+桌面端与 WebUI 共用独立的 `ui-v*` 版本线。当前发布版为 [`ui-v0.1.15-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.15-beta)。下一版 `ui-v0.1.16-beta` 待发布，内置协议内核为 `v1.8.1`。
 
 设置页只检查 `ui-v*` 客户端更新。内核版本来自当前构建。自行构建时显示「源码构建」，有 Git 构建信息时附前 12 位提交号。
 
@@ -95,7 +95,7 @@ docker compose up -d
 ```
 
 **镜像标签与升级**：
-- 预发布阶段默认使用浮动标签 `beta`（自动指向最新 `ui-v*` 预发布版本；发布正式版时不会更新 `beta`）；正式版发布后可切换为 `latest` / `X.Y`，或锁定具体版本（如已发布的 `0.1.14-beta`）。
+- 预发布阶段默认使用浮动标签 `beta`（自动指向最新 `ui-v*` 预发布版本；发布正式版时不会更新 `beta`）；正式版发布后可切换为 `latest` / `X.Y`，或锁定具体版本（如已发布的 `0.1.15-beta`）。
 - Docker 不会自动替换本地缓存的浮动标签，升级时执行：
   ```bash
   docker compose pull && docker compose up -d

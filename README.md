@@ -41,7 +41,7 @@ IPGW-Meta 是原版 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的新一代�
 
 ## 桌面客户端与 WebUI / Docker
 
-桌面客户端（`ipgw-gui`）与无头 WebUI（`ipgw-web`）使用独立版本线 `ui-v*`，当前发布版为 [`ui-v0.1.14-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.14-beta)。下一版 `ui-v0.1.15-beta` 待发布，内置协议内核版本为 `v1.8.1`，客户端检查更新时只查询 UI 发布线。功能、API 与反向代理说明见 [WebUI 与桌面端参考](docs/reference/webui.md)。
+桌面客户端（`ipgw-gui`）与无头 WebUI（`ipgw-web`）使用独立版本线 `ui-v*`，当前发布版为 [`ui-v0.1.15-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.15-beta)。下一版 `ui-v0.1.16-beta` 待发布（新增手机端正文横滑切页），内置协议内核版本为 `v1.8.1`，客户端检查更新时只查询 UI 发布线。功能、API 与反向代理说明见 [WebUI 与桌面端参考](docs/reference/webui.md)。
 
 ### 界面预览
 
@@ -145,7 +145,7 @@ docker compose up -d
 
 ## 命令行客户端（CLI）
 
-命令行客户端使用 `v1.x` 稳定版本线，当前发布版为 [`v1.8.1`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.1)。下一版 `v1.8.2` 待发布，包含三端安装与自更新修复。完整命令和脚本用法见 [CLI 参考](docs/reference/cli.md) 与 [JSON CLI 参考](docs/reference/json-cli.md)。
+命令行客户端使用 `v1.x` 稳定版本线，当前发布版为 [`v1.8.2`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.2)（包含三端安装与自更新修复）。完整命令和脚本用法见 [CLI 参考](docs/reference/cli.md) 与 [JSON CLI 参考](docs/reference/json-cli.md)。
 
 ### 一键安装与卸载 CLI
 
