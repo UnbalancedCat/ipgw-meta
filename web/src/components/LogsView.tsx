@@ -167,7 +167,7 @@ export function LogsView({
       </div>
 
       {/* Monospace log stream (single-line horizontal scroll, no wrapping) */}
-      <div className="flex-1 overflow-x-auto overflow-y-auto rounded-lg border border-border bg-muted/30 p-3 font-mono text-[11px] leading-relaxed">
+      <div data-no-tab-swipe className="flex-1 overflow-x-auto overflow-y-auto rounded-lg border border-border bg-muted/30 p-3 font-mono text-[11px] leading-relaxed">
         {filtered.length === 0 ? (
           <div className="h-full flex items-center justify-center text-muted-foreground text-xs">
             暂无符合条件的日志记录
