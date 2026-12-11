@@ -1,65 +1,13 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Settings, SlidersHorizontal, Wifi } from "lucide-react";
 
-export type MobileTabKey =
-  | "overview"
-  | "profiles"
-  | "sessions"
-  | "account"
-  | "network"
-  | "reconnect"
-  | "logs"
-  | "settings"
-  | "about";
+import { groupForTab, MOBILE_NAV_GROUPS, type MobileGroupKey, type MobileTabKey } from "../lib/mobileTabs";
 
-export type MobileGroupKey = "status" | "config" | "system";
-
-export interface MobileGroupDef {
-  key: MobileGroupKey;
-  label: string;
-  icon: React.ReactNode;
-  tabs: { key: MobileTabKey; label: string }[];
-}
-
-export const MOBILE_NAV_GROUPS: MobileGroupDef[] = [
-  {
-    key: "status",
-    label: "状态",
-    icon: <Wifi className="h-[21px] w-[21px]" />,
-    tabs: [
-      { key: "overview", label: "首页" },
-      { key: "sessions", label: "在线设备" },
-      { key: "account", label: "套餐与账单" },
-    ],
-  },
-  {
-    key: "config",
-    label: "配置",
-    icon: <SlidersHorizontal className="h-[21px] w-[21px]" />,
-    tabs: [
-      { key: "profiles", label: "账号配置" },
-      { key: "network", label: "网络网卡" },
-      { key: "reconnect", label: "自动重连" },
-    ],
-  },
-  {
-    key: "system",
-    label: "系统",
-    icon: <Settings className="h-[21px] w-[21px]" />,
-    tabs: [
-      { key: "settings", label: "设置与安全" },
-      { key: "logs", label: "日志" },
-      { key: "about", label: "关于" },
-    ],
-  },
-];
-
-export function groupForTab(tab: MobileTabKey): MobileGroupKey {
-  for (const g of MOBILE_NAV_GROUPS) {
-    if (g.tabs.some((t) => t.key === tab)) return g.key;
-  }
-  return "status";
-}
+const groupIcons: Record<MobileGroupKey, React.ReactNode> = {
+  status: <Wifi className="h-[21px] w-[21px]" />,
+  config: <SlidersHorizontal className="h-[21px] w-[21px]" />,
+  system: <Settings className="h-[21px] w-[21px]" />,
+};
 
 function useMobileBottomAvoidance(): boolean {
   const [needsGestureAvoidance, setNeedsGestureAvoidance] = useState(false);
@@ -117,18 +65,43 @@ export function MobileTopBar({
   const activeGroupKey = groupForTab(activeTab);
   const activeGroup = MOBILE_NAV_GROUPS.find((g) => g.key === activeGroupKey) ?? MOBILE_NAV_GROUPS[0];
 
+  const rowRef = useRef<HTMLDivElement>(null);
+  const activeButtonRef = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    const button = activeButtonRef.current;
+    if (!row || !button) return;
+
+    const reveal = () => {
+      const viewport = row.getBoundingClientRect();
+      const selected = button.getBoundingClientRect();
+      if (selected.left < viewport.left) row.scrollLeft += selected.left - viewport.left;
+      else if (selected.right > viewport.right) row.scrollLeft += selected.right - viewport.right;
+    };
+
+    reveal();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(row);
+    observer.observe(button);
+    return () => observer.disconnect();
+  }, [activeTab]);
+
   return (
     <header className="safe-top-bar fixed top-0 left-0 right-0 z-30 pointer-events-none">
       {/* Extended progressive-blur immersive backdrop: stays solid behind title text, fades smoothly lower down */}
       <div className="harmony-topbar-bg absolute inset-0 -bottom-9 pointer-events-none" />
 
-      <div className="relative z-10 pointer-events-auto flex h-[56px] items-end gap-5 px-4 pb-3 overflow-x-auto">
+      <div ref={rowRef} className="relative z-10 pointer-events-auto flex h-[56px] items-end gap-5 px-4 pb-3 overflow-x-auto">
         {activeGroup.tabs.map((item) => {
           const active = item.key === activeTab;
           return (
             <button
               key={item.key}
+              ref={active ? activeButtonRef : undefined}
               type="button"
+              aria-current={active ? "page" : undefined}
               onClick={() => onSelectTab(item.key)}
               className={`relative inline-flex items-end shrink-0 whitespace-nowrap leading-none transition-all duration-200 cursor-pointer select-none ${
                 active
@@ -353,7 +326,7 @@ export function MobileBottomDock({
                     active && dragging ? "scale-110" : ""
                   }`}
                 >
-                  {group.icon}
+                  {groupIcons[group.key]}
                   {group.key === "system" && hasUpdate && (
                     <span className="absolute -top-0.5 -right-1 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-background/80" />
                   )}

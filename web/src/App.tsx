@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -88,13 +88,16 @@ import {
   ToastBanner,
 } from "./components/ui";
 import { KeepAliveRuleDialog } from "./components/KeepAliveRuleDialog";
+import { MobileBottomDock, MobileTopBar } from "./components/MobileNav";
+import { useMobileTabSwipe } from "./hooks/useMobileTabSwipe";
+import type { MobileSwipeDirection } from "./lib/mobileSwipe";
 import {
   MOBILE_NAV_GROUPS,
-  MobileBottomDock,
-  MobileTopBar,
   groupForTab,
+  neighboringMobileTab,
   type MobileGroupKey,
-} from "./components/MobileNav";
+  type MobileTabKey as TabKey,
+} from "./lib/mobileTabs";
 import { ProfileEditDialog } from "./components/ProfileEditDialog";
 import { WhatsNewModal } from "./components/WhatsNewModal";
 import { WebSecurityCard } from "./components/WebSecurityCard";
@@ -105,7 +108,6 @@ import { DiagnosticsExport } from "./components/DiagnosticsExport";
 import { LogsView } from "./components/LogsView";
 import { TrayView } from "./tray/TrayView";
 
-type TabKey = "overview" | "profiles" | "sessions" | "account" | "network" | "reconnect" | "logs" | "settings" | "about";
 type AccountSubTab = "usage" | "bills" | "recharges";
 type ThemeMode = "system" | "light" | "dark";
 
@@ -153,6 +155,8 @@ export default function App() {
     []
   );
   const mainScrollRef = useRef<HTMLElement | null>(null);
+  const mainTabContentRef = useRef<HTMLDivElement>(null);
+  const swipeEntryRef = useRef<{ tab: TabKey; direction: MobileSwipeDirection } | null>(null);
   const groupLastTabRef = useRef<Record<MobileGroupKey, TabKey>>({
     status: "overview",
     config: "profiles",
@@ -163,6 +167,10 @@ export default function App() {
   const [authError, setAuthError] = useState("");
 
   const [tab, setTab] = useState<TabKey>("overview");
+  const selectTab = useCallback((next: TabKey) => {
+    swipeEntryRef.current = null;
+    setTab(next);
+  }, []);
   const [status, setStatus] = useState<GatewayStatus | null>(null);
   const [statusError, setStatusError] = useState<string>("");
   const [profiles, setProfiles] = useState<ProfileItem[]>([]);
@@ -332,13 +340,24 @@ export default function App() {
 
   useEffect(() => {
     if (!mobileViewport && !isMobilePreview && tab === "about") {
-      setTab("settings");
+      selectTab("settings");
     }
-  }, [mobileViewport, isMobilePreview, tab]);
+  }, [mobileViewport, isMobilePreview, tab, selectTab]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     groupLastTabRef.current[groupForTab(tab)] = tab;
     mainScrollRef.current?.scrollTo({ top: 0 });
+
+    const entry = swipeEntryRef.current;
+    swipeEntryRef.current = null;
+    if (entry?.tab !== tab || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const distance = entry.direction === "left" ? 12 : -12;
+    const animation = mainTabContentRef.current?.animate?.(
+      [{ transform: "translateX(" + distance + "px)" }, { transform: "translateX(0)" }],
+      { duration: 160, easing: "ease-out" },
+    );
+    return () => animation?.cancel();
   }, [tab]);
 
   useEffect(() => {
@@ -1441,6 +1460,25 @@ export default function App() {
     }
   };
 
+  const isMainMiniMode = !isTrayRoute && Boolean(auth?.desktop_mode) && prefs.window_mode === "mini";
+  const isMobileLayout = (!auth?.desktop_mode && mobileViewport) || isMobilePreview;
+  const overlayOpen = qrOpen || smsOpen || oneTimeDialog !== null ||
+    pendingPrompt !== null || pendingConfirm !== null || profileDialog.open ||
+    ruleDialog.open || whatsNewOpen || advancedSettingsOpen || logoutMenuOpen;
+  const handleMobileSwipe = useCallback((direction: MobileSwipeDirection) => {
+    const next = neighboringMobileTab(tab, direction);
+    if (!next) return;
+    swipeEntryRef.current = { tab: next, direction };
+    setTab(next);
+  }, [tab]);
+  useMobileTabSwipe({
+    contentRef: mainScrollRef,
+    enabled: isMobileLayout && !isTrayRoute && !isMainMiniMode && !overlayOpen &&
+      Boolean(auth && (!auth.auth_required || auth.authenticated)),
+    activeTab: tab,
+    onSwipe: handleMobileSwipe,
+  });
+
   // Auth Gate
   if (!auth) {
     return (
@@ -1481,7 +1519,6 @@ export default function App() {
     );
   }
 
-  const isMainMiniMode = !isTrayRoute && Boolean(auth.desktop_mode) && prefs.window_mode === "mini";
   const setDesktopMode = (mode: "full" | "mini") => {
     void api.windowAction("set_mode", undefined, { mode }).catch(() => {
       notify("error", "切换窗口模式失败");
@@ -1662,7 +1699,6 @@ export default function App() {
     ],
   ];
 
-  const isMobileLayout = (!auth.desktop_mode && mobileViewport) || isMobilePreview;
   const isCompactSidebar = sidebarCollapsed || narrowViewport;
   const isBetaVersion = /beta/i.test(auth.version || "");
   const availableUpdate = updateCheck?.kind === "available" ? updateCheck.version : "";
@@ -1673,9 +1709,9 @@ export default function App() {
     const groupDef = MOBILE_NAV_GROUPS.find((g) => g.key === groupKey);
     if (!groupDef) return;
     if (currentGroup === groupKey) {
-      setTab(groupDef.tabs[0].key);
+      selectTab(groupDef.tabs[0].key);
     } else {
-      setTab(groupLastTabRef.current[groupKey] || groupDef.tabs[0].key);
+      selectTab(groupLastTabRef.current[groupKey] || groupDef.tabs[0].key);
     }
   };
 
@@ -1899,7 +1935,7 @@ export default function App() {
       {isMobileLayout && (
         <MobileTopBar
           activeTab={tab}
-          onSelectTab={setTab}
+          onSelectTab={selectTab}
           hasUpdate={Boolean(availableUpdate)}
         />
       )}
@@ -1955,7 +1991,7 @@ export default function App() {
                       key={item.key}
                       type="button"
                       title={item.label}
-                      onClick={() => setTab(item.key)}
+                      onClick={() => selectTab(item.key)}
                       className={`relative flex items-center rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                         isCompactSidebar ? "justify-center px-2" : "gap-2.5 px-3"
                       } ${
@@ -2060,7 +2096,7 @@ export default function App() {
               : `px-5 md:px-6 pb-6 ${auth.desktop_mode ? "pt-1" : "pt-5"}`
           }`}
         >
-        <div className="max-w-5xl w-full mx-auto space-y-5">
+        <div ref={mainTabContentRef} className="max-w-5xl w-full mx-auto space-y-5">
         {tab === "overview" && (
           <div className="space-y-4">
             {/* Hero Status Card */}
@@ -2392,7 +2428,7 @@ export default function App() {
                       size="sm"
                       variant="ghost"
                       className="whitespace-nowrap px-2"
-                      onClick={() => setTab("reconnect")}
+                      onClick={() => selectTab("reconnect")}
                     >
                       管理规则
                     </Button>
@@ -3803,7 +3839,9 @@ export default function App() {
               <img
                 src="/logo.png"
                 alt="IPGW-Meta"
-                className="h-24 w-24 object-contain drop-shadow-md"
+                width={192}
+                height={192}
+                className="h-[192px] w-[192px] object-contain drop-shadow-md"
               />
               <div className="flex items-center gap-2 pt-1">
                 <h2 className="text-2xl font-bold tracking-tight">IPGW-Meta</h2>
