@@ -9,7 +9,7 @@ revision: 2026-12-11
 
 ## 选包与安装
 
-在可联网的设备上，从同一 [CLI Release](https://github.com/UnbalancedCat/ipgw-meta/releases/latest) 下载安装脚本、顶层 `SHA256SUMS`，以及与目标系统和 CPU 匹配的归档。将这三个文件一起复制到离线设备。下面示例以待发布的 `v1.8.2` 为目标。使用其他正式版时，将 `--version` 或 `-Version` 改为所下载批次的实际标签。
+在可联网的设备上，从同一 [CLI Release](https://github.com/UnbalancedCat/ipgw-meta/releases/latest) 下载安装脚本、顶层 `SHA256SUMS`，以及与目标系统和 CPU 匹配的归档。将这三个文件一起复制到离线设备。下面示例以 `v1.8.2` 为目标。使用其他正式版时，将 `--version` 或 `-Version` 改为所下载批次的实际标签。
 
 | 系统 | 归档 |
 |---|---|
