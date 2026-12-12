@@ -1,6 +1,6 @@
 ---
 plan_id: IPGW-META-1X
-revision: 2026-12-11
+revision: 2026-12-12
 ---
 
 # IPGW-Meta 1.x 完整 Roadmap
@@ -20,11 +20,19 @@ revision: 2026-12-11
 | **v1.6** | CLI 交互打磨与通俗 `README` | 1. `ipgw update` / `install.ps1` 实时下载进度条与速率<br>2. 慢网络操作 TTY 轻量进度行、无参智能引导、常见错误下一步提示与通俗化 `README.md` | 仅作用于人类模式 `stderr`/展示层，`--json` 零破坏 | 已发布 `v1.6.0` |
 | **v1.7** | `ADR-0032`<br>智慧东大 QR + 短信登录抽象 | 1. `--qr-provider neu\|wechat`（智慧东大 App 扫码已设为 CLI 默认，支持 profile 配置）<br>2. 显式 `--qr-image` 私有临时 PNG（`0600`/ACL，退出自动删除）<br>3. SDK 级 `AuthMethodSMS` 与纯人工图形验证码回调（供 CLI 与 WebUI/GUI 复用） | 严禁自动识别/绕过图形验证码；手机号/验证码/QR payload 严禁落盘；严格遵循 `PROTO-LOGIN-001` | 已发布 `v1.7.0` / `v1.7.1`；智慧东大 App 扫码与网关短信登录均已完成校园网现网实测 |
 | **v1.8** | CLI 能力补齐与核心层同步 | 1. CLI 新命令：`profile edit`（原地修改、显式清空与安全轮换）、`doctor [--probe]`（默认离线脱敏诊断）、`logout --all`（本机全网卡去重注销）、`logo`（三套彩虹字符画风格）<br>2. CLI 随机彩色字符画 Banner（仅 TTY 人类模式顶层 `help` / `doctor` / `update`，窄终端自适应降级）与 CLI 小修（`network scan` 单网卡超时隔离、`account summary` 短信预检、可取消终端输入）<br>3. SDK / `internal/app` / `internal/config` 底层加固：出口三态（`BindInherit` / `BindDefaultRoute` / `BindExplicitIP`）、换号三态、同进程按出口互斥锁、换号前依赖预检与凭据原子提交下沉<br>4. GUI 后端同步接入三态出口/换号、保活在途取消与持久化错误可见、Profile 原子提交，以及 Linux 桌面端 `BL-016` 托盘快控移入高级设置 | 严格保持 `--json` 单 envelope 零污染与脱敏白名单；`logout --all` 非交互/JSON 强制 `--yes`；`doctor` 默认零网络请求且不读明文凭据；`ipgw-legacy` 保持兼容 | 已发布 `v1.8.0` / `ui-v0.1.13-beta` |
-| **v1.9** | 无状态前台保活与配置迁移（规划中） | 1. 面向 Linux 服务器 / SSH 无桌面场景的**无状态前台 `ipgw-meta keepalive run`**（单 Profile、单出口、可取消与指数退避、默认禁止换号，支持托管密码与 Gateway Key），不读写 `ipgw-web` 状态文件；后台常驻交由 `systemd --user` / `tmux`（附只读 `systemd` unit 生成辅助，不做跨平台自 daemonize）<br>2. 无秘密 `profile export` / `profile import`（先预览冲突与凭据重绑，再原子提交） | 前台保活严禁静默换号（强制 `SwitchForceRefuse` 除非显式启用）；不与 `ipgw-gui` / `ipgw-web` 争抢状态文件或制造双保活冲突；导出文件绝不包含任何明文密码/Key | 规划中 |
+| **v1.9** | 无状态前台保活、配置迁移与排障诊断增强（[ADR-0033](../architecture/decisions/ADR-0033-foreground-keepalive.md)） | 1. 面向 Linux 服务器 / SSH 无桌面场景的**无状态前台 `ipgw-meta keepalive run`**（单 Profile、单出口、可取消与指数退避、禁止自动换号，显式选择密码或 Gateway Key，仅支持 env/file），不读写 `ipgw-web` 状态文件；后台常驻交由 `systemd --user` / `tmux`（附只读 `systemd` unit 生成辅助，不做跨平台自 daemonize）<br>2. 无秘密 `profile export` / `profile import`（先预览冲突与凭据重绑，`--yes` 原子提交，不覆盖已有项）<br>3. 排障与网络诊断增强（`#75` / `#76`）：独立 Clash / Mihomo TUN 与 Fake-IP 中文排障 FAQ，CLI 超时先引导 `doctor --probe` 与 FAQ；增强 `doctor --probe` 通过 `httptrace` 区分 DNS、TCP、TLS、HTTP 与网关响应解析异常，疑似 Fake-IP 仅失败时提示（后续可选扩展网关 / CAS / `:8800` 深度只读检查） | 前台保活严禁静默换号（强制 `SwitchForceRefuse`）；不与 `ipgw-gui` / `ipgw-web` 争抢状态文件或制造双保活冲突；导出文件绝不包含任何明文密码/Key；`doctor` 保持默认零请求且 `--probe` 复用单次匿名只读请求，输出仅含脱敏分类，遵循系统路由绝不绕过 TUN 或修改代理配置 | 开发版，`synthetic_covered + live_unverified` |
 | **v1.10** | 面向 Linux / SSH 的轻量交互控制台（规划中） | 面向无桌面 Linux 服务器与 SSH 用户的轻量终端 TUI（`ipgw-meta tui`）：顶部彩色 Logo + 实时状态概览、多账号切换、终端直接扫码登录、`:8800` 在线设备管理、多网卡扫描与脱敏诊断 | 独立子包（不污染单次 CLI 命令路径与 `--json`）；绝不绕过 HTTPS/TLS 或凭据边界；仅在人类 TTY 中启动 | 规划中 |
+
+## UI 版本线（`ui-v*`）近期规划
+
+| 规划阶段 | 关联 Issue | 核心能力 | 安全与数据边界 | 状态 |
+|---|---|---|---|---|
+| **下个 `ui-v*`（首期）** | `#78` | 桌面端与 WebUI「套餐与账单」新增历史结算流量趋势图：复用已查询结算账单及分页缓存，按结算时间排序并保留同月多条结算记录与明细表；明确标注数据来源、当前覆盖范围与刷新时间，缺失数据不填零；切换账号隔离曲线与在途请求；支持桌面端/移动端读数及浅色/深色主题 | 纯前端复用已有只读结算查询结果，首期不新增本地历史落盘或后台认证 | 规划中 |
+| **后续评估** | `#78` / `#76` | 1. 评估近 7 天 / 近 30 天流量趋势（先核实 `:8800` 上网明细分页、跨日长连接与未结算会话统计口径；若引入可选本地历史，按账号隔离且不进入配置备份或诊断包）<br>2. 桌面端与 WebUI「网络网卡」页手动触发多目标只读网络深度诊断（标明探测来自客户端或 WebUI 服务所在环境） | 不主动绕过系统路由/TUN，不提交凭据，严格脱敏展示 | 评估中 |
 
 ## 后续备选（未承诺排期）
 
+- 套餐流量快照与离线比较（`#77`）：`ipgw-meta account snapshot` / `account compare`，仅在 `:8800` 总览查询成功时写入版本化受限权限 JSON（含账号校验标识、观测时间、数据源、显式计费周期及来源、流量值、单位与显示精度），支持无网离线比较与明确错误提示；待确认原始显示精度透出与账号标识脱敏策略后排期。
 - Linux / Nix 声明式分发（`flake.nix`）及包管理器渠道（Homebrew / Scoop / Winget）。
 - `:8800` 自助服务 QR 扫码轮询现网定位与补齐。
 - `ipgw-legacy` 生命周期：整个 1.x 保持兼容，最早于 2.0 移除。

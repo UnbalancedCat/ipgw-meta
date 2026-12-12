@@ -174,7 +174,7 @@ func (s *Service) Login(ctx context.Context, options LoginOptions) (ipgw.LoginRe
 	credentials := target.Credentials
 	if method == ipgw.AuthMethodPassword || method == ipgw.AuthMethodKey {
 		if !credentialProviderPresent(credentials) {
-			credentials = lazyPasswordCredentialProvider(profile.Credential, config.ProviderOptions{
+			credentials = ManagedCredentials(profile.Credential, config.ProviderOptions{
 				BaseDir: filepath.Dir(s.Paths.ConfigFile), Input: s.Input, Output: s.Output,
 			})
 		}
@@ -293,7 +293,8 @@ func credentialProviderPresent(provider ipgw.CredentialProvider) bool {
 	}
 }
 
-func lazyPasswordCredentialProvider(ref config.CredentialRef, options config.ProviderOptions) ipgw.CredentialProvider {
+// ManagedCredentials pins the reference, loading its value only on demand.
+func ManagedCredentials(ref config.CredentialRef, options config.ProviderOptions) ipgw.CredentialProvider {
 	return ipgw.CredentialProviderFunc(func(ctx context.Context, request ipgw.CredentialRequest) (ipgw.Credential, error) {
 		provider, err := config.NewPasswordProvider(ref, options)
 		if err != nil {
@@ -437,7 +438,7 @@ func (s *Service) OpenDashboard(ctx context.Context, options DashboardOptions) (
 	}
 	credentials := target.Credentials
 	if method == ipgw.AuthMethodPassword && !credentialProviderPresent(credentials) {
-		credentials = lazyPasswordCredentialProvider(profile.Credential, config.ProviderOptions{
+		credentials = ManagedCredentials(profile.Credential, config.ProviderOptions{
 			BaseDir: filepath.Dir(s.Paths.ConfigFile), Input: s.Input, Output: s.Output,
 		})
 	}

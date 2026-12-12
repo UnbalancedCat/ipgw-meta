@@ -5,6 +5,27 @@ revision: 2026-08-28-r2
 
 # 配置迁移操作手册
 
+<a id="profile-transfer"></a>
+## 跨机导入导出（v1.9）
+
+```sh
+# 源机二选一，目标文件必须尚不存在
+ipgw-meta profile export campus.json --profile campus
+ipgw-meta profile export profiles.json --all
+
+# 将文件通过私有渠道送至目标机，先预览
+ipgw-meta profile import campus.json
+ipgw-meta profile import campus.json --credential campus=env:IPGW_KEY --yes
+```
+
+交换文件是上限 1 MiB 的独立 JSON 对象。`schema_version` 为整数 1，`profiles` 是非空数组，每项含 `name`、`username`，可选 `qr_provider` 和布尔 `default`。最多一个默认项。拒绝同名条目、重复键、未知字段、非法值和追加文档。它与旧配置迁移及 UI 备份格式各自独立。
+
+文件包含用户名，源机用私有临时文件和同目录硬链接原子发布（Unix 0600，Windows 当前用户 ACL）。不支持硬链接时请选择其他本地文件系统。复制后保护目标文件权限。导出不包含凭据、引用、网卡 IP、换号授权、启动器或 UI 状态。
+
+每个新增项显式指定一次 `--credential NAME=env:VAR`、`NAME=file:绝对路径` 或 `NAME=prompt`。这里只保存引用，不检测凭据值。需要 keyring 时先导入为 prompt，再用 `profile edit NAME --credential-provider keyring` 交互设置。导入项使用默认路由且拒绝换号。如需绑定，另用 `profile edit`。
+
+无 `--yes` 时所有环境都只预览。默认同名阻止整批提交，`--skip-existing` 跳过同名项，全部跳过时不写文件。仅空配置沿用实际导入的源默认项。每次提交重新生成预览，在写锁内复核本次读取的源文件与目标配置，出现变化需重试。旧迁移事务未结束时禁止写入。整批通过现有配置事务一次提交。
+
 ## MIG-CONFIG-001：目标布局
 
 配置位于操作系统标准 config 目录，使用带 schema version 的 YAML。三个状态文件必须分离：

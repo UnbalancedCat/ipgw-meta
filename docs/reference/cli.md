@@ -49,6 +49,11 @@ ipgw-meta
     default NAME
     remove NAME
     migrate [-y|--yes] [--credential PROFILE=PROVIDER]
+    export FILE (--profile NAME | --all)
+    import FILE [--skip-existing] [--credential NAME=PROVIDER]... [-y|--yes]
+  keepalive
+    run -m|--method key|password [--interval SECONDS]
+    systemd -m|--method key|password [--interval SECONDS]
   doctor [--probe]
   logo [-s|--style pixel|shade|ascii|all]
   update [--check] [-y|--yes]
@@ -69,7 +74,7 @@ ipgw-meta
 
 `ipgw update` 对受管 CLI 安装使用同一发布批次中经过 SHA-256 校验的离线安装器，保留原安装根和命令入口目录。独立解压的安装会在当前目录更新三个入口。`update --check` 只检查发布版本。遇到旧版 Windows 入口冲突，或无法唯一确认旧自定义安装时，使用相同目录参数运行官方安装器。见 [安装迁移与恢复](../operations/offline-install.md#旧版-windows-安装迁移与恢复)。
 
-`doctor [--probe]` 输出脱敏诊断报告（版本、配置、Profile 托管类型与静态就绪度、活跃 IPv4 与绑定检查）。默认纯离线只读且绝不读取明文凭据；仅显式 `--probe` 时发起一次匿名只读 `status` 探测。仅存在 `fail` 项时返回首个失败对应的非零退出码（配置类 `2`、网络类 `3`），`warn` 项仍返回 `0`。
+`doctor [--probe]` 离线检查版本、配置、凭据引用类型与语法、受限文件权限、本机 IPv4 和绑定。它不读取环境变量凭据值、文件内容或钥匙串，也不验证登录能力。显式 `--probe` 复用一次匿名只读网关状态请求，定位 DNS、TCP、TLS、HTTP 或网关解析失败。会话离线也可以通过检查。退出码取第一个失败项（配置 `2`、网络 `3`、协议 `6`），只有警告返回 `0`。参见[网络排障 FAQ](../runbooks/tun-troubleshooting.md)。
 
 `network scan --scope all|bound` 默认 all，保持枚举全部地址后逐项 status 的行为。bound 要求命令中显式有效的 `--bind-ip IPv4`，不能从 profile 补齐；枚举必须恰有一个匹配项，随后仅探测该项。缺失、无匹配、重复匹配、非法 scope 在请求前返回现有 invalid_argument，取消沿用取消分类；不回退到 all。全局 --bind-ip 本身不缩小扫描范围。产品 JSON 仍使用现有 results 数组。
 
@@ -95,6 +100,14 @@ ipgw-meta
 - 异账号在线时，`login --switch` 或 profile 的 `logout-current` 策略允许先注销。否则采用默认 `refuse` 策略并返回退出码 `5`。只有注销及离线复核成功后才继续登录。
 - meta 不提供推荐的命令行密码参数。`ipgw-legacy -p` 只为 1.x 兼容保留，并必须警告 shell history 风险。
 - 非 TTY 或 JSON 模式遇到二维码、OTP 或设备验证时不呈现、不轮询，返回 `interaction_required` 和退出码 7。
+
+## CLI-KEEPALIVE-001 前台保活（v1.9）
+
+`ipgw-meta keepalive run --method key|password` 立即检查网关，仅在离线时登录。`-m` 是 `--method` 的短参数。必须选对凭据类型，限 `env` 和受限 `file`，不会尝试交互或回退。省略 `--profile` 时使用启动时的默认项，出口优先级为 `--bind-ip`、Profile 绑定、默认路由。每轮检查固定的账号、凭据引用和有效绑定，配置删除或目标改变退出 `2`。同一引用下的文件可安全轮换，进程环境变量更新需要重启。
+
+每轮最长 25 秒，完成后等待 `--interval` 指定的整数秒（15–3600，默认 60）。可重试网络故障按默认 60、120、240、300 秒退避，之后保持上限，恢复即重置。自定义间隔下上限取 300 秒与间隔的较大值。其他错误停试。同一用户下其他进程占用出口返回 `2`，网关已有异账号返回 `5`。保活始终拒绝换号，忽略 `logout-current`。Ctrl-C 或 SIGTERM 取消在途操作并退出 `130`，不注销。
+
+状态变化与退避间隔变化时向 stderr 输出脱敏提示，`--json` 仅在结束时输出一次结果。Linux `keepalive systemd` 接受相同参数，仅生成用户服务模板，其他系统返回 `unsupported`（2）。见[无头部署手册](../runbooks/headless-auth.md)。
 
 ## CLI-STREAM-001：输出通道
 
@@ -123,6 +136,8 @@ ipgw-meta
 命令实现必须返回错误到统一入口映射退出码；禁止打印错误后返回 `nil`。
 
 ## CLI-PROFILE-001：Profile
+
+v1.9 的 `profile export FILE` 必须指定 `--profile NAME` 或 `--all`。`profile import FILE` 默认预览，显式 `--yes` 才提交。使用 `--skip-existing` 跳过同名项，重复传入 `--credential NAME=env:VAR`、`NAME=file:ABS` 或 `NAME=prompt` 绑定新增项。完整流程见[跨机导入导出](../operations/config-migration.md#profile-transfer)。
 
 profile 是应用层概念，保存 username、可选 bind IP、switch policy、可选默认扫码渠道 `qr_provider`（`neu` 或 `wechat`）与 credential provider 引用，不保存密码。支持的 provider 为 `keyring`、`env`、`file` 和 `prompt`；command provider 不属于 v1。
 

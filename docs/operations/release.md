@@ -16,6 +16,12 @@ make all             (六平台三入口交叉编译)
 native-install       (六平台原生安装与回滚覆盖：三平台完整套件 + 三平台 smoke)
 ```
 
+### v1.9.0 候选验收
+
+按 [v1.9 CLI 换机验收清单](v1.9-cli-verification.md)记录测试提交号、适用环境和逐项结果。
+
+发布前复查[待办池](../upgrade/backlog.md)，在 Linux SSH 环境分别验证受限文件和环境变量托管的 Key / 密码保活。核对断网退避、恢复登录、其他账号在线时退出 5、Ctrl-C 不注销，以及与新版 UI 抢占同出口时退出 2。检查导入预览无写入、重新绑定后的单次登录及网关探测失败阶段。仅记录脱敏结果，未完成的现网项保持 `live_unverified`。UI 后端互斥改动随独立 UI 发布线验收。
+
 当前已发布 CLI [`v1.8.2`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.2) 与 UI [`ui-v0.1.15-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.15-beta)，本轮 UI 发版候选为 `ui-v0.1.16-beta`，UI 内置协议内核版本保持 `v1.8.1`。两条发布线可独立或从同一已验收提交打标。
 
 ## CLI / SDK 发布包

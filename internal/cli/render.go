@@ -10,6 +10,7 @@ import (
 	"time"
 
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
+	"github.com/UnbalancedCat/ipgw-meta/internal/config"
 )
 
 type renderer struct {
@@ -65,6 +66,7 @@ type wireErrorDetails struct {
 	Kick         *wireKickResult         `json:"kick,omitempty"`
 	LogoutAll    *wireLogoutAllResult    `json:"logout_all,omitempty"`
 	Doctor       *wireDoctorReport       `json:"doctor,omitempty"`
+	Import       *config.ImportReport    `json:"import,omitempty"`
 }
 
 type wireLogoutAllItem struct {
@@ -81,9 +83,11 @@ type wireLogoutAllResult struct {
 }
 
 type wireDoctorCheck struct {
-	ID      string `json:"id"`
-	Status  string `json:"status"`
-	Summary string `json:"summary"`
+	FailureStage    string `json:"failure_stage,omitempty"`
+	SuspectedFakeIP bool   `json:"suspected_fake_ip,omitempty"`
+	ID              string `json:"id"`
+	Status          string `json:"status"`
+	Summary         string `json:"summary"`
 }
 
 type wireDoctorReport struct {
@@ -249,6 +253,9 @@ func (r renderer) failureWithDetails(command string, err error, supplied wireErr
 	if supplied.Doctor != nil {
 		details.Doctor = supplied.Doctor
 	}
+	if supplied.Import != nil {
+		details.Import = supplied.Import
+	}
 	message := wireErrorMessage(err, code)
 	if r.mode == outputJSON {
 		if !r.encode(envelope{
@@ -263,15 +270,28 @@ func (r renderer) failureWithDetails(command string, err error, supplied wireErr
 			r.interactionHelp(details.Interaction)
 		} else if code == string(ipgw.CodeAuthentication) && details.HelpID != "" {
 			r.businessErrorHelp(details.HelpID)
+		} else if code == string(ipgw.CodeSessionConflict) && command == "keepalive.run" {
+			fmt.Fprintln(r.err, "其他账号在线，保活已退出。请先核对账号、出口和认证方式，确需换号时手动使用 login --switch。")
 		} else if code == string(ipgw.CodeSessionConflict) {
 			_, _ = fmt.Fprintln(r.err, "Hint: Another account is currently online. Run 'ipgw-meta login -s' to log it out and switch.")
-		} else if code == string(ipgw.CodeConfig) && strings.Contains(strings.ToLower(err.Error()), "profile") {
+		} else if code == string(ipgw.CodeConfig) && needsProfileHint(command, err) {
 			_, _ = fmt.Fprintln(r.err, "Hint: Run 'ipgw-meta profile add campus --username <ID> --default' to save an account.")
 		} else if code == string(ipgw.CodeNetwork) && isTimeoutFailure(err, message) {
-			r.networkTimeoutHelp()
+			if command != "doctor" {
+				fmt.Fprintln(r.err, "Hint: Run 'ipgw-meta doctor --probe' to check the gateway.")
+			}
+			fmt.Fprintln(r.err, "FAQ:", networkFAQ)
 		}
 	}
 	return exitCode(err)
+}
+
+func needsProfileHint(command string, err error) bool {
+	switch command {
+	case "profile.import", "profile.export", "keepalive.run", "keepalive.systemd":
+		return false
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "profile")
 }
 
 func (r renderer) encode(value any) bool {
@@ -334,9 +354,7 @@ func isTimeoutFailure(err error, message string) bool {
 	return errors.As(err, &te) && te.Timeout()
 }
 
-func (r renderer) networkTimeoutHelp() {
-	_, _ = fmt.Fprintln(r.err, "Hint: If a TUN/VPN proxy (e.g. Clash/Mihomo) is enabled, add '*.neu.edu.cn' to DIRECT rules and fake-ip-filter, or disable TUN before retrying.")
-}
+const networkFAQ = "https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/runbooks/tun-troubleshooting.md"
 
 func wireErrorOf(err error) (string, bool, wireErrorDetails) {
 	if errors.Is(err, context.Canceled) {
@@ -424,6 +442,7 @@ func sanitizeWireDetails(code string, details wireErrorDetails) wireErrorDetails
 	case ipgw.CodeAuthentication:
 		clean.HelpID = sanitizeBusinessHelpID(details.HelpID)
 	case ipgw.CodeConfig:
+		clean.Import = details.Import
 		if details.Migration != nil {
 			clean.Migration = details.Migration
 		}
@@ -481,11 +500,14 @@ func sanitizeWireDoctor(value *wireDoctorReport) *wireDoctorReport {
 		if status != "pass" && status != "warn" && status != "fail" {
 			status = "fail"
 		}
-		checks = append(checks, wireDoctorCheck{
-			ID:      chk.ID,
-			Status:  status,
-			Summary: chk.Summary,
-		})
+		clean := wireDoctorCheck{ID: chk.ID, Status: status, Summary: chk.Summary}
+		if chk.ID == "gateway" && status == "fail" {
+			if _, ok := probeAdvice[chk.FailureStage]; ok {
+				clean.FailureStage = chk.FailureStage
+				clean.SuspectedFakeIP = chk.FailureStage == "tcp" && chk.SuspectedFakeIP
+			}
+		}
+		checks = append(checks, clean)
 	}
 	return &wireDoctorReport{
 		Version:    value.Version,

@@ -5,6 +5,8 @@ revision: 2026-12-01
 
 # 认证能力矩阵
 
+v1.9 前台保活限 `password` 和 `key`，仅用 `env` 或受限 `file`，不自动换号。持久运行、断网重连和同机进程协调目前为 `synthetic_covered + live_unverified`。既有一次性登录的现网记录不延伸到保活流程。
+
 2026-12-02 发布门禁与现网状态对齐：自 2026-11-30 发布流程精简（提交 `79ac51a`）起，历史不可变 Candidate 晋升链与 BHK 辅助门禁文档已归档，现行 CI 与发版步骤以 [发布操作手册](../operations/release.md) 为准。Wi-Fi 能力继续按 SSID 分别记录，且**网关 Terminal QR** 与 **`:8800` 自助服务 QR** 分开记录：
 
 - 已复核范围（2026-12-02，`windows/amd64`）：

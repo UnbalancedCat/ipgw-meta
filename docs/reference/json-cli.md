@@ -67,6 +67,16 @@ v1.8 起：
 - `doctor` 无 `fail` 项时返回 `ok: true` 与 `data: {"version","os","arch","config_path"?,"probed","checks":[{"id","status","summary"}]}`。存在任一 `fail` 项时返回 `ok: false`（`error.code` 为首个 `fail` 对应的稳定错误码），并在 `error.details.doctor` 附带完整脱敏诊断报告。
 - `logo [-s|--style pixel|shade|ascii|all]` 成功时返回 `data: {"style":"all","available_styles":["pixel","shade","ascii"]}`，其中 `style` 为显式选择的值，省略参数时从 `available_styles` 随机选择。所有样式的 JSON 输出均只包含这些数据，终端宽度与彩虹横幅规则仅适用于 [人类输出](cli.md#彩虹横幅与-logo)。
 
+### v1.9 CLI 增量
+
+既有 `schema_version: 1` 和错误码保持不变。
+
+- `doctor` 仍返回 `checks`。仅失败的 `gateway` 项增加 `failure_stage`，值为 `dns`、`tcp`、`tls`、`http`、`gateway_parse` 或 `unknown`。TCP 失败且实际连接地址疑似 Fake-IP 时才有 `suspected_fake_ip: true`。跳过或复用的连接阶段不会单独报告成功。完整失败报告仍在 `error.details.doctor`。
+- `profile.export` 返回 `data.exported` 数量。文件内容独立于 stdout。
+- `profile.import` 返回 `items`、`ready`、`applied`、`added` 和 `skipped`。每项只有 `name`、`action`（`add`、`needs_credential`、`conflict`、`skip`）、可选 `provider` 和是否将成为默认项的 `default`。预览可以成功但 `ready=false`。提交时未解决冲突或映射会返回 `config`（2），已建立的预览附在 `error.details.import`。`applied=true` 表示已提交或全部跳过。若发布后持久化未确认，返回失败且 `applied=true`，请先复核目标配置。
+- `keepalive.run` 运行期间 stdout 静默。终止错误按既有错误码报告，用户取消为 `network`、`retryable=false`、退出码 130。本机保活锁冲突为 `config`（2），异账号在线为 `session_conflict`（5）。不输出事件流。
+- `keepalive.systemd` 在 Linux 返回 `data.unit` 模板文本。未使用 `--json` 时 stdout 只含 unit 正文。
+
 ## JSON-VALUE-001：值编码
 
 - 时间：UTC RFC3339 字符串。

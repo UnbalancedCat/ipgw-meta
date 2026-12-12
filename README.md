@@ -215,6 +215,8 @@ ipgw-meta session list              # 查看全部在线设备（踢下线：ipg
 ipgw-meta update                    # 一键校验并安全升级 CLI
 ```
 
+**v1.9 开发版**新增 `ipgw-meta keepalive run --profile campus --method key` 前台保活（需已用 env/file 托管 Gateway Key），以及 `profile export` 和 `profile import` 跨机迁移。见[服务器部署](docs/runbooks/headless-auth.md)和[配置迁移](docs/operations/config-migration.md#profile-transfer)。网关连接超时时，先用 `ipgw-meta doctor --probe` 定位阶段，再查阅[排障 FAQ](docs/runbooks/tun-troubleshooting.md)。
+
 ### 三个命令行入口的区别
 
 | 命令 | 适合谁 | 直接运行（不带参数）会做什么 |
@@ -245,7 +247,9 @@ ipgw-meta update                    # 一键校验并安全升级 CLI
 | 所有命令、短参数、退出码与多账号管理 | [CLI 完整参考](docs/reference/cli.md) |
 | 脚本自动化与 `--json` 输出格式 | [JSON 输出参考](docs/reference/json-cli.md) |
 | 在自己的 Go 程序里调用校园网 SDK | [Go SDK 参考](docs/reference/go-sdk.md) |
-| **排障指南**：开 Clash/Mihomo TUN 超时、宿舍路由器、Linux 服务器无人值守 | [无头服务器与常见网络排障](docs/runbooks/headless-auth.md) |
+| Clash / Mihomo TUN、Fake-IP 与连接超时 | [网络排障 FAQ](docs/runbooks/tun-troubleshooting.md) |
+| SSH、无人值守保活、宿舍路由器 | [无头服务器与常见网络排障](docs/runbooks/headless-auth.md) |
+| v1.9 开发版的跨机 Profile 迁移 | [导出与导入](docs/operations/config-migration.md#profile-transfer) |
 | 从旧版 `neucn/ipgw` 平滑迁移已保存的账号 | [配置迁移手册](docs/operations/config-migration.md) |
 | 无外网离线安装与安全更新机制 | [离线安装规范](docs/operations/offline-install.md) · [自更新说明 (ADR-0030)](docs/architecture/decisions/ADR-0030-self-update-trust-and-atomic-apply.md) |
 | 安全设计、协议规范与功能验证状态 | [安全边界](docs/architecture/security.md) · [认证能力矩阵](docs/compatibility/auth-capabilities.md) · [文档总目录](docs/README.md) |

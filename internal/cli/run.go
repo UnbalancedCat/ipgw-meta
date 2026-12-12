@@ -111,6 +111,8 @@ func (r commandRuntime) runMeta(ctx context.Context, args []string) int {
 			return r.renderMetaHelp("doctor")
 		}
 		return r.runDoctor(ctx, args[1:])
+	case "keepalive":
+		return r.runKeepalive(ctx, args[1:])
 	case "logo":
 		if containsHelpFlag(args[1:]) {
 			return r.renderMetaHelp("logo")

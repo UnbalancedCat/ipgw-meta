@@ -239,7 +239,7 @@ func TestResolveLoginTargetUsesExactExplicitUsername(t *testing.T) {
 
 func TestLazyPasswordCredentialProviderDoesNotTouchDestinationEarly(t *testing.T) {
 	keyring := &countingKeyring{}
-	provider := lazyPasswordCredentialProvider(
+	provider := ManagedCredentials(
 		config.CredentialRef{Provider: config.ProviderKeyring, Reference: "fixture-account"},
 		config.ProviderOptions{Keyring: keyring},
 	)

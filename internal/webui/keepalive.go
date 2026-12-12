@@ -14,6 +14,7 @@ import (
 
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
 	"github.com/UnbalancedCat/ipgw-meta/internal/app"
+	"github.com/UnbalancedCat/ipgw-meta/internal/keepalive"
 )
 
 type KeepAliveState string
@@ -136,16 +137,19 @@ type ruleWorker struct {
 	lastMsg  string
 	failures int
 
-	wakeCh chan struct{}
-	stopCh chan struct{}
-	doneCh chan struct{}
-	cancel context.CancelFunc
-	active bool
+	wakeCh      chan struct{}
+	stopCh      chan struct{}
+	doneCh      chan struct{}
+	cancel      context.CancelFunc
+	active      bool
+	release     func()
+	lockBlocked bool
 }
 
 // KeepAliveManager orchestrates multiple independent per-NIC / per-Profile
 // keep-alive workers strictly adhering to PROTO-LOGIN-001.
 type KeepAliveManager struct {
+	exits      keepalive.Group
 	gateway    Gateway
 	store      ProfileStore
 	stateStore *StateStore
@@ -282,6 +286,15 @@ func (m *KeepAliveManager) Stop() {
 	for _, ch := range waitList {
 		<-ch
 	}
+	m.mu.Lock()
+	for _, w := range m.workers {
+		// A blocked rule has no reservation to release. Preserve the reason
+		// so Start can clear its paused state after reacquiring the lock.
+		if w.release != nil {
+			w.releaseExit()
+		}
+	}
+	m.mu.Unlock()
 }
 
 // NotifyNetworkChanged resets consecutive failure backoff on all enabled rules
@@ -291,7 +304,7 @@ func (m *KeepAliveManager) NotifyNetworkChanged() KeepAliveSnapshot {
 	m.mu.Lock()
 	for _, id := range m.order {
 		w := m.workers[id]
-		if w != nil && w.rule.Enabled {
+		if w != nil && w.rule.Enabled && !w.lockBlocked {
 			w.failures = 0
 			w.lastCode = ""
 			if w.state != KeepAliveOnline {
@@ -351,12 +364,43 @@ func (m *KeepAliveManager) startWorkerLocked(w *ruleWorker) {
 	if !m.running || w.active {
 		return
 	}
+	if w.release == nil {
+		release, err := m.exits.Acquire(strings.TrimSpace(w.rule.BindIP))
+		if err != nil {
+			w.lockBlocked = true
+			w.state = KeepAlivePausedConflict
+			w.lastCode = string(ipgw.CodeConfig)
+			w.nextChk = nil
+			w.lastMsg = "无法取得保活锁，请检查本机目录权限后手动重试"
+			if errors.Is(err, keepalive.ErrBusy) {
+				w.lastMsg = "其他进程正在保活，请先停止该任务再手动重试"
+			}
+			return
+		}
+		w.release = release
+		if w.lockBlocked {
+			w.lockBlocked = false
+			w.state = KeepAliveReconnecting
+			w.lastCode = ""
+			w.lastMsg = "重新取得保活锁"
+		}
+	}
 	w.active = true
 	w.stopCh = make(chan struct{})
 	w.doneCh = make(chan struct{})
 	ctx, cancel := context.WithCancel(m.runCtx)
 	w.cancel = cancel
 	go m.workerLoop(ctx, w, w.stopCh, w.doneCh)
+}
+
+// Keep the reservation across an in-flight cancellation and a tentative
+// persistence operation. A failed edit can restart the old worker safely.
+func (w *ruleWorker) releaseExit() {
+	if w.release != nil {
+		w.release()
+		w.release = nil
+	}
+	w.lockBlocked = false
 }
 
 func (m *KeepAliveManager) stopWorkerLocked(w *ruleWorker) chan struct{} {
@@ -506,6 +550,9 @@ func (m *KeepAliveManager) upsertRule(rule KeepAliveRule) (KeepAliveSnapshot, er
 	if !exists {
 		w = m.addWorkerLocked(rule)
 	} else {
+		if !rule.Enabled || w.rule.BindIP != rule.BindIP {
+			w.releaseExit()
+		}
 		w.rule = rule
 		w.failures = 0
 		w.lastCode = ""
@@ -561,6 +608,7 @@ func (m *KeepAliveManager) DeleteRule(id string) (KeepAliveSnapshot, error) {
 		return KeepAliveSnapshot{}, fmt.Errorf("%w: %w", errKeepAlivePersistence, err)
 	}
 
+	w.releaseExit()
 	delete(m.workers, id)
 	nextOrder := make([]string, 0, len(m.order)-1)
 	for _, cur := range m.order {
@@ -648,13 +696,29 @@ func (m *KeepAliveManager) SetAllEnabled(enabled bool) KeepAliveSnapshot {
 		}
 	}
 	var paused []string
-	var stopped []chan struct{}
-	for _, id := range m.order {
-		w := m.workers[id]
-		if len(m.order) > 1 && !enabled && w.rule.Enabled {
-			paused = append(paused, id)
+	candidate := m.snapshotLocked()
+	for i := range candidate.Rules {
+		r := &candidate.Rules[i].Rule
+		if len(m.order) > 1 && !enabled && r.Enabled {
+			paused = append(paused, r.ID)
 		}
-		want := enabled && (len(restore) == 0 || restore[id])
+		r.Enabled = enabled && (len(restore) == 0 || restore[r.ID])
+	}
+	var memory *[]string
+	if enabled || len(m.order) == 1 || len(paused) > 0 {
+		memory = &paused
+	}
+	m.mu.Unlock()
+	// Do not relinquish an active reservation, or start a new login, until
+	// the whole group change (including pause memory) is durable.
+	if err := m.persistSnapshot(candidate, memory); err != nil {
+		return m.Snapshot()
+	}
+	m.mu.Lock()
+	var stopped []chan struct{}
+	for _, item := range candidate.Rules {
+		w := m.workers[item.Rule.ID]
+		want := item.Rule.Enabled
 		if want && !w.rule.Enabled {
 			w.failures = 0
 			w.lastCode = ""
@@ -673,7 +737,6 @@ func (m *KeepAliveManager) SetAllEnabled(enabled bool) KeepAliveSnapshot {
 			}
 		}
 	}
-	replaceMemory := enabled || len(m.order) == 1 || len(paused) > 0
 	m.mu.Unlock()
 	for _, done := range stopped {
 		<-done
@@ -683,6 +746,7 @@ func (m *KeepAliveManager) SetAllEnabled(enabled bool) KeepAliveSnapshot {
 	for _, id := range m.order {
 		w := m.workers[id]
 		if !w.rule.Enabled {
+			w.releaseExit()
 			w.state = KeepAliveStopped
 			w.lastMsg = "已关闭"
 			w.nextChk = nil
@@ -690,11 +754,6 @@ func (m *KeepAliveManager) SetAllEnabled(enabled bool) KeepAliveSnapshot {
 	}
 	snap := m.snapshotLocked()
 	m.mu.Unlock()
-	var memory *[]string
-	if replaceMemory {
-		memory = &paused
-	}
-	_ = m.persistSnapshot(snap, memory)
 	m.broker.Publish(EventKeepAlive, snap)
 	return snap
 }
@@ -703,6 +762,8 @@ func (m *KeepAliveManager) SetAllEnabled(enabled bool) KeepAliveSnapshot {
 // Rules that are already online remain in KeepAliveOnline while probing so the
 // UI badge does not flicker green -> blue -> green on fast status checks.
 func (m *KeepAliveManager) TriggerNow(ruleID string) KeepAliveSnapshot {
+	m.configMu.Lock()
+	defer m.configMu.Unlock()
 	ruleID = strings.TrimSpace(ruleID)
 	m.mu.Lock()
 	for _, id := range m.order {
@@ -711,6 +772,10 @@ func (m *KeepAliveManager) TriggerNow(ruleID string) KeepAliveSnapshot {
 		}
 		w := m.workers[id]
 		if w != nil && w.rule.Enabled {
+			if w.lockBlocked {
+				m.startWorkerLocked(w)
+				continue
+			}
 			if isPausedState(w.state) || w.state == KeepAliveError || w.state == KeepAliveStopped {
 				w.failures = 0
 				w.lastCode = ""

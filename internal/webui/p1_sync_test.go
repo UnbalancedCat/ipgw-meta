@@ -114,6 +114,7 @@ func TestKeepAliveRunRuleOncePolicies(t *testing.T) {
 }
 
 func TestKeepAliveRuleMutationCancelsInFlightStatus(t *testing.T) {
+	isolateKeepAliveLocks(t)
 	for _, action := range []string{"disable", "delete", "edit"} {
 		t.Run(action, func(t *testing.T) {
 			started := make(chan app.RequestOptions, 2)
