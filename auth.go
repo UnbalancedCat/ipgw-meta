@@ -288,12 +288,12 @@ func (c *Client) passwordLogin(ctx context.Context, client *http.Client, request
 		if challenge != cas.ChallengeNone {
 			return LoginResult{}, c.challengeError(ctx, request.Method, challenge)
 		}
-		authenticationFailure, failureErr := cas.DetectAuthenticationFailure(data)
+		authenticationFailure, failureErr := cas.ClassifyAuthenticationFailure(data)
 		if failureErr != nil {
 			return LoginResult{}, newError(CodeProtocolChanged, "CAS authentication response is not recognized", false, failureErr)
 		}
-		if authenticationFailure {
-			return LoginResult{}, newError(CodeAuthentication, "CAS rejected the supplied credentials", false, nil)
+		if authenticationFailure != cas.NoFailure {
+			return LoginResult{}, casRejection(authenticationFailure)
 		}
 		return LoginResult{}, newError(CodeProtocolChanged, "CAS did not return a service ticket or a recognized challenge", false, nil)
 	}
@@ -1137,4 +1137,13 @@ func (c *Client) continueQRService(ctx context.Context, client *http.Client, req
 		return LoginResult{}, err
 	}
 	return c.finishQRConfirmation(ctx, gateway, request, service, acID, login.String())
+}
+
+func casRejection(reason cas.AuthenticationFailure) *Error {
+	e := newError(CodeAuthentication, "CAS authentication failed", false, nil)
+	if reason == cas.CredentialsRejected {
+		e.Message = "CAS rejected the supplied credentials"
+		e.Details.HelpID = HelpIDCASCredentials
+	}
+	return e
 }

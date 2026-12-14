@@ -43,6 +43,7 @@ func TestKeepaliveCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := &foregroundGateway{}
+	var lastLock any
 	run := func(ctx context.Context, want int, args ...string) string {
 		t.Helper()
 		var out, diag bytes.Buffer
@@ -59,10 +60,14 @@ func TestKeepaliveCLI(t *testing.T) {
 				t.Fatal("sensitive output")
 			}
 		}
+		lastLock = obj["error"].(map[string]any)["details"].(map[string]any)["lock_reason"]
 		return diag.String()
 	}
 	for _, args := range [][]string{nil, {"-m", "qr"}, {"-m", "sms"}, {"-m", "password", "--switch"}, {"-m", "key", "--interval", "14"}, {"-m", "key", "--interval", "3601"}, {"--profile", "manual", "-m", "key"}, {"--profile", "desktop", "-m", "password"}} {
 		run(t.Context(), 2, args...)
+	}
+	if lastLock != nil {
+		t.Fatal("lock reason on configuration error")
 	}
 	var other keepalive.Group
 	drop, err := other.Acquire("192.0.2.5")
@@ -72,6 +77,9 @@ func TestKeepaliveCLI(t *testing.T) {
 	defer drop()
 	if diag := run(t.Context(), 2, "--method=key"); !strings.Contains(diag, "其他进程") {
 		t.Fatal("no busy hint")
+	}
+	if lastLock != "busy" {
+		t.Fatal("missing busy reason")
 	}
 	if g.totalCalls() != 0 {
 		t.Fatal("unexpected gateway request")
@@ -102,5 +110,21 @@ func TestUserUnit(t *testing.T) {
 	}
 	if _, err = userUnit("bad\npath", "config", "campus", "", keepaliveOptions{}); err == nil {
 		t.Fatal("unsafe unit")
+	}
+}
+
+func TestKeepAliveBusinessHints(t *testing.T) {
+	for id, hint := range map[string]string{ipgw.HelpIDArrearage: "充值", ipgw.HelpIDReconnect: "重连", ipgw.HelpIDDeviceLimit: "设备", ipgw.HelpIDCASCredentials: "统一认证", "UNKNOWN": "官方门户"} {
+		var out, diag bytes.Buffer
+		r := renderer{mode: outputHuman, out: &out, err: &diag}
+		e := &ipgw.Error{Code: ipgw.CodeAuthentication, Details: ipgw.ErrorDetails{HelpID: id}}
+		if r.failure("keepalive.run", e) != 4 || !strings.Contains(diag.String(), hint) || !strings.Contains(diag.String(), "重新启动") || strings.Contains(diag.String(), "UNKNOWN") {
+			t.Fatal("missing hint", id)
+		}
+		r.mode = outputJSON
+		r.failure("keepalive.run", e)
+		if strings.Contains(out.String(), id) != (id != "UNKNOWN") {
+			t.Fatal("wrong JSON help ID", id)
+		}
 	}
 }

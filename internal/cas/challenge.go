@@ -32,26 +32,38 @@ func DetectChallenge(data []byte) (Challenge, error) {
 	return challengeFromText(trimmed), nil
 }
 
-// DetectAuthenticationFailure recognizes only explicit credential failures.
-// Dormant assets and hidden DOM controls are excluded before visible text is
-// considered.
+type AuthenticationFailure uint8
+
+const (
+	NoFailure AuthenticationFailure = iota
+	GenericFailure
+	CredentialsRejected
+)
+
 func DetectAuthenticationFailure(data []byte) (bool, error) {
+	reason, err := ClassifyAuthenticationFailure(data)
+	return reason != NoFailure, err
+}
+
+// ClassifyAuthenticationFailure ignores inactive controls and dormant assets.
+// A general failure does not establish that credentials were rejected.
+func ClassifyAuthenticationFailure(data []byte) (AuthenticationFailure, error) {
 	trimmed := normalizeResponseText(data)
 	if trimmed == "" {
-		return false, nil
+		return NoFailure, nil
 	}
 	if strings.HasPrefix(trimmed, "<") {
 		document, err := goquery.NewDocumentFromReader(strings.NewReader(trimmed))
 		if err != nil {
-			return false, ErrUnrecognized
+			return NoFailure, ErrUnrecognized
 		}
 		normalLogin := hasPasswordForm(document)
 		sanitizeDOM(document)
 		if normalLogin {
-			failure := false
+			failure := NoFailure
 			document.Find(`[role="alert"], [aria-live], .auth-error, .login-error, .error-message, .errors, #error, #errorMsg, #msg`).EachWithBreak(func(_ int, selection *goquery.Selection) bool {
 				failure = authenticationFailureFromText(selection.Text())
-				return !failure
+				return failure == NoFailure
 			})
 			return failure, nil
 		}
@@ -60,7 +72,7 @@ func DetectAuthenticationFailure(data []byte) (bool, error) {
 	if looksStructured(trimmed) {
 		object, err := wirejson.DecodeObjectOrJSONP([]byte(trimmed))
 		if err != nil {
-			return false, ErrUnrecognized
+			return NoFailure, ErrUnrecognized
 		}
 		for _, name := range challengeFields {
 			raw, ok := object.Raw(name)
@@ -69,13 +81,13 @@ func DetectAuthenticationFailure(data []byte) (bool, error) {
 			}
 			var value string
 			if json.Unmarshal(raw, &value) != nil {
-				return false, ErrUnrecognized
+				return NoFailure, ErrUnrecognized
 			}
-			if authenticationFailureFromText(value) {
-				return true, nil
+			if failure := authenticationFailureFromText(value); failure != NoFailure {
+				return failure, nil
 			}
 		}
-		return false, nil
+		return NoFailure, nil
 	}
 	return authenticationFailureFromText(trimmed), nil
 }
@@ -270,9 +282,9 @@ func challengeFromText(value string) Challenge {
 	}
 }
 
-func authenticationFailureFromText(value string) bool {
+func authenticationFailureFromText(value string) AuthenticationFailure {
 	lower := strings.ToLower(value)
-	return containsAny(lower,
+	if containsAny(lower,
 		"密码错误",
 		"账号或密码错误",
 		"用户名或密码错误",
@@ -281,8 +293,13 @@ func authenticationFailureFromText(value string) bool {
 		"invalid credential",
 		"invalid username or password",
 		"bad credential",
-		"authentication failed",
-	)
+	) {
+		return CredentialsRejected
+	}
+	if strings.Contains(lower, "authentication failed") {
+		return GenericFailure
+	}
+	return NoFailure
 }
 
 func looksStructured(value string) bool {

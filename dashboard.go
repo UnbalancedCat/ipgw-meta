@@ -704,12 +704,12 @@ func (c *Client) authenticateDashboardCAS(
 			if challenge != cas.ChallengeNone {
 				return c.challengeErrorFor(ctx, "dashboard", request.Method, challenge)
 			}
-			authFailure, failureErr := cas.DetectAuthenticationFailure(postData)
+			authFailure, failureErr := cas.ClassifyAuthenticationFailure(postData)
 			if failureErr != nil {
 				return protocolError("cas_login", "CAS authentication response is not recognized")
 			}
-			if authFailure {
-				return newError(CodeAuthentication, "CAS rejected the supplied credentials", false, nil)
+			if authFailure != cas.NoFailure {
+				return casRejection(authFailure)
 			}
 			return protocolError("cas_login", "CAS did not complete dashboard single sign-on")
 		}

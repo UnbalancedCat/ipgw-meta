@@ -59,6 +59,7 @@ type wireError struct {
 }
 
 type wireErrorDetails struct {
+	LockReason   string                  `json:"lock_reason,omitempty"`
 	Interaction  *wireInteractionDetails `json:"interaction,omitempty"`
 	ProtocolPart string                  `json:"protocol_part,omitempty"`
 	HelpID       string                  `json:"help_id,omitempty"`
@@ -241,6 +242,9 @@ func (r renderer) failure(command string, err error) int {
 
 func (r renderer) failureWithDetails(command string, err error, supplied wireErrorDetails) int {
 	code, retryable, details := wireErrorOf(err)
+	if command == "keepalive.run" && code == "config" {
+		details.LockReason = supplied.LockReason
+	}
 	if code == string(ipgw.CodeConfig) && supplied.Migration != nil {
 		details.Migration = supplied.Migration
 	}
@@ -266,7 +270,15 @@ func (r renderer) failureWithDetails(command string, err error, supplied wireErr
 		}
 	} else {
 		_, _ = fmt.Fprintf(r.err, "Error: %s\n", message)
-		if code == string(ipgw.CodeInteractionRequired) {
+		if command == "keepalive.run" && code == string(ipgw.CodeAuthentication) {
+			fmt.Fprintln(r.err, "保活已退出。"+keepaliveAdvice(details.HelpID)+"处理后请重新启动保活。")
+			if details.HelpID != "" {
+				fmt.Fprintln(r.err, "帮助编号", details.HelpID)
+			}
+		} else if code == string(ipgw.CodeInteractionRequired) {
+			if command == "keepalive.run" {
+				fmt.Fprintln(r.err, "保活已退出。请先完成官方人工验证，再重新启动保活。")
+			}
 			r.interactionHelp(details.Interaction)
 		} else if code == string(ipgw.CodeAuthentication) && details.HelpID != "" {
 			r.businessErrorHelp(details.HelpID)
@@ -326,13 +338,30 @@ func (r renderer) interactionHelp(interaction *wireInteractionDetails) {
 	}
 }
 
+func keepaliveAdvice(id string) string {
+	switch id {
+	case ipgw.HelpIDArrearage:
+		return "账号欠费，请通过官方渠道充值。"
+	case ipgw.HelpIDReconnect:
+		return "请重连 Wi-Fi 或有线网络，必要时更新 DHCP。"
+	case ipgw.HelpIDDeviceLimit:
+		return "在线设备已达上限，请核对账号并下线不需要的设备。"
+	case ipgw.HelpIDCASCredentials:
+		return "统一认证未接受账号或凭据，请检查 Profile 和凭据来源。"
+	default:
+		return "认证失败，请检查账号、凭据和官方门户。"
+	}
+}
+
 func (r renderer) businessErrorHelp(helpID string) {
 	switch helpID {
-	case "SRUN-ARREARAGE-001":
+	case ipgw.HelpIDCASCredentials:
+		_, _ = fmt.Fprintln(r.err, "Hint: CAS rejected the account or credentials. Check the selected profile and credential source.")
+	case ipgw.HelpIDArrearage:
 		_, _ = fmt.Fprintln(r.err, "Hint: The campus network account appears to be in arrears. Recharge via the official NEU portal, then retry login.")
-	case "SRUN-RECONNECT-001":
-		_, _ = fmt.Fprintln(r.err, "Hint: Reconnect the network interface (or renew DHCP) after recharging, then retry login.")
-	case "SRUN-DEVICE-LIMIT-001":
+	case ipgw.HelpIDReconnect:
+		_, _ = fmt.Fprintln(r.err, "Hint: Reconnect the network interface (or renew DHCP), then retry login.")
+	case ipgw.HelpIDDeviceLimit:
 		_, _ = fmt.Fprintln(r.err, "Hint: Online device limit reached. Run 'ipgw-meta session list' and 'ipgw-meta session kick <id>' to free a slot.")
 	default:
 		return
@@ -442,6 +471,9 @@ func sanitizeWireDetails(code string, details wireErrorDetails) wireErrorDetails
 	case ipgw.CodeAuthentication:
 		clean.HelpID = sanitizeBusinessHelpID(details.HelpID)
 	case ipgw.CodeConfig:
+		if details.LockReason == "busy" || details.LockReason == "unavailable" {
+			clean.LockReason = details.LockReason
+		}
 		clean.Import = details.Import
 		if details.Migration != nil {
 			clean.Migration = details.Migration
@@ -628,12 +660,7 @@ func sanitizeHelpID(value string) string {
 }
 
 func sanitizeBusinessHelpID(value string) string {
-	switch value {
-	case "SRUN-ARREARAGE-001", "SRUN-RECONNECT-001", "SRUN-DEVICE-LIMIT-001":
-		return value
-	default:
-		return ""
-	}
+	return ipgw.BusinessHelpIDOf(&ipgw.Error{Code: ipgw.CodeAuthentication, Details: ipgw.ErrorDetails{HelpID: value}})
 }
 
 func sanitizeProtocolPart(value string) string {

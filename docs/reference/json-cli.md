@@ -53,7 +53,7 @@ v1.1 起：
 - `account.summary` 成功时返回 `data: {"identity": {"username","name"}, "package": {"used_traffic_bytes","used_duration_seconds","package_cost","balance","overdue"}, "online_session_count", "observed_at"}`；
 - `session.kick` 全部成功时返回 `data: {"items": [...], "succeeded": N, "failed": 0}`；存在部分或全部失败时返回 `ok: false`（`error.code` 为首个失败的稳定错误码），并在 `error.details.kick` 中附带脱敏后的逐项结果 `{"items": [{"session_id","outcome","error"?}], "succeeded", "failed"}`，嵌套项错误同样经过固定模板脱敏。
 - `error.details.protocol_part` 扩展白名单包含 `gateway_key`、`dashboard_sso`、`dashboard_home`、`dashboard_kick` 与 `dashboard_log`。
-- `authentication` 错误在识别到常见深澜业务失败时可在 `error.details.help_id` 返回固定白名单值（`SRUN-ARREARAGE-001`、`SRUN-RECONNECT-001`、`SRUN-DEVICE-LIMIT-001`），绝不透传上游原始文本。
+- `authentication` 错误在识别到深澜业务失败或明确的 CAS 凭据拒绝时可在 `error.details.help_id` 返回固定白名单值（`SRUN-ARREARAGE-001`、`SRUN-RECONNECT-001`、`SRUN-DEVICE-LIMIT-001`、`CAS-CREDENTIALS-001`），绝不透传上游原始文本。
 
 v1.2 起：
 - `account.usage` 成功时返回 `data: {"page": N, "records": [{"started_at","ended_at","ip","traffic_bytes","duration_seconds"}]}`；
@@ -115,3 +115,7 @@ v1.8 起：
 - 同一调用不得输出多个 envelope、进度行或 ANSI 控制码到 stdout。
 - stderr 可输出脱敏诊断，但脚本不得依赖其内容。
 - JSON envelope 的退出码映射必须与 [`CLI-EXIT-001`](cli.md) 一致。
+
+## 前台保活锁
+
+`keepalive.run` 在 `config`（退出 2）下可增加 `error.details.lock_reason`，值为 `busy`（占用）或 `unavailable`（无法取得锁）。普通配置错误省略此字段。异账号仍为 `session_conflict`（退出 5），认证拒绝仍为 `authentication`（退出 4），可通过 `error.details.help_id` 进一步分类。

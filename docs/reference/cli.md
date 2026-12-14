@@ -207,3 +207,7 @@ ipgw-meta --json profile migrate --yes \
 映射值是 provider 引用，不是密码。迁移器不读取或设置 env，不创建或写入 credential file；操作者必须通过独立的秘密管理流程准备它们。缺失、重复、未知 profile、相对 file 路径、未解决冲突或配置损坏都会在副作用前失败，并在 JSON 的脱敏 `error.details.migration` 中提供不含秘密的报告。
 
 迁移的事务、备份与幂等规则详见 [`MIG-CONFIG-001`](../operations/config-migration.md#mig-config-001目标布局)。
+
+## 保活退出后的恢复
+
+`keepalive run` 在认证失败时退出。欠费时通过官方渠道充值，需要重连时重新连接网卡，设备数已满时先核对账号并下线不需要的设备。统一认证明确拒绝时检查账号及凭据引用。处理后重新启动保活，生成的用户服务使用 `Restart=no`。出口被占用时，关闭其他客户端的对应规则（包括已暂停的规则）或停止任务。锁不可用时检查配置目录权限和文件系统的文件锁支持。

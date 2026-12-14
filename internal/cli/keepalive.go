@@ -115,12 +115,18 @@ func (r commandRuntime) runKeepalive(ctx context.Context, args []string) int {
 			fmt.Fprintln(r.render.err, "保活已停止，未执行注销。")
 		}
 	})
-	if errors.Is(err, keepalive.ErrBusy) {
-		fmt.Fprintln(r.render.err, "其他进程正在保活，请先停止占用该出口的任务。")
-	} else if ipgw.CodeOf(err) == ipgw.CodeConfig {
-		fmt.Fprintln(r.render.err, "请检查目标配置、托管凭据和保活锁目录权限，然后重新启动。")
+	reason := ""
+	switch {
+	case errors.Is(err, keepalive.ErrBusy):
+		reason = "busy"
+		fmt.Fprintln(r.render.err, "其他进程正在保活。默认路由与所有指定出口互斥，请先关闭冲突规则或停止任务，再重新启动保活。")
+	case errors.Is(err, keepalive.ErrLockUnavailable):
+		reason = "unavailable"
+		fmt.Fprintln(r.render.err, "无法取得保活锁，请检查本机配置目录权限与文件系统锁支持后重新启动。")
+	case ipgw.CodeOf(err) == ipgw.CodeConfig:
+		fmt.Fprintln(r.render.err, "请检查目标配置、出口和托管凭据，然后重新启动保活。")
 	}
-	return r.render.failure(cmd, err)
+	return r.render.failureWithDetails(cmd, err, wireErrorDetails{LockReason: reason})
 }
 
 func userUnit(exe, path, profile, bind string, opts keepaliveOptions) (string, error) {

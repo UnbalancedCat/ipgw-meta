@@ -12,6 +12,17 @@ import (
 	"github.com/UnbalancedCat/ipgw-meta/internal/config"
 )
 
+var ErrLockUnavailable = errors.New("keepalive lock unavailable")
+
+// Retryable reports whether a failed round may be scheduled again.
+func Retryable(err error) bool {
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	var sdk *ipgw.Error
+	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &sdk) && sdk != nil && sdk.Code == ipgw.CodeNetwork && sdk.Retryable)
+}
+
 type Gateway interface {
 	Login(context.Context, app.LoginOptions) (ipgw.LoginResult, error)
 }
@@ -64,7 +75,11 @@ func (t Target) Run(ctx context.Context, store *config.Store, gw Gateway, method
 	var group Group
 	release, err := group.Acquire(t.bind)
 	if err != nil {
-		return &ipgw.Error{Code: ipgw.CodeConfig, Cause: err}
+		reason := ErrLockUnavailable
+		if errors.Is(err, ErrBusy) {
+			reason = ErrBusy
+		}
+		return &ipgw.Error{Code: ipgw.CodeConfig, Cause: reason}
 	}
 	defer release()
 	return t.loop(ctx, store, gw, method, interval, notify, sleep)
@@ -119,8 +134,7 @@ func (t Target) loop(ctx context.Context, store *config.Store, gw Gateway, metho
 		}
 		delay := interval
 		if err != nil {
-			var sdk *ipgw.Error
-			if !errors.Is(err, context.DeadlineExceeded) && (!errors.As(err, &sdk) || sdk.Code != ipgw.CodeNetwork || !sdk.Retryable || errors.Is(err, context.Canceled)) {
+			if !Retryable(err) {
 				return err
 			}
 			delay = backoff
