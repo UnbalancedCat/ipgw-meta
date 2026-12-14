@@ -51,7 +51,8 @@ function add(data: Map<string, Amount>, key: string, value: number) {
 export function usageTotals(book: Book<UsageRecord>, today = campusDay(new Date())) {
   const { pages, queried } = contiguous(book);
   const days = new Map<string, Amount>();
-  let count = 0, skipped = 0;
+  let count = 0,
+    skipped = 0;
   let previous: string[] = [];
   for (const rows of pages) {
     const keys = rows.map(fingerprint);
@@ -76,7 +77,8 @@ export function monthlyPayments(book: Book<RechargeRecord>) {
       skipped++;
     }
   }
-  const points = [...months].sort(([a], [b]) => a.localeCompare(b))
+  const points = [...months]
+    .sort(([a], [b]) => a.localeCompare(b))
     .map(([date, amount]) => ({ date, key: date, ...amount }));
   return { points, count: byID.size - skipped, skipped, queried };
 }
@@ -90,7 +92,7 @@ const DAY = 86400000;
 const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 function monday(date: string) {
   const ms = Date.parse(date);
-  return ms - (new Date(ms).getUTCDay() + 6) % 7 * DAY;
+  return ms - ((new Date(ms).getUTCDay() + 6) % 7) * DAY;
 }
 
 // Only a verified daily series may be accumulated. Never call this with
@@ -113,7 +115,9 @@ export function calendar(days: ReadonlyMap<string, Amount>, today = campusDay(ne
   if (!keys.length) return [];
   const end = monday(keys[keys.length - 1]);
   for (let start = monday(keys[0]); start <= end; start += 7 * DAY) {
-    let covered = 0, value = 0, count = 0;
+    let covered = 0,
+      value = 0,
+      count = 0;
     const cells = Array.from({ length: 7 }, (_, i) => {
       const date = iso(start + i * DAY);
       const amount = date <= today ? days.get(date) : undefined;
@@ -139,4 +143,93 @@ export function paymentAxis(values: number[]) {
   const bottom = Math.floor(min / step) * step;
   const top = Math.ceil(max / step) * step || (min === 0 ? 4 * step : 0);
   return { unit: 100, label: "元", bottom, top, step };
+}
+
+export type CalendarMode = "day" | "week" | "cumulative";
+type Sample = { date: string; value: number; count: number; key: string; partial?: boolean; source?: string };
+export function annualCalendar(
+  year: number,
+  values: Sample[],
+  mode: CalendarMode,
+  today = campusDay(new Date()),
+) {
+  const start = year + "-01-01",
+    end = year + "-12-31";
+  const days = new Map(
+    values.filter((p) => p.date >= start && p.date <= end && p.date <= today).map((p) => [p.date, p]),
+  );
+  const cells = [];
+  let sum = 0,
+    known = 0;
+  for (let w = monday(start); w <= Date.parse(end); w += 7 * DAY) {
+    const from = iso(Math.max(w, Date.parse(start))),
+      to = iso(Math.min(w + 6 * DAY, Date.parse(end)));
+    const dates = Array.from({ length: 7 }, (_, i) => iso(w + i * DAY));
+    const available = dates.flatMap((d) => (days.has(d) ? [days.get(d)!] : []));
+    const total = available.reduce((s, p) => s + p.value, 0);
+    for (const date of dates) {
+      const inside = date >= start && date <= end;
+      const sample = days.get(date);
+      if (date.endsWith("-01")) {
+        sum = 0;
+        known = 0;
+      }
+      if (sample) {
+        sum += sample.value;
+        known++;
+      }
+      const week = mode === "week",
+        cumulative = mode === "cumulative";
+      const expected = week
+        ? 1 + (Date.parse(to) - Date.parse(from)) / DAY
+        : cumulative
+          ? Number(date.slice(-2))
+          : 1;
+      const count = week ? available.length : cumulative ? known : sample ? 1 : 0;
+      const value = !inside
+        ? undefined
+        : week
+          ? count
+            ? total
+            : undefined
+          : cumulative
+            ? count === expected
+              ? sum
+              : undefined
+            : sample?.value;
+      cells.push({
+        date,
+        inside,
+        value,
+        count,
+        expected,
+        sample,
+        from: week ? from : cumulative ? date.slice(0, 8) + "01" : date,
+        to: week ? to : date,
+        partial: count < expected || Boolean(week ? available.some((v) => v.partial) : sample?.partial),
+      });
+    }
+  }
+  return cells;
+}
+export function heatScale(values: number[]) {
+  const sorted = values.filter((v) => v > 0).sort((a, b) => a - b);
+  const breaks = [0.25, 0.5, 0.75].map((q) => sorted[Math.max(0, Math.ceil(sorted.length * q) - 1)]);
+  return (n: number) => (n <= 0 ? 0 : 1 + breaks.filter((b) => b < n).length);
+}
+export function paymentMonths(
+  year: number,
+  values: Sample[],
+  coverage?: { from: string; to: string; complete: boolean },
+  today = campusDay(new Date()),
+) {
+  const known = new Map(values.map((p) => [p.date, p]));
+  const end = today.startsWith(String(year)) ? Number(today.slice(5, 7)) : 12;
+  return Array.from({ length: end }, (_, i) => {
+    const date = year + "-" + String(i + 1).padStart(2, "0");
+    const actual = known.get(date);
+    const covered =
+      coverage?.complete && coverage.from && coverage.from.slice(0, 7) <= date && date <= today.slice(0, 7);
+    return actual ?? { date, key: date, value: 0, count: 0, unknown: !covered };
+  });
 }

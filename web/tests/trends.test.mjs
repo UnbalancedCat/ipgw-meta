@@ -1,11 +1,23 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { campusDay, campusTime, recentPoints } from "../src/lib/history.ts";
-import { acceptPage, contiguous, usageTotals, monthlyPayments, calendar, monthlyCumulative,
-  adjacentMonths, paymentAxis } from "../src/lib/trends.ts";
+import {
+  acceptPage,
+  contiguous,
+  usageTotals,
+  monthlyPayments,
+  calendar,
+  monthlyCumulative,
+  adjacentMonths,
+  paymentAxis,
+} from "../src/lib/trends.ts";
 
-const row = (n, bytes = n) => ({ started_at: "2024-02-29T12:00:00Z",
-  ended_at: "2024-02-29T16:00:00Z", duration_seconds: n, traffic_bytes: bytes });
+const row = (n, bytes = n) => ({
+  started_at: "2024-02-29T12:00:00Z",
+  ended_at: "2024-02-29T16:00:00Z",
+  duration_seconds: n,
+  traffic_bytes: bytes,
+});
 const today = "2024-03-01";
 
 test("campus time defines the end day and the retention window", () => {
@@ -14,14 +26,14 @@ test("campus time defines the end day and the retention window", () => {
   assert.equal(campusDay("2024-02-30T00:00:00Z"), "");
   assert.equal(campusDay("0001-01-01T00:00:00Z"), "");
   assert.equal(campusTime(row(1).ended_at), "2024-03-01 00:00:00");
-  const points = ["2023-12-31 23:59", "2023-12-31T16:00:00Z", "2024-03-01 00:05"].map(date => ({date}));
+  const points = ["2023-12-31 23:59", "2023-12-31T16:00:00Z", "2024-03-01 00:05"].map((date) => ({ date }));
   assert.deepEqual(recentPoints(points, 3, new Date(row(1).ended_at)), points.slice(1));
 });
 
 test("preserve identical sessions, strip only exact adjacent overlap, stop at a gap", () => {
   const book = new Map();
-  acceptPage(book, 1, [row(1),row(1),row(2),row(3)], false, 100);
-  acceptPage(book, 2, [row(2),row(3),row(3,4)], false, 120);
+  acceptPage(book, 1, [row(1), row(1), row(2), row(3)], false, 100);
+  acceptPage(book, 2, [row(2), row(3), row(3, 4)], false, 120);
   acceptPage(book, 4, [row(11)], false, 130);
   const data = usageTotals(book, today);
   assert.deepEqual(data.days.get(today), { value: 11, count: 5 });
@@ -37,8 +49,18 @@ test("preserve identical sessions, strip only exact adjacent overlap, stop at a 
 
 test("zero, missing and future days are distinct across month and week boundaries", () => {
   const book = new Map();
-  acceptPage(book, 1, [row(1,0),{...row(2),ended_at:"2024-02-26T02:00:00Z"},
-    {...row(3),ended_at:"invalid"},row(4,-1), {...row(5),ended_at:"2024-03-02T01:00:00Z"}], false);
+  acceptPage(
+    book,
+    1,
+    [
+      row(1, 0),
+      { ...row(2), ended_at: "2024-02-26T02:00:00Z" },
+      { ...row(3), ended_at: "invalid" },
+      row(4, -1),
+      { ...row(5), ended_at: "2024-03-02T01:00:00Z" },
+    ],
+    false,
+  );
   const data = usageTotals(book, today);
   assert.equal(data.skipped, 3);
   const weeks = calendar(data.days, today);
@@ -55,40 +77,74 @@ test("zero, missing and future days are distinct across month and week boundarie
 });
 
 test("verified monthly totals stop at gaps and restart on day one", () => {
-  const days = new Map(["03-02","02-01","02-02","02-04","03-01","04-02"].map(date =>
-    ["2024-" + date, {value: 4, count: 1}]));
-  assert.deepEqual([...monthlyCumulative(days)].map(([d,a])=>[d,a.value]), [
-    ["2024-02-01",4], ["2024-02-02",8], ["2024-03-01",4], ["2024-03-02",8],
-  ]);
+  const days = new Map(
+    ["03-02", "02-01", "02-02", "02-04", "03-01", "04-02"].map((date) => [
+      "2024-" + date,
+      { value: 4, count: 1 },
+    ]),
+  );
+  assert.deepEqual(
+    [...monthlyCumulative(days)].map(([d, a]) => [d, a.value]),
+    [
+      ["2024-02-01", 4],
+      ["2024-02-02", 8],
+      ["2024-03-01", 4],
+      ["2024-03-02", 8],
+    ],
+  );
   assert.equal(calendar(days, "2024-04-02")[1].covered, 0);
 });
 
 test("monthly sums use signed integer fen and do not invent missing months", () => {
-  const pay = (id, n, paid_at = "2024-02-29T16:00:00Z") =>
-    ({id, paid_at, amount:{currency:"CNY", minor_units:n}});
+  const pay = (id, n, paid_at = "2024-02-29T16:00:00Z") => ({
+    id,
+    paid_at,
+    amount: { currency: "CNY", minor_units: n },
+  });
   const book = new Map();
   acceptPage(book, 1, [pay("a", 23), pay("b", -15)], false);
-  acceptPage(book, 2, [pay("b", -16), pay("a",-7,"2024-01-01T05:00:00Z"), pay("c",1.1),
-    pay("d",3,"invalid"), {id:"e"},pay("f",0,"2024-04-01T00:00:00Z")], false);
+  acceptPage(
+    book,
+    2,
+    [
+      pay("b", -16),
+      pay("a", -7, "2024-01-01T05:00:00Z"),
+      pay("c", 1.1),
+      pay("d", 3, "invalid"),
+      { id: "e" },
+      pay("f", 0, "2024-04-01T00:00:00Z"),
+    ],
+    false,
+  );
   const data = monthlyPayments(book);
-  assert.deepEqual(data.points.map(p=>[p.date,p.value,p.count]),
-    [["2024-01",-7,1],["2024-03",7,2],["2024-04",0,1]]);
+  assert.deepEqual(
+    data.points.map((p) => [p.date, p.value, p.count]),
+    [
+      ["2024-01", -7, 1],
+      ["2024-03", 7, 2],
+      ["2024-04", 0, 1],
+    ],
+  );
   assert.equal(data.skipped, 3);
-  assert.equal(adjacentMonths("2024-01","2024-03"),false);
-  assert.equal(adjacentMonths("2023-12","2024-01"),true);
-  for (const values of [[-30],[-30,80],[0],[12]]) {
+  assert.equal(adjacentMonths("2024-01", "2024-03"), false);
+  assert.equal(adjacentMonths("2023-12", "2024-01"), true);
+  for (const values of [[-30], [-30, 80], [0], [12]]) {
     const { bottom, top, step } = paymentAxis(values);
-    assert.ok(bottom<=Math.min(0,...values) && top>=Math.max(0,...values) && top>bottom);
-    assert.equal(Number.isInteger(step),true);
+    assert.ok(bottom <= Math.min(0, ...values) && top >= Math.max(0, ...values) && top > bottom);
+    assert.equal(Number.isInteger(step), true);
   }
 });
 
 test("complete and partial weeks spanning years never fill unknown days", () => {
-  const days = new Map(Array.from({length: 8}, (_, i) =>
-    [new Date(Date.UTC(2024,11,30+i)).toISOString().slice(0,10), {value:10, count:2}]));
-  const [a,b] = calendar(days, "2025-01-06");
-  assert.deepEqual([a.date, a.end, a.covered, a.value], ["2024-12-30","2025-01-05",7,70]);
-  assert.deepEqual([b.covered, b.value], [1,10]);
+  const days = new Map(
+    Array.from({ length: 8 }, (_, i) => [
+      new Date(Date.UTC(2024, 11, 30 + i)).toISOString().slice(0, 10),
+      { value: 10, count: 2 },
+    ]),
+  );
+  const [a, b] = calendar(days, "2025-01-06");
+  assert.deepEqual([a.date, a.end, a.covered, a.value], ["2024-12-30", "2025-01-05", 7, 70]);
+  assert.deepEqual([b.covered, b.value], [1, 10]);
   assert.equal(b.cells[6].future, true);
   assert.equal(monthlyCumulative(days).get("2025-01-06").value, 60);
 });
@@ -96,9 +152,67 @@ test("complete and partial weeks spanning years never fill unknown days", () => 
 test("reject empty amounts, unsafe sums and other currencies, preserve real zero", () => {
   const paid_at = "2024-01-01T12:00:00Z";
   const book = new Map();
-  acceptPage(book, 1, [null,{currency:"USD",minor_units:45},{currency:"CNY",minor_units:0},
-    {currency:"CNY",minor_units:Number.MAX_SAFE_INTEGER + 1}].map((amount,id)=>({amount,id,paid_at})), false);
+  acceptPage(
+    book,
+    1,
+    [
+      null,
+      { currency: "USD", minor_units: 45 },
+      { currency: "CNY", minor_units: 0 },
+      { currency: "CNY", minor_units: Number.MAX_SAFE_INTEGER + 1 },
+    ].map((amount, id) => ({ amount, id, paid_at })),
+    false,
+  );
   const { skipped, points } = monthlyPayments(book);
-  assert.equal(skipped,3);
-  assert.deepEqual(points.map(p=>[p.value,p.count]),[[0,1]]);
+  assert.equal(skipped, 3);
+  assert.deepEqual(
+    points.map((p) => [p.value, p.count]),
+    [[0, 1]],
+  );
+});
+
+import { annualCalendar, heatScale, paymentMonths } from "../src/lib/trends.ts";
+const sample = (date, value) => ({ date, key: date, value, count: 1 });
+test("each date keeps the same slot in all three modes, including leap day", () => {
+  const data = [
+    sample("2024-01-01", 9),
+    sample("2024-01-02", 4),
+    sample("2024-01-04", 7),
+    sample("2024-02-01", 3),
+  ];
+  const [day, week, month] = ["day", "week", "cumulative"].map((m) =>
+    annualCalendar(2024, data, m, "2024-12-31"),
+  );
+  for (const grid of [day, week, month]) {
+    assert.equal(grid.filter((c) => c.inside).length, 366);
+    assert.deepEqual(
+      grid.map((c) => c.date),
+      day.map((c) => c.date),
+    );
+    assert.equal(grid[59].date, "2024-02-29");
+  }
+  assert.equal(week[1].value, 20);
+  assert.equal(week[1].count, 3);
+  assert.equal(month[1].value, 13);
+  assert.equal(month[3].value, undefined);
+  assert.equal(month[31].value, 3);
+  assert.equal(day[3].value, 7);
+  assert.equal(annualCalendar(2026, [], "week").filter((c) => c.inside).length, 365);
+  assert.deepEqual([0, 1, 2, 3, 4].map(heatScale([1, 2, 3, 4])), [0, 1, 2, 3, 4]);
+});
+test("zero payments, known gaps and unqueried months remain distinguishable", () => {
+  const rows = [sample("2026-02", 0), sample("2026-04", -500)];
+  const months = paymentMonths(
+    2026,
+    rows,
+    { complete: true, from: "2026-02-01", to: "2026-04-30" },
+    "2026-04-30",
+  );
+  assert.equal(months.length, 4);
+  assert.equal(months[0].unknown, true);
+  assert.equal(months[1].count, 1);
+  assert.equal(months[2].unknown, false);
+  assert.equal(months[2].value, 0);
+  assert.equal(months[3].value, -500);
+  assert.equal(paymentMonths(2026, rows, undefined, "2026-05-01")[2].unknown, true);
 });

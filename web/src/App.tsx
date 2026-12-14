@@ -1,5 +1,7 @@
 import { HistorySettings } from "./components/HistorySettings";
-import { AccountTrend, EarlierBills } from "./components/AccountTrend";
+import { HistoryCenter, SyncIndicator, initialView } from "./components/HistoryCenter";
+import { renewHistoryWindow } from "./lib/api";
+import { discardOrphan, useVault } from "./lib/vault";
 import { campusTime } from "./lib/history";
 import { useAccountHistory } from "./lib/useAccountHistory";
 import { paused, recovery, ruleTitle, triggerTargets, triggerResult } from "./lib/keepalive";
@@ -10,7 +12,6 @@ import {
   ArrowUpRight,
   CheckCircle2,
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
   Copy,
   Cpu,
@@ -109,7 +110,7 @@ import { DiagnosticsExport } from "./components/DiagnosticsExport";
 import { LogsView } from "./components/LogsView";
 import { TrayView } from "./tray/TrayView";
 
-type AccountSubTab = "usage" | "bills" | "recharges";
+
 type ThemeMode = "system" | "light" | "dark";
 
 interface PendingPromptAction {
@@ -489,14 +490,16 @@ export default function App() {
     [currentProfile, auth?.secure_credential_transport, notify]
   );
 
-  const history = useAccountHistory(currentProfile, profiles, Boolean(auth?.authenticated),
-    tab === "account", runWithPromptIfNeeded, notify);
-  const { account, setAccount, busy: accountLoading, kind: accountSubTab, selectKind: setAccountSubTab,
-    usage: usageRecords, payments: rechargeRecords, details: billRecords, localPage: billsPage,
-    load: loadAccountHistory } = history;
-  const pageNotice = history.page.notice === "暂无记录" ? "" : history.page.notice;
-  const usagePage = history.pages.usage.page;
-  const rechargesPage = history.pages.recharges.page;
+  const history = useAccountHistory(currentProfile, Boolean(auth?.authenticated), notify);
+  const {account, setAccount, busy: accountLoading} = history;
+  const vault = useVault(Boolean(auth?.authenticated) && !isTrayRoute, profiles);
+  const [historyView, setHistoryView] = useState(initialView);
+  const recent = vault.list.find(a => a.user === currentProfile?.username && !a.policy.archived)?.recent;
+  const summary = recent && (!account || recent.observed > Date.parse(account.observed_at)) ? {
+    identity: {username:currentProfile?.username,name:""},
+    package: {used_traffic_bytes:recent.value,balance:recent.balance == null ? undefined : {currency:"CNY", minor_units:recent.balance},overdue:recent.overdue},
+    online_session_count: recent.devices ?? 0, observed_at:new Date(recent.observed).toISOString(),
+  } : account;
   const activeUser = useRef("");
   const deviceRequest = useRef(0);
 
@@ -511,7 +514,7 @@ export default function App() {
   }, [history.scope, auth?.authenticated]);
 
   useEffect(() => {
-    const end = () => setAuth((prev) => prev ? { ...prev, authenticated: false } : prev);
+    const end = () => setAuth((prev) => prev?.authenticated ? { ...prev, authenticated: false } : prev);
     window.addEventListener("ipgw-session-ended", end);
     return () => window.removeEventListener("ipgw-session-ended", end);
   }, []);
@@ -601,11 +604,13 @@ export default function App() {
         if (parsed?.data) setSmsStatus(parsed.data);
       } catch {}
     });
+    es.addEventListener("history_sync", () => window.dispatchEvent(new Event("history-progress")));
     es.addEventListener("dashboard_data", (ev) => {
       try {
         const parsed = JSON.parse((ev as MessageEvent).data);
         if (!parsed?.data?.summary || (activeUser.current && parsed.data.summary.identity?.username !== activeUser.current)) return;
         setAccount(parsed.data.summary);
+        window.dispatchEvent(new Event("history-local"));
         if (Array.isArray(parsed?.data?.sessions)) setSessions(parsed.data.sessions);
       } catch {}
     });
@@ -1848,6 +1853,7 @@ export default function App() {
 
   return (
     <div className={`h-[100dvh] w-screen overflow-hidden flex relative ${isMobileLayout ? "flex-col" : "flex-row"}`}>
+      <SyncIndicator vault={vault} />
       {/* Native 8-directional resize handles for frameless desktop window */}
       {auth.desktop_mode && (
         <>
@@ -2555,14 +2561,16 @@ export default function App() {
                         onClick={() =>
                           setPendingConfirm({
                             title: `删除配置 ${p.name}？`,
-                            description: "仅移除 config.yaml 中的引用，不会删除系统钥匙串或本地密钥文件。",
+                            description: "仅移除配置引用。最后一个关联配置移除时，历史默认归档，自动同步停止。可在设置与安全中删除归档。",
                             confirmLabel: "确认删除",
                             destructive: true,
-                            run: async () => {
+                            dontAskAgainLabel: vault.list.some(a=>a.user===p.username && !a.policy.archived && a.profiles?.length===1 && Object.keys(a.policy.months).length>0) ? "同时永久删除该账号的本机历史" : undefined,
+                            run: async (removeHistory) => {
                               setBusy(true);
                               try {
                                 await api.deleteProfile(p.name);
                                 await loadCoreData();
+                                if(removeHistory){await discardOrphan(p.username);await vault.reload();}
                                 notify("info", `已删除 ${p.name}`);
                               } catch (err) {
                                 notify("error", err instanceof Error ? err.message : "删除失败");
@@ -2714,7 +2722,7 @@ export default function App() {
                 <div>
                   <h2 className="text-sm font-semibold">套餐总览</h2>
                   <p className="text-xs text-muted-foreground">
-                    使用 CAS 密码或扫码查询，Gateway Key 用户请扫码。
+                    {summary ? "套餐快照 · "+campusTime(summary.observed_at) : "使用 CAS 密码或扫码查询，Gateway Key 用户请扫码。"}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -2742,7 +2750,7 @@ export default function App() {
                 </div>
               </div>
 
-              {!account ? (
+              {!summary ? (
                 <p className="text-xs text-muted-foreground py-4 text-center">
                   点击「刷新总览」或「扫码拉取」查询当前套餐、流量与余额
                 </p>
@@ -2751,304 +2759,39 @@ export default function App() {
                   <div className="rounded-lg bg-muted/50 p-3 min-w-0">
                     <div className="text-[11px] text-muted-foreground">账号 / 姓名</div>
                     <div className="mt-1 text-sm font-semibold font-mono tabular-nums truncate">
-                      {account.identity.username || "--"}
+                      {summary.identity.username || "--"}
                     </div>
-                    {account.identity.name && (
+                    {summary.identity.name && (
                       <div className="text-xs text-muted-foreground truncate">
-                        {account.identity.name}
+                        {summary.identity.name}
                       </div>
                     )}
                   </div>
                   <div className="rounded-lg bg-muted/50 p-3 min-w-0">
                     <div className="text-[11px] text-muted-foreground">套餐已用流量</div>
                     <div className="mt-1 text-sm font-semibold tabular-nums truncate">
-                      {formatBytes(account.package.used_traffic_bytes)}
+                      {formatBytes(summary.package.used_traffic_bytes)}
                     </div>
                   </div>
                   <div className="rounded-lg bg-muted/50 p-3 min-w-0">
                     <div className="text-[11px] text-muted-foreground">账户余额</div>
                     <div className="mt-1 text-sm font-semibold tabular-nums truncate">
-                      {formatMoney(account.package.balance)}
+                      {formatMoney(summary.package.balance)}
                     </div>
                   </div>
                   <div className="rounded-lg bg-muted/50 p-3 min-w-0">
                     <div className="text-[11px] text-muted-foreground">在线设备数</div>
                     <div className="mt-1 flex items-center gap-2 text-sm font-semibold tabular-nums">
-                      <span>{account.online_session_count} 台</span>
-                      {account.package.overdue && <Badge tone="danger">欠费</Badge>}
+                      <span>{summary.online_session_count} 台</span>
+                      {summary.package.overdue && <Badge tone="danger">欠费</Badge>}
                     </div>
                   </div>
                 </div>
               )}
             </Card>
 
-            {/* Bottom Card: Usage / Bills / Recharges Details */}
-            <Card className="min-w-0 p-3 sm:p-5 space-y-4 min-h-[220px]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex rounded-lg bg-muted p-1 text-xs gap-1">
-                  {(
-                    [
-                      ["usage", "上网明细"],
-                      ["bills", "结算账单"],
-                      ["recharges", "缴费记录"],
-                    ] as [AccountSubTab, string][]
-                  ).map(([k, label]) => (
-                    <button
-                      key={k}
-                      type="button"
-                      disabled={!history.ready || accountLoading}
-                      onClick={() => setAccountSubTab(k)}
-                      className={`rounded-md px-3 py-1.5 font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                        accountSubTab === k
-                          ? "bg-card text-foreground shadow-2xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={history.refresh}
-                  disabled={!history.ready || accountLoading}
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${accountLoading ? "animate-spin" : ""}`} />
-                  {accountSubTab === "bills" ? (history.bills.page.loaded ? "刷新最新账单" : "查询最新账单") : history.page.loaded ? "刷新最新" : "查询明细"}
-                </Button>
-              </div>
-            {!currentProfile && <p className="text-xs text-muted-foreground">请先添加或选择账号配置。</p>}
-            {history.historyError && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{history.historyError}</p>}
-            {history.page.error && <p role="alert" className="text-xs text-red-600 dark:text-red-300">{history.page.error}</p>}
-            {currentProfile && <AccountTrend model={history} key={history.scope + history.kind} />}
-
-            {accountSubTab === "usage" && (
-              <div className="space-y-3">
-                {usageRecords.length === 0 ? (
-                  <p className="text-xs text-muted-foreground py-6 text-center">
-                    {!currentProfile ? "尚未选择账号" : !history.ready || accountLoading ? "读取中…" : history.page.error ? "请重新查询" : history.page.loaded ? "没有可显示的上网明细" : "点击「查询明细」查看上网记录"}
-                  </p>
-                ) : isMobileLayout ? (
-                  <div className="space-y-2.5">
-                    {usageRecords.map((r, idx) => (
-                      <div key={idx} className="rounded-lg border border-border bg-muted/25 p-3.5 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-[15px] font-semibold leading-snug tabular-nums">
-                            {r.ip}
-                          </span>
-                          <span className="text-[13px] font-medium tabular-nums text-foreground/85">
-                            {formatBytes(r.traffic_bytes)} · {formatDuration(r.duration_seconds)}
-                          </span>
-                        </div>
-                        <div className="text-xs text-muted-foreground tabular-nums">
-                          上线：{campusTime(r.started_at)}
-                        </div>
-                        <div className="text-xs text-muted-foreground tabular-nums">
-                          下线：{campusTime(r.ended_at)}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-[13px]">
-                      <thead>
-                        <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                          <th className="py-2 pr-3">上线时间</th>
-                          <th className="py-2 pr-3">下线时间</th>
-                          <th className="py-2 pr-3">IP 地址</th>
-                          <th className="py-2 pr-3">流量</th>
-                          <th className="py-2">时长</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {usageRecords.map((r, idx) => (
-                          <tr key={idx} className="border-b border-border/60">
-                            <td className="py-2 pr-3">{campusTime(r.started_at)}</td>
-                            <td className="py-2 pr-3">{campusTime(r.ended_at)}</td>
-                            <td className="py-2 pr-3 font-mono">{r.ip}</td>
-                            <td className="py-2 pr-3">{formatBytes(r.traffic_bytes)}</td>
-                            <td className="py-2">{formatDuration(r.duration_seconds)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-                <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
-                  {pageNotice && <span role="status" className="mr-auto text-muted-foreground">{pageNotice}</span>}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={accountLoading || usagePage <= 1}
-                    onClick={() => loadAccountHistory("usage", usagePage - 1)}
-                  >
-                    <ChevronLeft className="h-3.5 w-3.5" />
-                    上一页
-                  </Button>
-                  <span className="font-mono text-muted-foreground">第 {usagePage} 页</span>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={accountLoading || !history.page.loaded || (history.page.last !== null && usagePage >= history.page.last)}
-                    onClick={() => loadAccountHistory("usage", usagePage + 1)}
-                  >
-                    下一页
-                    <ChevronRight className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            {accountSubTab === "bills" && (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <h3 className="mr-auto font-semibold text-sm">结算明细</h3>
-                  <EarlierBills model={history} />
-                  <label>每页显示
-                    <select className="ml-2 rounded-md border border-border bg-card py-1.5 px-2" value={history.size}
-                      onChange={(e) => history.changeSize(Number(e.target.value))}>
-                      {[10, 20, 50].map((n) => <option key={n} value={n}>{n} 条</option>)}
-                    </select>
-                  </label>
-                </div>
-                {billRecords.length === 0 ? (
-                  <p className="text-xs text-muted-foreground py-6 text-center">
-                    {history.bills.page.loaded ? "暂无结算明细" : "点击「查询最新账单」查看明细"}
-                  </p>
-                ) : isMobileLayout ? (
-                  <div className="space-y-2.5">
-                    {billRecords.map((b) => (
-                      <div key={JSON.stringify([b.id, b.date])} className="rounded-lg border border-border bg-muted/25 p-3.5 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-semibold tabular-nums">{b.date}</span>
-                          <span className="text-[15px] font-semibold tabular-nums">{formatMoney(b.cost)}</span>
-                        </div>
-                        <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
-                          <span>{formatBytes(b.traffic_bytes)} · {formatDuration(b.duration_seconds)}</span>
-                          <span className="font-mono">#{b.id}</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-[13px]">
-                      <thead>
-                        <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                          <th className="py-2 pr-3">账单号</th>
-                          <th className="py-2 pr-3">结算日期</th>
-                          <th className="py-2 pr-3">费用</th>
-                          <th className="py-2 pr-3">流量</th>
-                          <th className="py-2">时长</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {billRecords.map((b) => (
-                          <tr key={JSON.stringify([b.id, b.date])} className="border-b border-border/60">
-                            <td className="py-2 pr-3 font-mono">{b.id}</td>
-                            <td className="py-2 pr-3">{b.date}</td>
-                            <td className="py-2 pr-3 font-medium">{formatMoney(b.cost)}</td>
-                            <td className="py-2 pr-3">{formatBytes(b.traffic_bytes)}</td>
-                            <td className="py-2">{formatDuration(b.duration_seconds)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-                <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
-                  {pageNotice && <span role="status" className="mr-auto text-muted-foreground">{pageNotice}</span>}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={accountLoading || billsPage <= 1}
-                    onClick={history.prev}
-                  >
-                    <ChevronLeft className="h-3.5 w-3.5" />
-                    上一页
-                  </Button>
-                  <span className="font-mono text-muted-foreground">第 {billsPage} 页</span>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={accountLoading || !history.hasNext}
-                    onClick={history.next}
-                  >
-                    下一页
-                    <ChevronRight className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            {accountSubTab === "recharges" && (
-              <div className="space-y-3">
-                {rechargeRecords.length === 0 ? (
-                  <p className="text-xs text-muted-foreground py-6 text-center">
-                    {!currentProfile ? "尚未选择账号" : !history.ready || accountLoading ? "读取中…" : history.page.error ? "请重新查询" : history.page.loaded ? "没有可显示的缴费记录" : "点击「查询明细」查看缴费记录"}
-                  </p>
-                ) : isMobileLayout ? (
-                  <div className="space-y-2.5">
-                    {rechargeRecords.map((r) => (
-                      <div key={JSON.stringify([r.id, r.paid_at])} className="rounded-lg border border-border bg-muted/25 p-3.5 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-[13px] text-muted-foreground tabular-nums">#{r.id}</span>
-                          <span className="text-[15px] font-semibold tabular-nums">{formatMoney(r.amount)}</span>
-                        </div>
-                        <div className="text-xs text-muted-foreground tabular-nums">
-                          缴费时间：{campusTime(r.paid_at)}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-[13px]">
-                      <thead>
-                        <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                          <th className="py-2 pr-3">流水号</th>
-                          <th className="py-2 pr-3">金额</th>
-                          <th className="py-2">缴费时间</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {rechargeRecords.map((r) => (
-                          <tr key={JSON.stringify([r.id, r.paid_at])} className="border-b border-border/60">
-                            <td className="py-2 pr-3 font-mono">{r.id}</td>
-                            <td className="py-2 pr-3 font-medium">{formatMoney(r.amount)}</td>
-                            <td className="py-2">{campusTime(r.paid_at)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-                <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
-                  {pageNotice && <span role="status" className="mr-auto text-muted-foreground">{pageNotice}</span>}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={accountLoading || rechargesPage <= 1}
-                    onClick={() => loadAccountHistory("recharges", rechargesPage - 1)}
-                  >
-                    <ChevronLeft className="h-3.5 w-3.5" />
-                    上一页
-                  </Button>
-                  <span className="font-mono text-muted-foreground">第 {rechargesPage} 页</span>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={accountLoading || !history.page.loaded || (history.page.last !== null && rechargesPage >= history.page.last)}
-                    onClick={() => loadAccountHistory("recharges", rechargesPage + 1)}
-                  >
-                    下一页
-                    <ChevronRight className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              </div>
-            )}
+            <Card className="min-w-0 p-3 sm:p-5">
+              <HistoryCenter vault={vault} profile={currentProfile} prompt={runWithPromptIfNeeded} view={historyView} change={setHistoryView} />
             </Card>
           </div>
         )}
@@ -3578,7 +3321,7 @@ export default function App() {
               </div>
             </Card>
 
-            <HistorySettings profiles={profiles} current={currentProfile} model={history} />
+            <HistorySettings profiles={profiles} current={currentProfile} vault={vault} />
 
             {/* Clash Verge Style Directory, Runtime & Backup Card */}
             <Card className="overflow-hidden">
@@ -3764,6 +3507,7 @@ export default function App() {
                   onClick={async () => {
                     try {
                       await api.logoutSession();
+                      renewHistoryWindow();
                       setAuth({ ...auth, authenticated: false });
                     } catch (err) {
                       notify("error", err instanceof Error ? err.message : "退出失败");

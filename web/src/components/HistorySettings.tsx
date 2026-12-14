@@ -1,126 +1,352 @@
-import { useEffect, useState } from "react";
-import { Trash2 } from "lucide-react";
-import { Button, Card, Select, Switch } from "./ui";
-import { api, ApiError, type BillHistory, type ProfileItem } from "../lib/api";
-import { profileKey, recentPoints } from "../lib/history";
-import type { useAccountHistory } from "../lib/useAccountHistory";
+import { HistoryView, initialView } from "./HistoryCenter";
+import { useState } from "react";
+import { Database, Download, Upload } from "lucide-react";
+import { type ProfileItem } from "../lib/api";
+import {
+  categories,
+  kinds,
+  postHistory,
+  upload,
+  download,
+  type Vault,
+  type Retention,
+  type Account,
+  type Kind,
+} from "../lib/vault";
+import { campusTime } from "../lib/history";
+import { formatFileSize } from "../lib/utils";
 
-type History = ReturnType<typeof useAccountHistory>;
-
-export function HistorySettings({ profiles, current, model }: {
-  profiles: ProfileItem[]; current: ProfileItem | null; model: History;
-}) {
-  const [choice, setChoice] = useState("");
-  const [saving, setSaving] = useState(false);
-  const profile = profiles.find((p) => p.name === choice) ?? current ?? profiles[0];
+type Props = { vault: Vault; profiles: ProfileItem[]; current: ProfileItem | null };
+const row = "flex items-center gap-2 flex-wrap";
+export function HistorySettings({ vault, profiles, current }: Props) {
+  const [id, choose] = useState("");
+  const x = vault.accounts[id] ?? vault.list.find((a) => a.user === current?.username) ?? vault.list[0];
+  const [notice, show] = useState("");
   return (
-    <Card className="overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3.5">
-        <h2 className="text-sm font-semibold">账单与历史</h2>
-        {profile && <Select value={profile.name} onValueChange={setChoice} disabled={saving}
-          className="h-8 min-w-40 max-w-full"
-          options={profiles.map((p) => ({ value: p.name, label: p.name + " (" + p.username + ")" }))} />}
+    <section className="vault space-y-4 rounded-xl border border-border bg-card p-5" aria-label="账单与历史">
+      <div className={row}>
+        <Database size={16} />
+        <h2 className="font-semibold text-sm mr-auto">账单与历史</h2>
+        <span className="text-muted-foreground">本机 {formatFileSize(vault.bytes)}</span>
+        {x && (
+          <select
+            aria-label="管理历史账号"
+            value={x.id}
+            onChange={(e) => {
+              choose(e.target.value);
+              show("");
+            }}
+          >
+            {vault.list.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.user} · {a.policy.archived ? "已归档" : a.profiles?.join(" / ")}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
-      <div className="px-5 py-4 text-xs">
-        {profile ? <Policy key={profileKey(profile.name, profile.username)}
-          profile={profile} model={model} saving={saving} setSaving={setSaving} />
-          : <p className="text-muted-foreground">添加账号后可管理结算趋势。</p>}
-      </div>
-    </Card>
+      {vault.warning ? (
+        <p role="alert">{vault.warning}</p>
+      ) : x ? (
+        <Editor key={x.id + x.policy.revision} {...{ x, vault, profiles, show }} />
+      ) : (
+        <p>暂无可管理的账号</p>
+      )}
+      {notice && <p role="status">{notice}</p>}
+    </section>
   );
 }
-
-function Policy({ profile, model, saving, setSaving }: {
-  profile: ProfileItem; model: History; saving: boolean; setSaving: (v: boolean) => void;
+function Editor({
+  x,
+  vault,
+  profiles,
+  show,
+}: {
+  x: Account;
+  vault: Vault;
+  profiles: ProfileItem[];
+  show: (s: string) => void;
 }) {
-  const { name, username } = profile;
-  const key = profileKey(name, username);
-  const [policy, setPolicy] = useState<BillHistory>();
-  const [reload, setReload] = useState(0);
-  const [enabled, setEnabled] = useState(false);
-  const [months, setMonths] = useState(12);
-  const [deleting, setDeleting] = useState(false);
-  const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
-
-  useEffect(() => {
-    let active = true;
-    setError("");
-    setPolicy(undefined);
-    setDeleting(false);
-    api.billHistory(name).then((data) => {
-      if (!active) return;
-      setPolicy(data);
-      setEnabled(data.enabled);
-      setMonths(data.months);
-    }).catch(() => { if (active) setError("无法读取本地趋势，请检查存储权限。"); });
-    return () => { active = false; };
-  }, [name, reload]);
-
-  const busy = (model.busy && key === model.scope) || saving;
-  const dirty = policy && (policy.enabled !== enabled || (enabled && policy.months !== months));
-  const include = policy && enabled && !policy.enabled
-    ? recentPoints(model.candidates(key, policy.revision), months) : [];
-  const retained = policy?.enabled ? recentPoints(policy.points, months).length : include.length;
-  const shortening = policy?.enabled && enabled && months < policy.months;
-
-  async function apply(clear: boolean) {
-    if (busy || !policy) return;
-    setSaving(true);
-    setError("");
-    setMessage("");
+  const p = x.policy;
+  const [view, change] = useState(initialView);
+  const sources = profiles.filter(
+    (v) => v.username === x.user && ["env", "file"].includes(v.credential.provider),
+  );
+  const [months, set] = useState<Retention>({ ...p.months });
+  const [auto, setAuto] = useState(p.auto);
+  const [hours, setHours] = useState(p.hours);
+  const [profile, select] = useState(p.profile ?? sources[0]?.name ?? "");
+  const [busy, pending] = useState(false);
+  const [confirm, ask] = useState<{ text: string; run: () => Promise<void> }>();
+  const [error, fail] = useState("");
+  const authorized = sources.some((v) => v.name === profile);
+  const enabled = Object.keys(months).length > 0;
+  async function run(fn: () => Promise<void>) {
+    pending(true);
+    show("");
+    fail("");
     try {
-      const data = clear ? await api.clearBillHistory(name, policy.revision)
-        : await api.saveBillHistory(name, { enabled, months, revision: policy.revision }, include);
-      model.settingsChanged(key, policy.revision, data, clear || !data.enabled);
-      setPolicy(data);
-      setMonths(data.months);
-      setEnabled(data.enabled);
-      setDeleting(false);
-      setMessage(clear ? "已清空，后续查询仍会保存。" : data.enabled ? "已保存设置。" : "已关闭并删除本地趋势。");
+      await fn();
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 409 ? "账号或保存设置已变化，请重新读取。"
-        : "无法保存更改，请检查存储权限并重试。");
+      fail(e instanceof Error ? e.message : "操作失败，请重试");
     } finally {
-      setSaving(false);
+      pending(false);
     }
   }
-
-  return <div className="space-y-3">
-    {policy && <>
-      <div className="flex flex-wrap items-center gap-3">
-        <Switch checked={enabled} disabled={busy || deleting} ariaLabel="保存本账号结算趋势"
-          onCheckedChange={(v) => { setEnabled(v); setMessage(""); }} />
-        <span className="font-medium">保存结算趋势</span>
-        {enabled && <select className="rounded-md border border-border bg-card p-1.5" aria-label="保留期限"
-          disabled={busy || deleting} value={months}
-          onChange={(e) => { setMonths(Number(e.target.value)); setMessage(""); }}>
-          {[3, 6, 12, 24].map((n) => <option key={n} value={n}>最近 {n} 个月</option>)}
-        </select>}
-        {policy.enabled && !dirty && !deleting && <Button variant="outline" size="sm" className="ml-auto"
-          disabled={busy || !policy.points.length} onClick={() => { setDeleting(true); setMessage(""); }}>
-          <Trash2 size={13} />清空历史
-        </Button>}
-      </div>
+  function update(op: string, text: string, payload: object = {}) {
+    ask({
+      text,
+      run: async () => {
+        await postHistory(op, x, payload);
+        await vault.reload();
+        show("本机历史设置已更新");
+      },
+    });
+  }
+  function clear(k?: Kind) {
+    update(
+      "clear",
+      "清空 " +
+        x.user +
+        " 的" +
+        (k ? categories[k] : "全部历史") +
+        "？将停止当前同步，保留保存设置。手动拉取全部可重新获取官网仍有的记录。",
+      { filter: { kind: k ?? "" } },
+    );
+  }
+  const removed = kinds.filter(
+    (k) =>
+      p.months[k] != null &&
+      (months[k] == null || (months[k] !== 0 && (p.months[k] === 0 || months[k]! < p.months[k]!))),
+  );
+  return (
+    <>
       <p className="text-muted-foreground leading-relaxed">
-        仅保存结算日期、流量、查询时间和去重标识。文件位于运行 GUI 或 WebUI 的设备配置目录下的 bill-history 子目录，Docker 中位于数据卷。
-        同一实例的管理员无需校园网密码即可查看。上网明细和缴费记录只在本窗口使用。
+        已保存 {x.count} 条{x.reduced > 0 ? " · 旧版趋势 " + x.reduced + " 笔" : ""}
+        。同一账号的配置共享历史。数据保存在 GUI 或 WebUI 服务所在设备的配置目录 history
+        下，实例管理员可直接查看。
       </p>
-      {(dirty || deleting) && <div className="space-y-2">
-        <p role="status">{deleting ? "将删除本账号的全部本地趋势，保留保存开关。" :
-          !enabled ? "关闭后将删除本账号的全部本地趋势。" :
-          "将保留 " + retained + " 笔结算趋势。" + (shortening ? "超期数据会立即删除。" : "")}</p>
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" disabled={busy} onClick={() => void apply(deleting)}>
-            {deleting ? "确认清空" : !enabled ? "确认关闭并删除" : shortening ? "确认缩短期限" : "确认保存"}
-          </Button>
-          <Button size="sm" variant="ghost" disabled={busy}
-            onClick={() => { setDeleting(false); setMonths(policy.months); setEnabled(policy.enabled); }}>取消</Button>
+      {p.archived && (
+        <>
+          <div className="v-switch">
+            {kinds.map((k) => (
+              <button key={k} aria-pressed={view.kind === k} onClick={() => change({ ...view, kind: k })}>
+                {categories[k]}
+              </button>
+            ))}
+          </div>
+          <HistoryView key={view.kind} x={x} vault={vault} view={view} change={change} />
+        </>
+      )}
+      {!p.archived && (
+        <>
+          <div className="divide-y divide-border">
+            {kinds.map((k) => (
+              <div key={k} className={row + " py-2.5"}>
+                <label className={row + " mr-auto"}>
+                  <input
+                    type="checkbox"
+                    checked={months[k] != null}
+                    onChange={(e) => {
+                      const next = { ...months };
+                      if (e.target.checked) next[k] = 24;
+                      else delete next[k];
+                      set(next);
+                      if (!Object.keys(next).length) setAuto(false);
+                    }}
+                  />
+                  保存{categories[k]}
+                </label>
+                {months[k] != null && (
+                  <select
+                    aria-label={categories[k] + "保留期"}
+                    value={months[k]}
+                    onChange={(e) => set({ ...months, [k]: Number(e.target.value) })}
+                  >
+                    {[3, 6, 12, 24, 36, 48, 0].map((n) => (
+                      <option key={n} value={n}>
+                        {n ? n + " 个月" : "永久"}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  className="v-btn"
+                  disabled={busy || (p.months[k] == null && !(k === "bills" && x.reduced))}
+                  onClick={() => clear(k)}
+                >
+                  清空
+                </button>
+              </div>
+            ))}
+          </div>
+          <div className="v-panel space-y-3">
+            <div className={row}>
+              <label className={row + " mr-auto"}>
+                <input
+                  type="checkbox"
+                  checked={auto}
+                  disabled={!enabled && !auto}
+                  onChange={(e) => setAuto(e.target.checked)}
+                />
+                自动同步
+              </label>
+              {auto && (
+                <>
+                  <select aria-label="同步配置" value={profile} onChange={(e) => select(e.target.value)}>
+                    {!authorized && <option value={profile}>选择配置</option>}
+                    {sources.map((v) => (
+                      <option key={v.name} value={v.name}>
+                        {v.name} · {v.credential.provider}
+                      </option>
+                    ))}
+                  </select>
+                  <label>
+                    每{" "}
+                    <input
+                      aria-label="同步间隔"
+                      type="number"
+                      className="w-16"
+                      value={hours}
+                      min="1"
+                      max="168"
+                      onChange={(e) => setHours(Number(e.target.value))}
+                    />{" "}
+                    小时
+                  </label>
+                </>
+              )}
+            </div>
+            {auto && (
+              <p className="text-muted-foreground">
+                仅使用 env 或受限文件中的 CAS
+                密码。应用运行时同步上网明细与套餐快照，账单和缴费每日检查。不会唤醒退出的应用。
+              </p>
+            )}
+            {p.pause ? (
+              <p role="alert">{p.pause}</p>
+            ) : p.auto && p.next ? (
+              <p>下次同步 {campusTime(new Date(p.next * 1000))}</p>
+            ) : null}
+          </div>
+          <button
+            className="v-btn primary"
+            disabled={busy || (auto && (!authorized || hours < 1 || hours > 168 || !Number.isInteger(hours)))}
+            onClick={() =>
+              void run(async () => {
+                const preview = await postHistory<Record<string, number>>("preview", x, { months });
+                const count = Object.values(preview).reduce((a, b) => a + b, 0);
+                update(
+                  "settings",
+                  "确认更新 " +
+                    x.user +
+                    " 的历史设置？" +
+                    (count > 0 ? "将纳入本窗口 " + count + " 条记录。" : "") +
+                    (enabled
+                      ? "已开启类别将包含本窗口记录，可能含 IP、上下线时间、账单号、金额及余额。"
+                      : "") +
+                    (removed.length
+                      ? "立即删除超出范围的数据（" + removed.map((k) => categories[k]).join("、") + "）。"
+                      : "") +
+                    (auto ? "授权 " + profile + " 按上述间隔使用配置的 CAS 密码查询自助服务。" : ""),
+                  { months, auto, profile, hours: auto ? hours : p.hours, consent: auto },
+                );
+              })
+            }
+          >
+            {p.pause ? "保存并恢复同步" : "保存设置"}
+          </button>
+        </>
+      )}
+      <div className={row}>
+        <button
+          className="v-btn"
+          disabled={busy}
+          onClick={() =>
+            ask({
+              text: "导出本机和当前窗口的完整历史？ZIP 包包含私人信息，未加密，请妥善保管。",
+              run: () => download(x, "archive"),
+            })
+          }
+        >
+          <Download size={14} />
+          导出 ZIP
+        </button>
+        {!p.archived && (
+          <label className="v-btn">
+            <Upload size={14} />
+            导入 ZIP
+            <input
+              type="file"
+              accept=".zip"
+              className="sr-only"
+              disabled={busy}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (!file) return;
+                void run(async () => {
+                  if (!Object.keys(p.months).length) throw new Error("请先开启并保存需要导入的类别");
+                  if (file.size > 128 * 1024 * 1024) throw new Error("压缩包超过 128 MB");
+                  const r = await upload(x, file);
+                  ask({
+                    text:
+                      "预计新增 " +
+                      r.added +
+                      " 条，重复 " +
+                      r.duplicates +
+                      " 条，冲突 " +
+                      r.conflicts +
+                      " 条（保留本机），已过期 " +
+                      r.expired +
+                      " 条，未开启保存 " +
+                      r.disabled +
+                      " 条。",
+                    run: async () => {
+                      const result = await upload(x, file, r.digest);
+                      await vault.reload();
+                      show("已导入 " + result.added + " 条");
+                    },
+                  });
+                });
+              }}
+            />
+          </label>
+        )}
+        {p.archived && !!x.profiles?.length && (
+          <button className="v-btn" onClick={() => update("link", "关联到同名账号？自动同步仍将关闭。")}>
+            重新关联
+          </button>
+        )}
+        <button
+          className="v-btn text-destructive ml-auto"
+          disabled={busy}
+          onClick={() => (p.archived ? update("delete", "永久删除 " + x.user + " 的归档历史？") : clear())}
+        >
+          {p.archived ? "删除归档" : "清空全部"}
+        </button>
+      </div>
+      {confirm && (
+        <div role="alertdialog" aria-label="确认历史操作" className="v-panel space-y-3">
+          <p>{confirm.text}</p>
+          <div className={row}>
+            <button
+              className="v-btn primary"
+              disabled={busy}
+              onClick={() => {
+                ask(undefined);
+                void run(confirm.run);
+              }}
+            >
+              确认
+            </button>
+            <button className="v-btn" onClick={() => ask(undefined)}>
+              取消
+            </button>
+          </div>
         </div>
-      </div>}
-    </>}
-    {error ? <div role="alert" className="flex flex-wrap items-center gap-2 text-amber-700 dark:text-amber-300">
-      {error}<Button size="sm" variant="outline" disabled={busy} onClick={() => setReload(reload + 1)}>重新读取</Button>
-    </div> : !policy ? <p>读取中…</p> : message && <p role="status">{message}</p>}
-  </div>;
+      )}
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
 }

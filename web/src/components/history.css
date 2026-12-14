@@ -1,0 +1,139 @@
+.vault {
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+.vault :is(.v-btn, select, input:not([type="checkbox"], [type="file"])) {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  min-height: 2rem;
+  background: var(--card);
+  padding: 0.3rem 0.6rem;
+  max-width: 100%;
+  min-width: 0;
+}
+.vault .v-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+.vault :is(.v-btn, button, select, [type="checkbox"]) {
+  cursor: pointer;
+}
+.vault button.v-btn.primary {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.vault :disabled {
+  cursor: default;
+  opacity: 0.48;
+}
+.vault :is(.v-btn, select):enabled:hover {
+  border-color: var(--muted-foreground);
+}
+.vault .v-switch {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  border-radius: 0.6rem;
+  padding: 3px;
+  background: var(--muted);
+  font-size: 0.78rem;
+}
+.vault .v-switch button {
+  padding: 0.32rem 0.65rem;
+  white-space: nowrap;
+  border-radius: 0.43rem;
+  color: var(--muted-foreground);
+}
+.vault .v-switch button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--foreground);
+  font-weight: 600;
+  box-shadow: 0 1px 3px #0001;
+}
+.vault .v-panel {
+  border: 1px solid var(--border);
+  padding: 1rem;
+  border-radius: 0.85rem;
+  background: color-mix(in srgb, var(--muted) 18%, transparent);
+}
+.vault [role="alert"] {
+  color: var(--destructive);
+}
+.vault :is(td, th) {
+  padding: 0.63rem 0.9rem 0.63rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.vault th {
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+.vault input[type="checkbox"] {
+  accent-color: #0d9488;
+  width: 1rem;
+  height: 1rem;
+}
+.vault :focus-visible {
+  outline: 2px solid #14b8a6;
+  outline-offset: 2px;
+}
+.calendar-cells {
+  display: grid;
+  grid-template-rows: repeat(7, 14px);
+  grid-auto-columns: 14px;
+  grid-auto-flow: column;
+  gap: 3px;
+  padding: 2px;
+}
+.annual [data-level] {
+  display: block;
+  inline-size: 14px;
+  block-size: 14px;
+  border-radius: 3px;
+  background: #e0e5eb;
+}
+.annual [data-level="1"] {
+  background: #99e5d7;
+}
+.annual [data-level="2"] {
+  background: #45c7b1;
+}
+.annual [data-level="3"] {
+  background: #0f9b88;
+}
+.annual [data-level="4"] {
+  background: #07665e;
+}
+.dark .annual [data-level] {
+  background: #3d4148;
+}
+.dark .annual [data-level="1"] {
+  background: #12564e;
+}
+.dark .annual [data-level="2"] {
+  background: #0d887b;
+}
+.dark .annual [data-level="3"] {
+  background: #26baa8;
+}
+.dark .annual [data-level="4"] {
+  background: #79e8d5;
+}
+.calendar-cells [aria-pressed="true"] {
+  outline: 1px solid var(--foreground);
+  outline-offset: 1px;
+}
+@media (max-width: 560px) {
+  .vault .v-panel {
+    padding: 0.75rem;
+  }
+  .vault .v-switch button {
+    font-size: 12px;
+    padding: 0.34rem 0.4rem;
+  }
+  .vault input[type="date"] {
+    width: 8.5rem;
+  }
+}

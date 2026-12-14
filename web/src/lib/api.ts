@@ -403,14 +403,18 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+const newHistoryWindow = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), b=>b.toString(16).padStart(2,"0")).join("");
+export let historyWindow = newHistoryWindow();
+export function renewHistoryWindow(){historyWindow=newHistoryWindow()}
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     credentials: "same-origin",
+    ...init,
     headers: {
       "Content-Type": "application/json",
+      "X-History-Window": historyWindow,
       ...(init?.headers ?? {}),
     },
-    ...init,
   });
 
   const body = (await res.json().catch(() => null)) as ApiEnvelope<T> | null;
