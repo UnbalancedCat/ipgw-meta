@@ -41,7 +41,7 @@ IPGW-Meta 是原版 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的新一代�
 
 ## 桌面客户端与 WebUI / Docker
 
-桌面客户端（`ipgw-gui`）与无头 WebUI（`ipgw-web`）使用独立版本线 `ui-v*`，当前发布版为 [`ui-v0.1.16-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.16-beta)。下一版 `ui-v0.1.17-beta` 待发布（保活恢复指引、历史结算趋势和分页修复），内置协议内核版本为 `v1.9.0`，客户端检查更新时只查询 UI 发布线。功能、API 与反向代理说明见 [WebUI 与桌面端参考](docs/reference/webui.md)。
+桌面客户端（`ipgw-gui`）与无头 WebUI（`ipgw-web`）使用独立版本线 `ui-v*`，当前发布版为 [`ui-v0.1.16-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.16-beta)。下一版 `ui-v0.1.17-beta` 待发布（保活恢复指引、上网热力图、结算与缴费图表和分页修复），内置协议内核版本为 `v1.9.0`，客户端检查更新时只查询 UI 发布线。功能、API 与反向代理说明见 [WebUI 与桌面端参考](docs/reference/webui.md)。
 
 ### 界面预览
 
