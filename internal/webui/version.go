@@ -7,7 +7,7 @@ import (
 )
 
 // DefaultCoreVersion is the bundled protocol version shipped by the UI.
-const DefaultCoreVersion = "v1.8.1"
+const DefaultCoreVersion = "v1.9.0"
 
 // NormalizeCoreVersion returns a trimmed core version string, falling back to
 // DefaultCoreVersion when empty or set to the development placeholder "dev".

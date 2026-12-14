@@ -286,7 +286,7 @@ export function TrayView({
             <div className="text-xs font-medium">自动重连</div>
             <div className="text-[10px] text-muted-foreground truncate">
               {keepAlive && keepAlive.enabled_count > 0
-                ? `${keepAlive.online_count}/${keepAlive.enabled_count} 网卡在线`
+                ? `${keepAlive.online_count}/${keepAlive.enabled_count} 在线 · 暂停 ${keepAlive.alert_count}`
                 : "已关闭"}
             </div>
           </div>

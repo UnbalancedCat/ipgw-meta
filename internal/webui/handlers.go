@@ -932,12 +932,45 @@ func (s *Server) handleKeepAlivePut(w http.ResponseWriter, r *http.Request) {
 	writeOKJSON(w, http.StatusOK, snap)
 }
 
-func (s *Server) handleKeepAliveTrigger(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		RuleID string `json:"rule_id"`
+// The empty string intentionally targets all enabled rules. Require exactly
+// one field, including for older clients, so invalid targets cannot widen scope.
+func triggerID(r *http.Request) (string, bool) {
+	if r.Body == nil {
+		return "", false
 	}
-	_ = decodeJSONBody(r, &req)
-	snap := s.keepAlive.TriggerNow(req.RuleID)
+	d := json.NewDecoder(http.MaxBytesReader(nil, r.Body, maxJSONBodyBytes))
+	open, err := d.Token()
+	if err != nil || open != json.Delim('{') {
+		return "", false
+	}
+	field, err := d.Token()
+	if err != nil || field != "rule_id" {
+		return "", false
+	}
+	value, err := d.Token()
+	id, ok := value.(string)
+	if err != nil || !ok || strings.TrimSpace(id) != id {
+		return "", false
+	}
+	closeToken, err := d.Token()
+	if err != nil || closeToken != json.Delim('}') {
+		return "", false
+	}
+	_, err = d.Token()
+	return id, err == io.EOF
+}
+
+func (s *Server) handleKeepAliveTrigger(w http.ResponseWriter, r *http.Request) {
+	id, valid := triggerID(r)
+	if !valid {
+		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "explicit rule_id required", false)
+		return
+	}
+	snap, ok := s.keepAlive.triggerNow(id)
+	if !ok {
+		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "unknown or disabled rule", false)
+		return
+	}
 	writeOKJSON(w, http.StatusOK, snap)
 }
 

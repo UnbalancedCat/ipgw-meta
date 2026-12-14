@@ -1,3 +1,4 @@
+import { paused, recovery, ruleTitle, triggerTargets, triggerResult } from "./lib/keepalive";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
@@ -221,6 +222,7 @@ export default function App() {
   const networkAutoScannedRef = useRef(false);
   const sessionsAutoLoadedRef = useRef(false);
   const [loggingOutBindIP, setLoggingOutBindIP] = useState<string | null>(null);
+  const keepAliveEvents = useRef(0);
   const [triggeringRule, setTriggeringRule] = useState<string | null>(null);
   const [toast, setToast] = useState<{ tone: "info" | "error"; text: string } | null>(null);
   const accountCacheRef = useRef<Map<string, { data: unknown; expiresAt: number }>>(new Map());
@@ -552,7 +554,7 @@ export default function App() {
     es.addEventListener("keepalive", (ev) => {
       try {
         const parsed = JSON.parse((ev as MessageEvent).data);
-        if (parsed?.data) setKeepAlive(parsed.data);
+        if (parsed?.data) { keepAliveEvents.current++; setKeepAlive(parsed.data); }
       } catch {}
     });
     es.addEventListener("qr_prompt", (ev) => {
@@ -981,6 +983,42 @@ export default function App() {
         await maybeDisableLogoutConfirm(dontAskAgain);
         await executeLogoutAll();
       },
+    });
+  };
+
+  const requestCheck = (id?: string) => {
+    if (!keepAlive || triggeringRule) return;
+    const targets = triggerTargets(keepAlive, id);
+    const run = async () => {
+      setTriggeringRule(id ?? "__all__");
+      const revision = keepAliveEvents.current;
+      try {
+        const snap = await api.triggerKeepAlive(id);
+        if (revision === keepAliveEvents.current) setKeepAlive(snap);
+        notify("info", triggerResult(snap, id));
+      } catch (err) {
+        notify("error", err instanceof Error ? err.message : "检查请求失败");
+      } finally {
+        setTriggeringRule(null);
+      }
+    };
+    const switching = targets.filter((item) => item.rule.auto_switch);
+    if (switching.length === 0) return void run();
+    setPendingConfirm({
+      title: "确认检查并重连？",
+      description: `本次检查 ${targets.length} 条规则，其中 ${switching.length} 条允许自动换号。可能断开原账号及当前远程连接。`,
+      confirmLabel: "检查并重连",
+      destructive: true,
+      run,
+    });
+  };
+
+  const openRule = (id: string) => {
+    selectTab("reconnect");
+    requestAnimationFrame(() => {
+      const card = document.getElementById("keepalive-" + id);
+      card?.focus({ preventScroll: true });
+      card?.scrollIntoView({ block: "center" });
     });
   };
 
@@ -1678,7 +1716,7 @@ export default function App() {
       ? "success"
       : keepAlive?.state?.startsWith("paused_")
       ? "danger"
-      : keepAlive?.config.enabled
+      : keepAlive?.enabled_count
       ? "warning"
       : "neutral";
 
@@ -2413,13 +2451,13 @@ export default function App() {
             {/* Auto-Reconnect & Activity Grid (fixed equal height h-64) */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <Card className="@container p-5 h-64 flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-2 shrink-0 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2 shrink-0 min-w-0">
                   <div className="flex items-center gap-2 min-w-0">
                     <ShieldCheck className="h-4 w-4 text-emerald-500 shrink-0" />
                     <h3 className="text-sm font-semibold whitespace-nowrap shrink-0">自动重连</h3>
                     <Badge tone={kaTone} className="whitespace-nowrap shrink-0 tabular-nums">
                       {keepAlive && keepAlive.enabled_count > 0
-                        ? `运行中 ${keepAlive.online_count}/${keepAlive.enabled_count}`
+                        ? `在线 ${keepAlive.online_count}/${keepAlive.enabled_count} · 暂停 ${keepAlive.alert_count}`
                         : "已关闭"}
                     </Badge>
                   </div>
@@ -2436,24 +2474,13 @@ export default function App() {
                       size="sm"
                       variant="outline"
                       className="whitespace-nowrap px-2"
-                      title="立即检测"
-                      aria-label="立即检测"
-                      disabled={!keepAlive || keepAlive.enabled_count === 0 || busy || triggeringRule === "__all__"}
-                      onClick={async () => {
-                        setTriggeringRule("__all__");
-                        try {
-                          const snap = await api.triggerKeepAlive();
-                          setKeepAlive(snap);
-                          notify("info", "已触发全部启用规则立即检测");
-                        } catch (err) {
-                          notify("error", err instanceof Error ? err.message : "触发失败");
-                        } finally {
-                          window.setTimeout(() => setTriggeringRule((cur) => (cur === "__all__" ? null : cur)), 500);
-                        }
-                      }}
+                      title="全部检查并重连"
+                      aria-label="全部检查并重连"
+                      disabled={!keepAlive?.enabled_count || busy || triggeringRule !== null}
+                      onClick={() => requestCheck()}
                     >
                       <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${triggeringRule === "__all__" ? "animate-spin" : ""}`} />
-                      <span className="hidden @[420px]:inline">立即检测</span>
+                      <span className="hidden @[420px]:inline">全部检查并重连</span>
                     </Button>
                   </div>
                 </div>
@@ -2469,7 +2496,7 @@ export default function App() {
                         ? "bg-zinc-400"
                         : item.state === "online"
                         ? "bg-emerald-500"
-                        : item.state.startsWith("paused_")
+                        : paused(item)
                         ? "bg-amber-500"
                         : "bg-sky-500 animate-pulse";
                       return (
@@ -2477,7 +2504,8 @@ export default function App() {
                           key={item.rule.id}
                           className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2.5"
                         >
-                          <div className="flex items-center gap-2.5 min-w-0">
+                          <button className="flex items-center gap-2.5 min-w-0 flex-1 text-left hover:underline"
+                            onClick={() => openRule(item.rule.id)} title="查看规则与恢复指引">
                             <span className={`h-2 w-2 rounded-full shrink-0 ${dotColor}`} />
                             <div className="min-w-0 space-y-0.5">
                               <div className="text-sm font-semibold leading-snug truncate">
@@ -2489,10 +2517,11 @@ export default function App() {
                                 )}
                               </div>
                               <div className="text-xs text-muted-foreground truncate">
-                                {item.rule.profile || "默认配置"} · {item.last_message || item.state}
+                                {item.rule.profile || "默认配置"} · {ruleTitle(item)}
                               </div>
                             </div>
-                          </div>
+                            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                          </button>
                           <Switch
                             checked={item.rule.enabled}
                             onCheckedChange={(v) => void handleToggleRule(item.rule, v)}
@@ -3298,7 +3327,7 @@ export default function App() {
               <div>
                 <h2 className="text-sm font-semibold">自动重连规则（多网卡 / 多账号）</h2>
                 <p className="text-xs text-muted-foreground">
-                  可为不同网卡分别勾选自动重连，不同网卡可共用同一 Profile 或绑定不同 Profile，状态彼此独立
+                  同一出口只运行一条规则。检查并重连将在离线时尝试登录。
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -3317,6 +3346,10 @@ export default function App() {
               </div>
             </div>
 
+            {keepAlive?.rules.some((r) => r.rule.enabled && !r.rule.bind_ip) &&
+              keepAlive.rules.some((r) => r.rule.enabled && r.rule.bind_ip) && (
+                <p className="text-xs text-amber-700 dark:text-amber-300">默认路由可能与指定网卡共用实际出口，请核对账号和自动换号设置。</p>
+              )}
             {!keepAlive || keepAlive.rules.length === 0 ? (
               <p className="py-8 text-center text-xs text-muted-foreground">
                 暂无自动重连规则，点击右上角「添加规则」创建。
@@ -3326,7 +3359,8 @@ export default function App() {
                 {keepAlive.rules.map((item) => (
                   <div
                     key={item.rule.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3.5"
+                    id={`keepalive-${item.rule.id}`} tabIndex={-1}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3.5 focus:ring-2 focus:ring-sky-500"
                   >
                     <div className="space-y-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
@@ -3339,19 +3373,35 @@ export default function App() {
                               ? "neutral"
                               : item.state === "online"
                               ? "success"
-                              : item.state.startsWith("paused_")
+                              : paused(item)
                               ? "danger"
                               : "warning"
                           }
                         >
-                          {item.rule.enabled ? item.state : "已关闭"}
+                          {paused(item) ? "已暂停" : ruleTitle(item)}
                         </Badge>
                       </div>
                       <div className="text-muted-foreground font-mono text-xs leading-relaxed">
                         网卡：{item.rule.bind_ip || "默认路由"} · 配置：{item.rule.profile || "默认"} · 间隔 {item.rule.interval_seconds}s · 自动切换账号：{item.rule.auto_switch ? "开" : "关"}
                       </div>
+                      {paused(item) && (
+                        <div className="mt-2 space-y-1 rounded-lg border border-amber-500/25 bg-amber-500/5 p-3 text-xs leading-relaxed">
+                          <p className="font-semibold text-amber-800 dark:text-amber-300">{ruleTitle(item)}</p>
+                          <p>{recovery(item, keepAlive)}</p>
+                          <p className="text-muted-foreground">{item.lock_reason
+                            ? "未占用出口。网络变化不会自动重试。"
+                            : "定时检查已暂停，网络变化时可能重新检查。当前仍占用出口，关闭规则可释放。"}
+                          </p>
+                          {item.last_help_id && <code>{item.last_help_id}</code>}
+                        </div>
+                      )}
+                      {item.rule.enabled && item.last_check_at && (
+                        <p className="text-xs text-muted-foreground">上次检查 {new Date(item.last_check_at).toLocaleString()}
+                          {item.next_check_at && !paused(item) && ` · 下次检查 ${new Date(item.next_check_at).toLocaleTimeString()}`}
+                        </p>
+                      )}
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Switch
                         checked={item.rule.enabled}
                         onCheckedChange={(v) => void handleToggleRule(item.rule, v)}
@@ -3372,25 +3422,11 @@ export default function App() {
                         size="sm"
                         variant="outline"
                         className="h-7 px-2.5 text-xs"
-                        disabled={!item.rule.enabled || triggeringRule === item.rule.id}
-                        onClick={async () => {
-                          setTriggeringRule(item.rule.id);
-                          try {
-                            const snap = await api.triggerKeepAlive(item.rule.id);
-                            setKeepAlive(snap);
-                            notify("info", "已触发立即探测");
-                          } catch (err) {
-                            notify("error", err instanceof Error ? err.message : "触发失败");
-                          } finally {
-                            window.setTimeout(
-                              () => setTriggeringRule((cur) => (cur === item.rule.id ? null : cur)),
-                              500
-                            );
-                          }
-                        }}
+                        disabled={!item.rule.enabled || triggeringRule !== null}
+                        onClick={() => requestCheck(item.rule.id)}
                       >
                         <RefreshCw className={`h-3.5 w-3.5 ${triggeringRule === item.rule.id ? "animate-spin" : ""}`} />
-                        探测
+                        检查并重连
                       </Button>
                       {keepAlive.rules.length > 1 && (
                         <Button

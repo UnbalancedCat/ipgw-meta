@@ -153,7 +153,7 @@ location ~ ^/ {
 
 编辑或删除规则时先取消正在进行的检查或重连，再保存到 `webui-state.json`。规则新增、编辑和删除在写入成功后才提交，写入失败时保留原规则并返回 HTTP `500`（`internal`）。旧版 `PUT /api/v1/keepalive` 与批量暂停或恢复在写入失败时返回原快照，保留原任务和出口锁。
 
-接入 [ADR-0033](../architecture/decisions/ADR-0033-foreground-keepalive.md) 的版本与 CLI 共用出口锁。其他进程已占用时，规则显示 `paused_conflict`、错误码 `config`，不发起登录。停止占用任务后手动触发立即探测或重新启用。网卡变化不会自动解除锁冲突。旧版 UI 不参与此互斥。
+接入 [ADR-0033](../architecture/decisions/ADR-0033-foreground-keepalive.md) 的版本与 CLI 共用出口锁。其他进程已占用时，规则显示 `paused_conflict`、错误码 `config`，不发起登录。停止占用任务后手动触发「检查并重连」或重新启用。网卡变化不会自动解除锁冲突。旧版 UI 不参与此互斥。
 
 ## 桌面快控与诊断复制
 
@@ -188,3 +188,9 @@ location ~ ^/ {
 - `GET /api/v1/logs`、`POST /api/v1/logs/recording`、`PUT /api/v1/logs/level`、`DELETE /api/v1/logs`、`GET /api/v1/logs/download`：分级脱敏日志（内存 500 条环形缓冲 + 手动开启/暂停磁盘 5 MB × 3 轮转记录 + 导出）
 - `POST /api/v1/desktop/open-dashboard`、`POST /api/v1/desktop/open-path`、`GET/PUT /api/v1/desktop/autostart`、`POST /api/v1/desktop/window`：桌面壳专用控制接口（含白名单本地目录/文件打开、窗口拖拽/8 向缩放、完整↔Mini 模式切换、置顶开关与快控拖出）。Windows 用 `tray_drag` 请求原生快控拖动，可附带抓取点 `anchor_x`、`anchor_y`。WebView 收到松手事件时，通过 `tray_drop` 提交位移 `dx`、`dy`。坐标及位移使用有符号整数 CSS 像素。
 - `GET/PUT /api/v1/desktop/tray-mode` 供 Linux 桌面端读取和设置托盘快控方式。`PUT` 接收 `mode`，允许 `auto`、`main_window` 或 `popover`。响应包含 `available`、已保存的 `mode` 和生效的 `effective`（`main_window` 或 `popover`）。其他运行形态读取时返回 `available: false`，写入时返回 `unsupported`。
+
+## v0.1.17 自动重连
+
+规则快照、操作响应和 SSE 共用可选的 `last_help_id`、`lock_reason`（`busy`、`unavailable`、`duplicate_rule`）、`conflict_rule_id`。只有超时和可恢复网络错误定时退避。`error` 与 `paused_*` 均计入暂停，暂停无下次检查时间。业务暂停仍保留锁，网络变化可唤醒。充值本身不会通知应用，处理欠费、重连、设备上限或账号配置问题后可手动重试。锁冲突须先释放占用再手动重试。
+
+`POST /api/v1/keepalive/trigger` 只接受显式 `{"rule_id":"规则 ID"}` 或 `{"rule_id":""}`（全部启用规则）。遗漏、非法、重复字段或不存在及已关闭的单条返回 400。原先省略字段的脚本需要更新。操作会按规则登录，允许自动换号时可能中断已有连接，UI 手动触发前要求确认。收到快照仅表示已处理请求，受阻项不会登录，最终状态查看单条规则。

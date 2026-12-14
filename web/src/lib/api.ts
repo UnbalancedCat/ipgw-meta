@@ -218,6 +218,9 @@ export interface KeepAliveRuleStatus {
   last_check_at?: string;
   next_check_at?: string;
   last_error_code?: string;
+  last_help_id?: string;
+  lock_reason?: "busy" | "unavailable" | "duplicate_rule";
+  conflict_rule_id?: string;
   last_message?: string;
   consecutive_failures: number;
 }

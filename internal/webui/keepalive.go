@@ -108,6 +108,9 @@ type KeepAliveRuleStatus struct {
 	OnlineIP            string         `json:"online_ip,omitempty"`
 	LastCheckAt         *time.Time     `json:"last_check_at,omitempty"`
 	NextCheckAt         *time.Time     `json:"next_check_at,omitempty"`
+	LastHelpID          string         `json:"last_help_id,omitempty"`
+	LockReason          string         `json:"lock_reason,omitempty"`
+	ConflictRuleID      string         `json:"conflict_rule_id,omitempty"`
 	LastErrorCode       string         `json:"last_error_code,omitempty"`
 	LastMessage         string         `json:"last_message,omitempty"`
 	ConsecutiveFailures int            `json:"consecutive_failures"`
@@ -127,15 +130,16 @@ type KeepAliveSnapshot struct {
 }
 
 type ruleWorker struct {
-	rule     KeepAliveRule
-	state    KeepAliveState
-	username string
-	onlineIP string
-	lastChk  *time.Time
-	nextChk  *time.Time
-	lastCode string
-	lastMsg  string
-	failures int
+	rule                                   KeepAliveRule
+	state                                  KeepAliveState
+	username                               string
+	onlineIP                               string
+	lastChk                                *time.Time
+	nextChk                                *time.Time
+	lastHelpID, lockReason, conflictRuleID string
+	lastCode                               string
+	lastMsg                                string
+	failures                               int
 
 	wakeCh      chan struct{}
 	stopCh      chan struct{}
@@ -306,7 +310,7 @@ func (m *KeepAliveManager) NotifyNetworkChanged() KeepAliveSnapshot {
 		w := m.workers[id]
 		if w != nil && w.rule.Enabled && !w.lockBlocked {
 			w.failures = 0
-			w.lastCode = ""
+			w.clearFailure()
 			if w.state != KeepAliveOnline {
 				w.state = KeepAliveReconnecting
 				w.lastMsg = "检测到网络变更，立即探测"
@@ -360,20 +364,42 @@ func (m *KeepAliveManager) handleNetworkChanged(ctx context.Context) {
 	}
 }
 
+func (w *ruleWorker) clearFailure() {
+	w.lastCode, w.lastHelpID, w.lockReason, w.conflictRuleID = "", "", "", ""
+	w.nextChk = nil
+}
+
+func (m *KeepAliveManager) blockLocked(w *ruleWorker, reason, id, msg string) {
+	changed := !w.lockBlocked || w.lockReason != reason || w.conflictRuleID != id
+	w.clearFailure()
+	w.lockBlocked = true
+	w.lockReason, w.conflictRuleID = reason, id
+	w.state, w.lastCode, w.lastMsg = KeepAlivePausedConflict, string(ipgw.CodeConfig), msg
+	if changed && m.broker != nil {
+		m.broker.RecordActivity("keepalive", string(w.state), w.lastCode, msg)
+	}
+}
+
+// Reservations stay with a paused rule. Never hand them to a waiting rule
+// on release: rechecking the latter may sign in a different account.
 func (m *KeepAliveManager) startWorkerLocked(w *ruleWorker) {
 	if !m.running || w.active {
 		return
 	}
 	if w.release == nil {
-		release, err := m.exits.Acquire(strings.TrimSpace(w.rule.BindIP))
+		for _, id := range m.order {
+			other := m.workers[id]
+			if other != nil && other != w && other.release != nil && other.rule.BindIP == w.rule.BindIP {
+				m.blockLocked(w, "duplicate_rule", id, "已有规则占用相同出口")
+				return
+			}
+		}
+		release, err := m.exits.Acquire(w.rule.BindIP)
 		if err != nil {
-			w.lockBlocked = true
-			w.state = KeepAlivePausedConflict
-			w.lastCode = string(ipgw.CodeConfig)
-			w.nextChk = nil
-			w.lastMsg = "无法取得保活锁，请检查本机目录权限后手动重试"
 			if errors.Is(err, keepalive.ErrBusy) {
-				w.lastMsg = "其他进程正在保活，请先停止该任务再手动重试"
+				m.blockLocked(w, "busy", "", "其他进程正在保活，请先停止该任务再手动重试")
+			} else {
+				m.blockLocked(w, "unavailable", "", "无法取得保活锁，请检查本机目录权限和文件锁支持")
 			}
 			return
 		}
@@ -381,11 +407,12 @@ func (m *KeepAliveManager) startWorkerLocked(w *ruleWorker) {
 		if w.lockBlocked {
 			w.lockBlocked = false
 			w.state = KeepAliveReconnecting
-			w.lastCode = ""
+			w.clearFailure()
 			w.lastMsg = "重新取得保活锁"
 		}
 	}
 	w.active = true
+	w.wakeCh = make(chan struct{}, 1)
 	w.stopCh = make(chan struct{})
 	w.doneCh = make(chan struct{})
 	ctx, cancel := context.WithCancel(m.runCtx)
@@ -431,13 +458,21 @@ func (m *KeepAliveManager) snapshotLocked() KeepAliveSnapshot {
 			continue
 		}
 		rs := KeepAliveRuleStatus{
-			Rule:                w.rule,
-			State:               w.state,
-			Username:            w.username,
-			OnlineIP:            w.onlineIP,
-			LastErrorCode:       w.lastCode,
+			Rule:          w.rule,
+			State:         w.state,
+			Username:      w.username,
+			OnlineIP:      w.onlineIP,
+			LastErrorCode: w.lastCode,
+			LastHelpID:    w.lastHelpID, LockReason: w.lockReason, ConflictRuleID: w.conflictRuleID,
 			LastMessage:         w.lastMsg,
 			ConsecutiveFailures: w.failures,
+		}
+		if rs.ConflictRuleID != "" {
+			owner := m.workers[rs.ConflictRuleID]
+			if owner == nil || owner.release == nil || owner.rule.BindIP != w.rule.BindIP {
+				rs.ConflictRuleID = ""
+				rs.LastMessage = "原占用规则已释放出口，请手动重试"
+			}
 		}
 		if w.lastChk != nil {
 			t := *w.lastChk
@@ -554,11 +589,13 @@ func (m *KeepAliveManager) upsertRule(rule KeepAliveRule) (KeepAliveSnapshot, er
 			w.releaseExit()
 		}
 		w.rule = rule
+		w.username, w.onlineIP, w.lastChk = "", "", nil
 		w.failures = 0
-		w.lastCode = ""
+		w.clearFailure()
 	}
 	w.nextChk = nil
 	if !rule.Enabled {
+		w.clearFailure()
 		w.state = KeepAliveStopped
 		w.lastMsg = "已关闭"
 	} else {
@@ -721,7 +758,7 @@ func (m *KeepAliveManager) SetAllEnabled(enabled bool) KeepAliveSnapshot {
 		want := item.Rule.Enabled
 		if want && !w.rule.Enabled {
 			w.failures = 0
-			w.lastCode = ""
+			w.clearFailure()
 			w.state = KeepAliveReconnecting
 			w.lastMsg = "已启用"
 		}
@@ -729,6 +766,7 @@ func (m *KeepAliveManager) SetAllEnabled(enabled bool) KeepAliveSnapshot {
 		if want {
 			m.startWorkerLocked(w)
 		} else {
+			w.clearFailure()
 			w.state = KeepAliveStopped
 			w.lastMsg = "已关闭"
 			w.nextChk = nil
@@ -747,14 +785,15 @@ func (m *KeepAliveManager) SetAllEnabled(enabled bool) KeepAliveSnapshot {
 		w := m.workers[id]
 		if !w.rule.Enabled {
 			w.releaseExit()
+			w.clearFailure()
 			w.state = KeepAliveStopped
 			w.lastMsg = "已关闭"
 			w.nextChk = nil
 		}
 	}
 	snap := m.snapshotLocked()
-	m.mu.Unlock()
 	m.broker.Publish(EventKeepAlive, snap)
+	m.mu.Unlock()
 	return snap
 }
 
@@ -762,10 +801,19 @@ func (m *KeepAliveManager) SetAllEnabled(enabled bool) KeepAliveSnapshot {
 // Rules that are already online remain in KeepAliveOnline while probing so the
 // UI badge does not flicker green -> blue -> green on fast status checks.
 func (m *KeepAliveManager) TriggerNow(ruleID string) KeepAliveSnapshot {
+	snap, _ := m.triggerNow(ruleID)
+	return snap
+}
+
+func (m *KeepAliveManager) triggerNow(ruleID string) (KeepAliveSnapshot, bool) {
 	m.configMu.Lock()
 	defer m.configMu.Unlock()
-	ruleID = strings.TrimSpace(ruleID)
 	m.mu.Lock()
+	if w := m.workers[ruleID]; ruleID != "" && (w == nil || !w.rule.Enabled) {
+		snap := m.snapshotLocked()
+		m.mu.Unlock()
+		return snap, false
+	}
 	for _, id := range m.order {
 		if ruleID != "" && id != ruleID {
 			continue
@@ -776,20 +824,19 @@ func (m *KeepAliveManager) TriggerNow(ruleID string) KeepAliveSnapshot {
 				m.startWorkerLocked(w)
 				continue
 			}
-			if isPausedState(w.state) || w.state == KeepAliveError || w.state == KeepAliveStopped {
+			w.clearFailure()
+			if w.state != KeepAliveOnline {
 				w.failures = 0
-				w.lastCode = ""
 				w.state = KeepAliveReconnecting
-				w.lastMsg = "已触发立即探测"
+				w.lastMsg = "正在检查并重连"
 			}
 			signalWake(w.wakeCh)
 		}
 	}
 	snap := m.snapshotLocked()
-	m.mu.Unlock()
-
 	m.broker.Publish(EventKeepAlive, snap)
-	return snap
+	m.mu.Unlock()
+	return snap, true
 }
 
 func signalWake(ch chan struct{}) {
@@ -801,7 +848,7 @@ func signalWake(ch chan struct{}) {
 
 func isPausedState(state KeepAliveState) bool {
 	switch state {
-	case KeepAlivePausedConflict, KeepAlivePausedAuthError, KeepAlivePausedInteraction:
+	case KeepAlivePausedConflict, KeepAlivePausedAuthError, KeepAlivePausedInteraction, KeepAliveError:
 		return true
 	default:
 		return false
@@ -885,7 +932,7 @@ func (m *KeepAliveManager) runRuleOnce(ctx context.Context, w *ruleWorker, rule 
 	}
 	status, err := m.gateway.Status(checkCtx, reqOpts)
 	if err != nil {
-		return m.recordRuleFailure(ctx, now, w, rule, err, "status_check")
+		return m.recordRuleFailure(ctx, now, w, rule, err)
 	}
 
 	m.mu.Lock()
@@ -902,7 +949,7 @@ func (m *KeepAliveManager) runRuleOnce(ctx context.Context, w *ruleWorker, rule 
 		if expectedUser == "" || status.Username == expectedUser {
 			w.lastChk = &now
 			w.failures = 0
-			w.lastCode = ""
+			w.clearFailure()
 			w.state = KeepAliveOnline
 			w.username = status.Username
 			if status.OnlineIP.IsValid() {
@@ -910,33 +957,35 @@ func (m *KeepAliveManager) runRuleOnce(ctx context.Context, w *ruleWorker, rule 
 			}
 			w.lastMsg = "在线"
 			snap := m.snapshotLocked()
-			m.mu.Unlock()
 			m.broker.Publish(EventKeepAlive, snap)
+			m.mu.Unlock()
 			return time.Duration(rule.IntervalSeconds) * time.Second
 		}
 
 		// Different account online on this NIC.
 		if !rule.AutoSwitch {
 			w.lastChk = &now
+			w.clearFailure()
 			w.lastCode = string(ipgw.CodeSessionConflict)
 			w.state = KeepAlivePausedConflict
 			w.username = status.Username
 			w.lastMsg = "检测到异账号在线，保活已暂停"
 			snap := m.snapshotLocked()
-			m.mu.Unlock()
 			m.broker.Publish(EventKeepAlive, snap)
-			m.broker.RecordActivity("keepalive", "paused", string(ipgw.CodeSessionConflict), ruleLabel(rule)+": 异账号在线已暂停")
+			m.mu.Unlock()
+			m.broker.RecordActivity("keepalive", "paused", string(ipgw.CodeSessionConflict), "异账号在线，保活已暂停")
 			return 0
 		}
 	}
 
 	// Offline or auto_switch enabled: attempt re-login on this NIC.
+	w.clearFailure()
 	w.state = KeepAliveReconnecting
 	w.lastChk = &now
 	w.lastMsg = "正在尝试重连…"
 	snap := m.snapshotLocked()
-	m.mu.Unlock()
 	m.broker.Publish(EventKeepAlive, snap)
+	m.mu.Unlock()
 
 	switchPolicy := app.SwitchForceRefuse
 	if rule.AutoSwitch {
@@ -952,7 +1001,7 @@ func (m *KeepAliveManager) runRuleOnce(ctx context.Context, w *ruleWorker, rule 
 		Method:         ipgw.AuthMethodPassword,
 	})
 	if err != nil {
-		return m.recordRuleFailure(ctx, now, w, rule, err, "relogin")
+		return m.recordRuleFailure(ctx, now, w, rule, err)
 	}
 
 	m.mu.Lock()
@@ -965,7 +1014,7 @@ func (m *KeepAliveManager) runRuleOnce(ctx context.Context, w *ruleWorker, rule 
 	}
 	w.lastChk = &now
 	w.failures = 0
-	w.lastCode = ""
+	w.clearFailure()
 	w.state = KeepAliveOnline
 	w.username = res.Status.Username
 	if res.Status.OnlineIP.IsValid() {
@@ -975,70 +1024,79 @@ func (m *KeepAliveManager) runRuleOnce(ctx context.Context, w *ruleWorker, rule 
 	snap = m.snapshotLocked()
 	m.mu.Unlock()
 	m.broker.Publish(EventKeepAlive, snap)
-	m.broker.RecordActivity("keepalive", string(res.Outcome), "", ruleLabel(rule)+": 重连成功")
+	m.broker.RecordActivity("keepalive", string(res.Outcome), "", "保活重连成功")
 	return time.Duration(rule.IntervalSeconds) * time.Second
 }
 
-func (m *KeepAliveManager) recordRuleFailure(ctx context.Context, now time.Time, w *ruleWorker, rule KeepAliveRule, err error, phase string) time.Duration {
-	var sdkErr *ipgw.Error
-	code := string(ipgw.CodeInternal)
-	msg := "keep-alive " + phase + " failed"
-	if errors.As(err, &sdkErr) {
-		code = string(sdkErr.Code)
-		if sdkErr.Message != "" {
-			msg = sdkErr.Message
-		}
+func pauseMessage(code ipgw.ErrorCode, helpID string) string {
+	switch helpID {
+	case ipgw.HelpIDArrearage:
+		return "账号欠费"
+	case ipgw.HelpIDReconnect:
+		return "需要重新连接网络"
+	case ipgw.HelpIDDeviceLimit:
+		return "在线设备达到上限"
+	case ipgw.HelpIDCASCredentials:
+		return "统一认证未接受账号或凭据"
 	}
+	switch code {
+	case ipgw.CodeAuthentication:
+		return "认证失败"
+	case ipgw.CodeConfig, ipgw.CodeInvalidArgument:
+		return "保活配置异常"
+	case ipgw.CodeUnsupported:
+		return "当前配置不受支持"
+	case ipgw.CodeInteractionRequired:
+		return "需要人工验证"
+	case ipgw.CodeSessionConflict:
+		return "其他账号在线"
+	case ipgw.CodeProtocolChanged:
+		return "网关协议发生变化"
+	case ipgw.CodeNetwork:
+		return "网络异常"
+	default:
+		return "保活发生内部错误"
+	}
+}
 
+func (m *KeepAliveManager) recordRuleFailure(ctx context.Context, now time.Time, w *ruleWorker, rule KeepAliveRule, err error) time.Duration {
+	code := ipgw.CodeOf(err)
+	helpID := ipgw.BusinessHelpIDOf(err)
+	msg := pauseMessage(code, helpID)
+	state := KeepAliveError
+	switch code {
+	case ipgw.CodeAuthentication, ipgw.CodeConfig, ipgw.CodeInvalidArgument, ipgw.CodeUnsupported:
+		state = KeepAlivePausedAuthError
+	case ipgw.CodeInteractionRequired:
+		state = KeepAlivePausedInteraction
+	case ipgw.CodeSessionConflict:
+		state = KeepAlivePausedConflict
+	case ipgw.CodeNetwork:
+		if keepalive.Retryable(err) {
+			state = KeepAliveReconnecting
+			msg = "网络暂时不可用，等待重试"
+		}
+	case ipgw.CodeProtocolChanged:
+	default:
+		code = ipgw.CodeInternal
+	}
 	m.mu.Lock()
 	if ctx.Err() != nil {
 		m.mu.Unlock()
 		return 0
 	}
+	w.clearFailure()
 	w.lastChk = &now
-	w.lastCode = code
-	w.lastMsg = msg
-
-	var pause bool
-	switch ipgw.ErrorCode(code) {
-	case ipgw.CodeAuthentication, ipgw.CodeConfig, ipgw.CodeInvalidArgument, ipgw.CodeUnsupported:
-		w.state = KeepAlivePausedAuthError
-		pause = true
-	case ipgw.CodeInteractionRequired:
-		w.state = KeepAlivePausedInteraction
-		pause = true
-	case ipgw.CodeSessionConflict:
-		w.state = KeepAlivePausedConflict
-		pause = true
-	default:
+	w.lastCode, w.lastHelpID, w.lastMsg, w.state = string(code), helpID, msg, state
+	var wait time.Duration
+	if state == KeepAliveReconnecting {
 		w.failures++
-		w.state = KeepAliveReconnecting
+		wait = computeBackoff(rule.IntervalSeconds, rule.MaxBackoffSeconds, w.failures)
 	}
-	failures := w.failures
-	state := w.state
-	snap := m.snapshotLocked()
+	m.broker.Publish(EventKeepAlive, m.snapshotLocked())
 	m.mu.Unlock()
-
-	m.broker.Publish(EventKeepAlive, snap)
-	m.broker.RecordActivity("keepalive", string(state), code, ruleLabel(rule)+": "+msg)
-
-	if pause {
-		return 0
-	}
-	return computeBackoff(rule.IntervalSeconds, rule.MaxBackoffSeconds, failures)
-}
-
-func ruleLabel(r KeepAliveRule) string {
-	parts := make([]string, 0, 2)
-	if r.BindIP != "" {
-		parts = append(parts, r.BindIP)
-	} else {
-		parts = append(parts, "默认网卡")
-	}
-	if r.Profile != "" {
-		parts = append(parts, r.Profile)
-	}
-	return strings.Join(parts, "/")
+	m.broker.RecordActivity("keepalive", string(state), string(code), msg)
+	return wait
 }
 
 func computeBackoff(baseSec, maxSec, failures int) time.Duration {
