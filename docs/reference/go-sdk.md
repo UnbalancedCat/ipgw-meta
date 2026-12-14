@@ -157,3 +157,9 @@ Observer 只接收封闭 Event：operation started/finished、protocol discovere
 ## v1.9 业务帮助编号
 
 用 `ipgw.BusinessHelpIDOf(err)` 检查含包装的 `authentication` 错误。可匹配 `HelpIDArrearage`（欠费）、`HelpIDReconnect`（重连）、`HelpIDDeviceLimit`（设备上限）、`HelpIDCASCredentials`（统一认证明确拒绝账号或凭据）。未识别、泛化认证失败和其他错误返回空字符串。不要推断密码错误或 Key 过期，也不要解析 Message。
+
+## 流量快照
+
+`DashboardSession.TrafficSnapshot(ctx)` 复用已校验的套餐观测并保留显示单位和小数位。`Status.TrafficSnapshot()` 仅在在线、账号明确且有读数时返回快照，网关显示精度未知。`BillingMonth(t)` 按 UTC+8 每月 1 日零点换月。
+
+`CompareTrafficSnapshots(a, b)` 可离线比较同账号、同来源、同计费月的正序读数。负数、倒序、周期不符或计数下降返回错误。`TrafficDelta.Increase` 为观测字节差，受舍入、延迟和账号多设备使用影响。零表示未观察到变化。账号标识只用于匹配，仍属于私人数据。CLI 的独立快照命令尚未提供。

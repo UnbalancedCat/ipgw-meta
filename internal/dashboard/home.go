@@ -215,7 +215,17 @@ func extractPackageInfo(document *goquery.Document) (PackageInfo, error) {
 		return PackageInfo{}, ErrUnrecognized
 	}
 
+	parts := trafficValueRE.FindStringSubmatch(strings.ReplaceAll(strings.TrimSpace(trafficText), ",", ""))
+	if len(parts) != 3 {
+		return PackageInfo{}, ErrUnrecognized
+	}
+	_, fraction, _ := strings.Cut(parts[1], ".")
+	unit := parts[2]
+	if unit == "" {
+		unit = "B"
+	}
 	return PackageInfo{
+		TrafficUnit: unit, TrafficDecimals: len(fraction),
 		UsedTrafficBytes:    trafficBytes,
 		UsedDurationSeconds: durationSeconds,
 		PackageCostMinor:    costMinor,
