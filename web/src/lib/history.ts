@@ -33,10 +33,35 @@ export function mergePoints(previous: BillPoint[], incoming: BillPoint[]) {
   return [...all.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
+// Campus days are UTC+8 regardless of the browser and server time zones.
+function campusParts(input: string | Date) {
+  if (!input) return "";
+  if (typeof input === "string") {
+    const date = input.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < "0002-01-01") return "";
+    const midnight = Date.parse(date);
+    if (!Number.isFinite(midnight) || new Date(midnight).toISOString().slice(0, 10) !== date) return "";
+    if (input.length > 10 && !/(Z|[+-]\d{2}:\d{2})$/.test(input)) input += "+08:00";
+  }
+  const time = typeof input === "string" ? Date.parse(input) : input.getTime();
+  if (!Number.isFinite(time)) return "";
+  return new Date(time + 8 * 3600000).toISOString();
+}
+
+export function campusDay(input: string | Date) {
+  return campusParts(input).slice(0, 10);
+}
+
+export function campusTime(input: string | Date) {
+  return campusParts(input).slice(0, 19).replace("T", " ") || "--";
+}
+
 export function recentPoints(points: BillPoint[], months: number, now = new Date()) {
-  const thisMonth = now.getFullYear() * 12 + now.getMonth() + 1;
+  const day = campusDay(now);
+  const thisMonth = Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7));
   return points.filter((p) => {
-    const age = thisMonth - (Number(p.date.slice(0, 4)) * 12 + Number(p.date.slice(5, 7)));
+    const date = p.date.includes("T") ? campusDay(p.date) : p.date;
+    const age = thisMonth - (Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)));
     return age >= 0 && age < months;
   });
 }
@@ -45,7 +70,7 @@ export function sliceBills(rows: BillRecord[], page: number, size: number) {
   return rows.slice((page - 1) * size, page * size);
 }
 
-export function chartScale(points: BillPoint[]) {
+export function chartScale(points: Pick<BillPoint, "traffic_bytes">[]) {
   const max = points.reduce((peak, p) => Math.max(peak, p.traffic_bytes), 0);
   const unit = max >= 1e12 ? 1e12 : max >= 1e9 ? 1e9 : max >= 1e6 ? 1e6 : max >= 1e3 ? 1e3 : 1;
   const label = unit === 1e12 ? "TB" : unit === 1e9 ? "GB" : unit === 1e6 ? "MB" : unit === 1e3 ? "KB" : "B";

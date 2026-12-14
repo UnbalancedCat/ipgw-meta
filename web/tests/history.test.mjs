@@ -25,7 +25,7 @@ test("records update by identity, same-day bills remain distinct", () => {
   const p = {key:"one", date:"2026-03", queried_at:"2026-03-01T00:00:00Z", traffic_bytes:5};
   const list = mergePoints([p], [{...p,key:"two"},{...p,traffic_bytes:12},{...p,key:"three",date:"2025-12"}]);
   assert.deepEqual(list.map(x => x.traffic_bytes),[5,12,5]);
-  assert.equal(recentPoints(list,3,new Date(2026,2,1)).length,2);
+  assert.equal(recentPoints(list,3,new Date("2026-03-01T00:00:00+08:00")).length,2);
   assert.notEqual(profileKey("a","first"),profileKey("a","second"));
 });
 
