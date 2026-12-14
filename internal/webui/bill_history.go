@@ -1,7 +1,6 @@
 package webui
 
 import (
-	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -9,13 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
-	"github.com/UnbalancedCat/ipgw-meta/internal/config"
 )
 
 // Only these reduced points cross the persistence boundary. Proof is issued
@@ -28,6 +25,9 @@ type billPoint struct {
 	Proof   string    `json:"proof,omitempty"`
 }
 type billHistory struct {
+	Account  string      `json:"account,omitempty"`
+	Original string      `json:"original,omitempty"`
+	Pending  bool        `json:"pending,omitempty"`
 	Enabled  bool        `json:"enabled"`
 	Months   int         `json:"months"`
 	Revision string      `json:"revision"`
@@ -53,7 +53,7 @@ func digest(parts ...string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func (s *Server) historyPath() string {
+func (s *Server) legacyPath() string {
 	dir, file, _, _ := s.resolvedConfigPaths()
 	if dir == "" {
 		return ""
@@ -69,7 +69,7 @@ func (s *Server) billScope(profile string) (billScope, error) {
 	if err != nil {
 		return billScope{}, err
 	}
-	path := s.historyPath()
+	path := s.legacyPath()
 	return billScope{path, name, p.Username, digest(path, name, p.Username), p.Network.BindIP}, nil
 }
 func validRetention(n int) bool { return n == 3 || n == 6 || n == 12 || n == 24 }
@@ -139,87 +139,6 @@ func emptyHistory(key string) billHistory {
 	return billHistory{Months: 12, Revision: digest(key, "initial"), Points: []billPoint{}}
 }
 
-// Always reload under the interprocess lock. No dashboard calls are made
-// inside the transaction. Reconcile out-of-band profile changes on access.
-func (s *Server) updateHistory(scope billScope, edit func(*billHistory) error) (billHistory, error) {
-	result := emptyHistory(scope.key)
-	path := s.historyPath()
-	if path == "" {
-		if edit != nil {
-			return result, errInvalidHistory
-		}
-		return result, nil
-	}
-	if edit == nil {
-		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
-			return result, nil
-		}
-	}
-	err := config.UpdatePrivateCache(path, func(data []byte) ([]byte, error) {
-		file := trendFile{Version: 1, Profiles: make(map[string]billHistory)}
-		if data != nil {
-			dec := json.NewDecoder(bytes.NewReader(data))
-			dec.DisallowUnknownFields()
-			if !json.Valid(data) || dec.Decode(&file) != nil || file.Version != 1 || file.Profiles == nil {
-				return nil, errInvalidHistory
-			}
-		}
-		cfg, _, err := s.opts.Store.Load()
-		if err != nil {
-			return nil, err
-		}
-		valid := make(map[string]bool)
-		for name, p := range cfg.Profiles {
-			valid[digest(path, name, p.Username)] = true
-		}
-		now := time.Now()
-		dirty := false
-		for key, h := range file.Profiles {
-			if !valid[key] {
-				delete(file.Profiles, key)
-				dirty = true
-				continue
-			}
-			if !validRetention(h.Months) || h.Revision == "" {
-				return nil, errInvalidHistory
-			}
-			n := len(h.Points)
-			h.merge(nil, now)
-			if len(h.Points) != n {
-				dirty = true
-			}
-			file.Profiles[key] = h
-		}
-		if scope.key != "" {
-			if !valid[scope.key] {
-				return nil, errHistoryChanged
-			}
-			if h, ok := file.Profiles[scope.key]; ok {
-				result = h
-			}
-			if edit != nil {
-				if err := edit(&result); err != nil {
-					return nil, err
-				}
-				result.merge(nil, now)
-				file.Profiles[scope.key] = result
-				dirty = true
-			}
-		}
-		if !dirty {
-			return nil, nil
-		}
-		return json.Marshal(file)
-	})
-	return result, err
-}
-
-func (s *Server) pruneBillHistory() {
-	if _, err := s.updateHistory(billScope{}, nil); err != nil {
-		s.logger.Log(LogWarn, "webui", "无法清理本地结算趋势，请检查存储目录")
-	}
-}
-
 func (s *Server) handleBillHistory(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	scope, err := s.billScope(strings.TrimSpace(r.URL.Query().Get("profile")))
@@ -272,5 +191,6 @@ func (s *Server) handleBillHistory(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, 500, "state_error", "无法读写本地趋势，请检查历史文件或目录权限", false)
 		return
 	}
+	h.Account, h.Original = "", ""
 	writeOKJSON(w, 200, h)
 }

@@ -1,0 +1,381 @@
+package webui
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/UnbalancedCat/ipgw-meta/internal/config"
+	_ "modernc.org/sqlite"
+)
+
+// A single in-memory connection owns window-local results. Only the attached
+// private database survives a restart. Never keep it locked during network I/O.
+type archive struct {
+	once     sync.Once
+	mem      *sql.DB
+	err      error
+	mu       sync.Mutex
+	migrated bool
+	warning  string
+}
+type policy struct {
+	User     string            `json:"user,omitempty"`
+	Revision string            `json:"revision"`
+	Months   map[string]int    `json:"months"` // missing = disabled, 0 = unlimited
+	Since    map[string]string `json:"since"`
+	Archived bool              `json:"archived"`
+	Profile  string            `json:"profile,omitempty"`
+	Binding  string            `json:"-"`
+	Auto     bool              `json:"auto"`
+	Hours    int               `json:"hours"`
+	Next     int64             `json:"next,omitempty"`
+	Daily    int64             `json:"daily,omitempty"`
+	Pause    string            `json:"pause,omitempty"`
+	Failures int               `json:"failures,omitempty"`
+}
+type storedPolicy struct {
+	policy
+	SourceHash string `json:"source_hash,omitempty"`
+}
+
+var kinds = []string{"usage", "bills", "recharges", "snapshots"}
+
+func validKind(k string) bool {
+	for _, v := range kinds {
+		if k == v {
+			return true
+		}
+	}
+	return false
+}
+func accountKey(user string) string { return digest("account-v1", user) }
+func (s *Server) historyPath() string {
+	dir, file, _, _ := s.resolvedConfigPaths()
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "history", digest(filepath.Clean(file))[:16], "history.db")
+}
+func privatePath(path string, create bool) error {
+	for _, dir := range []string{filepath.Dir(filepath.Dir(path)), filepath.Dir(path)} {
+		if create {
+			if err := os.Mkdir(dir, 0700); err != nil && !os.IsExist(err) {
+				return err
+			}
+		}
+		st, err := os.Lstat(dir)
+		if err != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
+			return errInvalidHistory
+		}
+		if create {
+			if err := config.RestrictPrivateDirectory(dir); err != nil {
+				return err
+			}
+		}
+	}
+	if create {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err == nil {
+			if err = f.Close(); err != nil {
+				return err
+			}
+		} else if !os.IsExist(err) {
+			return err
+		}
+	}
+	st, err := os.Lstat(path)
+	if err != nil || !st.Mode().IsRegular() {
+		return errInvalidHistory
+	}
+	if create {
+		return config.RestrictPrivateFile(path, 0600)
+	}
+	return nil
+}
+
+const columns = `a TEXT NOT NULL,k TEXT NOT NULL,id TEXT NOT NULL,d TEXT NOT NULL,stamp TEXT NOT NULL,value INTEGER NOT NULL,num TEXT NOT NULL,ip TEXT NOT NULL,src TEXT NOT NULL,data TEXT NOT NULL`
+const schema = `
+ CREATE TABLE IF NOT EXISTS vault.accounts(a TEXT PRIMARY KEY,body TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS vault.records(` + columns + `,PRIMARY KEY(a,k,id)) WITHOUT ROWID;
+ CREATE INDEX IF NOT EXISTS vault.dates ON records(a,k,d,stamp);
+ CREATE INDEX IF NOT EXISTS vault.series ON records(a,k,src,stamp);
+ CREATE TABLE IF NOT EXISTS vault.reduced(a TEXT PRIMARY KEY,body TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS vault.jobs(a TEXT PRIMARY KEY,owner TEXT,until_ms INTEGER,body TEXT);
+ CREATE TABLE IF NOT EXISTS vault.coverage(a TEXT,k TEXT,body TEXT,PRIMARY KEY(a,k));
+ CREATE TABLE IF NOT EXISTS vault.migrations(id TEXT PRIMARY KEY);
+ PRAGMA vault.user_version=1;`
+
+func (s *Server) historyTx(create bool, fn func(*sql.Tx) error) error {
+	a := &s.archive
+	a.once.Do(func() {
+		a.mem, a.err = sql.Open("sqlite", ":memory:")
+		if a.err != nil {
+			return
+		}
+		a.mem.SetMaxOpenConns(1)
+		_, a.err = a.mem.Exec(`PRAGMA temp_store=MEMORY; PRAGMA busy_timeout=3500;
+   CREATE TABLE staged(` + columns + `,win TEXT,expires INTEGER,PRIMARY KEY(win,a,k,id)) WITHOUT ROWID;
+   CREATE INDEX expiry ON staged(expires);`)
+	})
+	if a.err != nil {
+		return a.err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	path := s.historyPath()
+	legacy := s.legacyPath()
+	if !a.migrated && legacy != "" {
+		if st, err := os.Lstat(legacy); err == nil {
+			if !st.Mode().IsRegular() || st.Size() > 1<<20 {
+				return errInvalidHistory
+			}
+			create = true
+		} else if os.IsNotExist(err) {
+			legacy = ""
+		} else {
+			return err
+		}
+	} else {
+		legacy = ""
+	}
+	if path == "" && create {
+		return errInvalidHistory
+	}
+	if _, err := os.Lstat(path); !create && (path == "" || os.IsNotExist(err)) {
+		path = ":memory:"
+	}
+	if path != ":memory:" {
+		if err := privatePath(path, create); err != nil {
+			return err
+		}
+	}
+	ctx := context.Background()
+	c, err := a.mem.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if _, err = c.ExecContext(ctx, "ATTACH DATABASE ? AS vault", path); err != nil {
+		return err
+	}
+	defer c.ExecContext(ctx, "DETACH DATABASE vault")
+	var version int
+	if err = c.QueryRowContext(ctx, "PRAGMA vault.user_version").Scan(&version); err != nil || version > 1 {
+		return errInvalidHistory
+	}
+	if version == 0 {
+		if _, err = c.ExecContext(ctx, schema); err != nil {
+			return err
+		}
+	}
+	if _, err = c.ExecContext(ctx, "PRAGMA vault.secure_delete=ON; DELETE FROM staged WHERE expires < ?", time.Now().Unix()); err != nil {
+		return err
+	}
+	tx, err := c.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if create {
+		if _, err = tx.Exec("UPDATE vault.accounts SET body=body WHERE 0"); err != nil {
+			return err
+		}
+	}
+	if legacy != "" {
+		if err = s.migrateTrends(tx, legacy); err != nil {
+			return err
+		}
+	}
+	if err = fn(tx); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	if legacy != "" {
+		var ok int
+		if c.QueryRowContext(ctx, "SELECT count(*) FROM vault.migrations WHERE id='trend-v1'").Scan(&ok) == nil && ok == 1 {
+			if err = os.Remove(legacy); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			a.migrated = true
+		}
+	}
+	return nil
+}
+func encoded(v any) string { b, _ := json.Marshal(v); return string(b) }
+func getPolicy(tx *sql.Tx, a string) (policy, error) {
+	var raw string
+	err := tx.QueryRow("SELECT body FROM vault.accounts WHERE a=?", a).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return policy{Revision: digest(a, "new"), Hours: 6, Months: map[string]int{}, Since: map[string]string{}}, nil
+	}
+	var p storedPolicy
+	if err != nil || json.Unmarshal([]byte(raw), &p) != nil || p.Months == nil || p.Since == nil {
+		return policy{}, errInvalidHistory
+	}
+	p.Binding = p.SourceHash
+	return p.policy, nil
+}
+func savePolicy(tx *sql.Tx, a string, p policy) error {
+	_, err := tx.Exec("INSERT OR REPLACE INTO vault.accounts VALUES(?,?)", a, encoded(storedPolicy{p, p.Binding}))
+	return err
+}
+func cutoff(n int, now time.Time) string {
+	if n == 0 {
+		return ""
+	}
+	t := now.In(campusTime)
+	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, campusTime).AddDate(0, 1-n, 0).Format("2006-01-02")
+}
+func pruneRecords(tx *sql.Tx, a string, p policy, now time.Time) error {
+	for _, k := range kinds {
+		n, enabled := p.Months[k]
+		if !enabled {
+			if _, err := tx.Exec("DELETE FROM vault.records WHERE a=? AND k=?", a, k); err != nil {
+				return err
+			}
+			continue
+		}
+		if n > 0 {
+			if _, err := tx.Exec("DELETE FROM vault.records WHERE a=? AND k=? AND d<?", a, k, cutoff(n, now)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+func (s *Server) migrateTrends(tx *sql.Tx, path string) error {
+	var count int
+	if err := tx.QueryRow("SELECT count(*) FROM vault.migrations WHERE id='trend-v1'").Scan(&count); err != nil || count > 0 {
+		return err
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var f trendFile
+	dec := json.NewDecoder(strings.NewReader(string(b)))
+	dec.DisallowUnknownFields()
+	if !json.Valid(b) || dec.Decode(&f) != nil || f.Version != 1 || f.Profiles == nil {
+		return errInvalidHistory
+	}
+	cfg, _, err := s.opts.Store.Load()
+	if err != nil {
+		return err
+	}
+	known := map[string]string{}
+	for name, p := range cfg.Profiles {
+		known[digest(path, name, p.Username)] = accountKey(p.Username)
+	}
+	for key, h := range f.Profiles {
+		if !validRetention(h.Months) || h.Revision == "" {
+			return errInvalidHistory
+		}
+		h.merge(nil, time.Now())
+		h.Account = known[key]
+		h.Original = key
+		if h.Account == "" {
+			h.Pending = true
+		}
+		if _, err = tx.Exec("INSERT OR IGNORE INTO vault.reduced VALUES(?,?)", key, encoded(h)); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec("INSERT INTO vault.migrations VALUES('trend-v1')")
+	return err
+}
+
+func readReduced(tx *sql.Tx, key string) (billHistory, error) {
+	var raw string
+	err := tx.QueryRow("SELECT body FROM vault.reduced WHERE a=?", key).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return emptyHistory(key), nil
+	}
+	var h billHistory
+	if err != nil || json.Unmarshal([]byte(raw), &h) != nil || !validRetention(h.Months) {
+		return h, errInvalidHistory
+	}
+	h.merge(nil, time.Now())
+	return h, nil
+}
+func (s *Server) updateHistory(scope billScope, edit func(*billHistory) error) (billHistory, error) {
+	h := emptyHistory(scope.key)
+	if scope.key == "" {
+		return h, nil
+	}
+	err := s.historyTx(edit != nil, func(tx *sql.Tx) error {
+		cfg, _, err := s.opts.Store.Load()
+		if err != nil {
+			return err
+		}
+		if cfg.Profiles[scope.profile].Username != scope.user {
+			return errHistoryChanged
+		}
+		h, err = readReduced(tx, scope.key)
+		if err != nil || edit == nil {
+			return err
+		}
+		if err = edit(&h); err != nil {
+			return err
+		}
+		h.Account = accountKey(scope.user)
+		h.Original = scope.key
+		h.merge(nil, time.Now())
+		_, err = tx.Exec("INSERT OR REPLACE INTO vault.reduced VALUES(?,?)", scope.key, encoded(h))
+		return err
+	})
+	return h, err
+}
+func (s *Server) pruneBillHistory() { s.reconcileHistory() }
+func (s *Server) reconcileHistory() {
+	cfg, _, err := s.opts.Store.Load()
+	if err != nil {
+		return
+	}
+	live := map[string]bool{}
+	for _, p := range cfg.Profiles {
+		live[accountKey(p.Username)] = true
+	}
+	_ = s.historyTx(false, func(tx *sql.Tx) error {
+		rows, err := tx.Query("SELECT a FROM vault.accounts")
+		if err != nil {
+			return err
+		}
+		var ids []string
+		for rows.Next() {
+			var id string
+			if err = rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		rows.Close()
+		for _, id := range ids {
+			p, err := getPolicy(tx, id)
+			if err != nil {
+				return err
+			}
+			if !live[id] && !p.Archived && p.User != "" {
+				p.Archived = true
+				p.Auto = false
+				p.Binding = ""
+				p.Profile = ""
+				p.Revision = rand.Text()
+				if err = savePolicy(tx, id, p); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}

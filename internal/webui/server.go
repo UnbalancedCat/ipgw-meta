@@ -63,6 +63,7 @@ type Options struct {
 }
 
 type Server struct {
+	archive        archive
 	trendKey       string
 	opts           Options
 	build          buildMetadata
