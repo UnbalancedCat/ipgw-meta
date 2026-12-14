@@ -35,7 +35,7 @@ native-install       (六平台原生安装与回滚覆盖：三平台完整套�
 - `ipgw-legacy`（1.x 兼容 CLI）
 - `LICENSE`、`bundle-manifest.json` 与内部 `SHA256SUMS`
 
-同时在 `release/` 根目录产出 `install.sh`、`install.ps1` 与顶层 `SHA256SUMS`。安装器在离线核验 SHA-256 后原子切换 `active` 指向，失败自动回滚。
+同时在 `release/` 根目录产出 `install.sh`、`install.ps1` 与顶层 `SHA256SUMS`。内外两份校验清单均对原始文件字节计算 SHA-256，摘要与文件名之间固定为两个空格，以兼容 Git Bash 与 Linux 构建环境。安装器在离线核验 SHA-256 后原子切换 `active` 指向，失败自动回滚。
 
 ## CLI / SDK 发布步骤
 
