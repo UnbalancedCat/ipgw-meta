@@ -9,7 +9,10 @@ export const categories = {
 };
 export type Kind = keyof typeof categories;
 export const kinds = Object.keys(categories) as Kind[];
-export type Retention = Partial<Record<Kind, number>>;
+export const historyLabels = { ...categories, daily: "每日流量" };
+export type HistoryKind = keyof typeof historyLabels;
+export const historyKinds = Object.keys(historyLabels) as HistoryKind[];
+export type Retention = Partial<Record<HistoryKind, number>>;
 export type Policy = {
   revision: string;
   months: Retention;
@@ -53,7 +56,7 @@ export type Job = {
   account: string;
   id: string;
   state: string;
-  kind: Kind;
+  kind: HistoryKind;
   page: number;
   count: number;
   full: boolean;

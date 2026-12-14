@@ -216,3 +216,24 @@ test("zero payments, known gaps and unqueried months remain distinguishable", ()
   assert.equal(months[3].value, -500);
   assert.equal(paymentMonths(2026, rows, undefined, "2026-05-01")[2].unknown, true);
 });
+
+test("daily totals preserve reported zeroes and mark mixed weeks and monthly progress", () => {
+  const data = [
+    { ...sample("2024-01-01", 0), source: "official" },
+    { ...sample("2024-01-02", 7), source: "usage" },
+    { ...sample("2024-01-04", 8), source: "official" },
+    { ...sample("2024-02-01", 5), source: "official" },
+  ];
+  const [day, week, month] = ["day", "week", "cumulative"].map((mode) =>
+    annualCalendar(2024, data, mode, "2024-02-01"),
+  );
+  assert.equal(day[0].value, 0);
+  assert.equal(day[0].sample.source, "official");
+  assert.equal(week[0].value, 15);
+  assert.equal(week[0].mixed, true);
+  assert.equal(month[1].value, 7);
+  assert.equal(month[1].mixed, true);
+  assert.equal(month[3].value, undefined);
+  assert.equal(month[31].value, 5);
+  assert.equal(month[31].mixed, false);
+});

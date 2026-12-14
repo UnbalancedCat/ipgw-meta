@@ -11,7 +11,9 @@ import {
   type Vault,
   type Retention,
   type Account,
-  type Kind,
+  type HistoryKind,
+  historyKinds,
+  historyLabels,
 } from "../lib/vault";
 import { campusTime } from "../lib/history";
 import { formatFileSize } from "../lib/utils";
@@ -103,18 +105,18 @@ function Editor({
       },
     });
   }
-  function clear(k?: Kind) {
+  function clear(k?: HistoryKind) {
     update(
       "clear",
       "清空 " +
         x.user +
         " 的" +
-        (k ? categories[k] : "全部历史") +
+        (k ? historyLabels[k] : "全部历史") +
         "？将停止当前同步，保留保存设置。手动拉取全部可重新获取官网仍有的记录。",
       { filter: { kind: k ?? "" } },
     );
   }
-  const removed = kinds.filter(
+  const removed = historyKinds.filter(
     (k) =>
       p.months[k] != null &&
       (months[k] == null || (months[k] !== 0 && (p.months[k] === 0 || months[k]! < p.months[k]!))),
@@ -141,7 +143,7 @@ function Editor({
       {!p.archived && (
         <>
           <div className="divide-y divide-border">
-            {kinds.map((k) => (
+            {historyKinds.map((k) => (
               <div key={k} className={row + " py-2.5"}>
                 <label className={row + " mr-auto"}>
                   <input
@@ -149,17 +151,17 @@ function Editor({
                     checked={months[k] != null}
                     onChange={(e) => {
                       const next = { ...months };
-                      if (e.target.checked) next[k] = 24;
+                      if (e.target.checked) next[k] = k === "daily" ? 12 : 24;
                       else delete next[k];
                       set(next);
                       if (!Object.keys(next).length) setAuto(false);
                     }}
                   />
-                  保存{categories[k]}
+                  保存{historyLabels[k]}
                 </label>
                 {months[k] != null && (
                   <select
-                    aria-label={categories[k] + "保留期"}
+                    aria-label={historyLabels[k] + "保留期"}
                     value={months[k]}
                     onChange={(e) => set({ ...months, [k]: Number(e.target.value) })}
                   >
@@ -220,7 +222,7 @@ function Editor({
             {auto && (
               <p className="text-muted-foreground">
                 仅使用 env 或受限文件中的 CAS
-                密码。应用运行时同步上网明细与套餐快照，账单和缴费每日检查。不会唤醒退出的应用。
+                密码。仅同步已开启保存的类别。上网明细与套餐快照按间隔更新，官方每日流量、账单和缴费每天最多自动更新一次。应用退出后暂停。
               </p>
             )}
             {p.pause ? (
@@ -242,11 +244,14 @@ function Editor({
                     x.user +
                     " 的历史设置？" +
                     (count > 0 ? "将纳入本窗口 " + count + " 条记录。" : "") +
-                    (enabled
-                      ? "已开启类别将包含本窗口记录，可能含 IP、上下线时间、账单号、金额及余额。"
+                    (months.daily != null ? "每日流量仅保存官方日期、用量和查询时间。" : "") +
+                    (months.usage != null ? "上网明细包含 IP 和上下线时间。" : "") +
+                    (months.bills != null || months.recharges != null
+                      ? "账单或缴费记录包含编号与金额。"
                       : "") +
+                    (months.snapshots != null ? "快照可能包含套餐费用和余额。" : "") +
                     (removed.length
-                      ? "立即删除超出范围的数据（" + removed.map((k) => categories[k]).join("、") + "）。"
+                      ? "立即删除超出范围的数据（" + removed.map((k) => historyLabels[k]).join("、") + "）。"
                       : "") +
                     (auto ? "授权 " + profile + " 按上述间隔使用配置的 CAS 密码查询自助服务。" : ""),
                   { months, auto, profile, hours: auto ? hours : p.hours, consent: auto },

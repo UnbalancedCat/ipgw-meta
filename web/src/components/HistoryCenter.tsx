@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronUp, Download, Info, RefreshCw, History, X } from "lucide-react";
 import {
   categories,
+  historyKinds,
+  historyLabels,
   kinds,
   postHistory,
   download,
@@ -155,9 +157,9 @@ function AccountHistory({
             <strong>{action === "full" ? "拉取全部历史" : "刷新最新"}</strong>
             <select aria-label="同步范围" value={scope} onChange={(e) => setScope(e.target.value)}>
               <option value="">全部类别</option>
-              {kinds.map((k) => (
+              {historyKinds.map((k) => (
                 <option key={k} value={k}>
-                  {categories[k]}
+                  {k === "usage" ? "上网明细与每日流量" : historyLabels[k]}
                 </option>
               ))}
             </select>
@@ -168,8 +170,9 @@ function AccountHistory({
           </p>
           <p className="text-muted-foreground">
             {action === "full"
-              ? "逐页获取官网仍可见的记录，可能重新获取清空过的数据。"
+              ? "获取官网仍可见的记录，可能重新获取清空过的数据。"
               : "合并最近的记录，保留已加载历史。"}
+            {(!scope || scope === "daily" || scope === "usage") && "每日流量以官网提供的日期为限。"}
             未开启保存的类别仅在当前窗口可见。
           </p>
           <div className={header}>
@@ -212,6 +215,7 @@ export function HistoryView({
   const [month, setMonth] = useState(campusDay(new Date()).slice(0, 7));
   const [source, setSource] = useState(usage ? "combined" : snap ? "package" : "");
   const [stats, setStats] = useState<Stats>();
+  const official = usage && stats?.sources ? stats.sources.filter((v) => v.source === "official") : [];
   const [filter, set] = useState<Filter>({ kind, page: 1, size: 10, source: snap ? source : "" });
   const [details, setDetails] = useState<{ records: HistoryRow[]; total: number }>();
   const [error, setError] = useState("");
@@ -333,14 +337,17 @@ export function HistoryView({
               onChange={(e) => {
                 const value = e.target.value;
                 setSource(value);
-                setStats(undefined);
-                setCompare([]);
-                update({ source: snap ? value : "", from: "", to: "" });
+                if (snap) {
+                  setStats(undefined);
+                  setCompare([]);
+                  update({ source: value, from: "", to: "" });
+                }
               }}
             >
               {usage ? (
                 <>
                   <option value="combined">综合</option>
+                  <option value="official">官方统计</option>
                   <option value="usage">明细小计</option>
                   <option value="estimates">快照估算</option>
                 </>
@@ -416,16 +423,21 @@ export function HistoryView({
         {info && (
           <div className="text-muted-foreground leading-relaxed">
             {usage
-              ? "按校园时间的下线日汇总。综合模式逐日优先明细，其次套餐、网关估算，来源不相加。月累计每月 1 日重置，缺日后留空。"
+              ? "综合模式每天只取一项，依次为官方统计、按下线日汇总的明细、套餐估算、网关估算。月累计每月 1 日重置，缺日后留空。"
               : snap
                 ? "每月 1 日重新计量。不同来源、跨月或计数回退时不连线。"
                 : money
                   ? "按校园自然月汇总，保留金额正负号。未覆盖的月份显示空位。"
                   : "每笔按结算日期展示，同月可有多笔。"}
+            {official.length > 0 && (
+              <div>
+                官方统计 {official[0].date} 至 {official[official.length - 1].date} · {official.length} 天
+              </div>
+            )}
             {stats?.coverage && (
               <>
                 {" "}
-                最近同步 {campusTime(new Date(stats.coverage.updated * 1000))} ·{" "}
+                {usage ? "明细同步" : "最近同步"} {campusTime(new Date(stats.coverage.updated * 1000))} ·{" "}
                 {stats.coverage.complete ? "已到官网末页" : "部分记录"}
               </>
             )}
@@ -443,7 +455,7 @@ export function HistoryView({
             <TrafficHeatmap
               key={year}
               points={stats.points}
-              alternatives={stats.sources}
+              alternatives={source === "combined" ? stats.sources : []}
               year={year}
               mode={mode}
               onChoose={choose}
@@ -716,7 +728,8 @@ export function SyncIndicator({ vault }: { vault: Vault }) {
         active.map((j) => (
           <div key={j.id} className={header}>
             <span>
-              {vault.accounts[j.account].user} · {categories[j.kind]} · 第 {j.page || 1} 页
+              {vault.accounts[j.account].user} · {historyLabels[j.kind]}
+              {j.kind !== "daily" && " · 第 " + (j.page || 1) + " 页"}
             </span>
             <button
               className="v-btn"

@@ -4,7 +4,12 @@ import { campusDay } from "../lib/history";
 import type { Point } from "../lib/vault";
 import { formatBytes } from "../lib/utils";
 const weekdays = ["一", "二", "三", "四", "五", "六", "日"];
-const sources: Record<string, string> = { usage: "明细小计", gateway: "网关估算", package: "套餐估算" };
+const sources: Record<string, string> = {
+  official: "官方统计",
+  usage: "明细小计",
+  gateway: "网关估算",
+  package: "套餐估算",
+};
 type Props = {
   points: Point[];
   alternatives: Point[];
@@ -32,10 +37,10 @@ export function TrafficHeatmap({ points, alternatives, year, mode, onChoose }: P
   const week = mode === "week";
   useLayoutEffect(() => {
     const el = container.current;
-    if (!el) return;
+    if (!el || date) return;
     const i = cells.findIndex((c) => c.date === fallback);
     el.scrollLeft = Math.max(0, Math.floor(i / 7) * 17 - el.clientWidth * 0.75);
-  }, [year, fallback]);
+  }, [year, fallback, date]);
   const alternative = alternatives.filter(
     (p) => p.date === active.date && p.source !== active.sample?.source,
   );
@@ -47,9 +52,10 @@ export function TrafficHeatmap({ points, alternatives, year, mode, onChoose }: P
         <span>{label(active)}</span>
         <span>
           {week || mode === "cumulative"
-            ? active.count + " / " + active.expected + " 天"
+            ? active.count + " / " + active.expected + " 天" + (active.mixed ? " · 含小计或估算" : "")
             : active.sample
-              ? sources[active.sample.source ?? "usage"] + " · " + active.sample.count + " 笔"
+              ? sources[active.sample.source ?? "usage"] +
+                (active.sample.source === "usage" ? " · " + active.sample.count + " 笔" : "")
               : active.date > today
                 ? ""
                 : "无记录"}

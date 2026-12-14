@@ -160,21 +160,25 @@ export function annualCalendar(
   );
   const cells = [];
   let sum = 0,
-    known = 0;
+    known = 0,
+    official = 0;
   for (let w = monday(start); w <= Date.parse(end); w += 7 * DAY) {
     const from = iso(Math.max(w, Date.parse(start))),
       to = iso(Math.min(w + 6 * DAY, Date.parse(end)));
     const dates = Array.from({ length: 7 }, (_, i) => iso(w + i * DAY));
     const available = dates.flatMap((d) => (days.has(d) ? [days.get(d)!] : []));
     const total = available.reduce((s, p) => s + p.value, 0);
+    const reported = available.filter((p) => p.source === "official").length;
     for (const date of dates) {
       const inside = date >= start && date <= end;
       const sample = days.get(date);
       if (date.endsWith("-01")) {
         sum = 0;
         known = 0;
+        official = 0;
       }
       if (sample) {
+        if (sample.source === "official") official++;
         sum += sample.value;
         known++;
       }
@@ -206,6 +210,7 @@ export function annualCalendar(
         sample,
         from: week ? from : cumulative ? date.slice(0, 8) + "01" : date,
         to: week ? to : date,
+        mixed: week ? reported > 0 && reported < count : cumulative && official > 0 && official < count,
         partial: count < expected || Boolean(week ? available.some((v) => v.partial) : sample?.partial),
       });
     }
