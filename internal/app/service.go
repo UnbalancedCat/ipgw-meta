@@ -91,6 +91,7 @@ type DashboardSession interface {
 	AccountSummary(context.Context) (ipgw.AccountSummary, error)
 	KickSessions(context.Context, []string) (ipgw.SessionKickResult, error)
 	KickAllSessions(context.Context) (ipgw.SessionKickResult, error)
+	ListDailyTraffic(context.Context) ([]ipgw.DailyTraffic, error)
 	ListUsageHistory(context.Context, ipgw.PageRequest) ([]ipgw.UsageRecord, error)
 	ListBills(context.Context, ipgw.PageRequest) ([]ipgw.BillRecord, error)
 	ListRecharges(context.Context, ipgw.PageRequest) ([]ipgw.RechargeRecord, error)

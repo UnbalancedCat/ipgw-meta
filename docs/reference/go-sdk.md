@@ -42,7 +42,9 @@ func (s *DashboardSession) Refresh(context.Context) error
 func (s *DashboardSession) Close() error
 ```
 
-上网热力图使用 `ListUsageHistory` 已返回的分页明细，按校园时间的下线日计算小计。官方按天统计尚未核实单位。内部解析器只读取静态日期和原始数值，不执行页面脚本，也不向 SDK、CLI 或 WebUI 提供未经确认的字节数。
+`client.ListDailyTraffic(ctx, auth)` 或已打开的 `session.ListDailyTraffic(ctx)` 返回 `[]ipgw.DailyTraffic`。每项含校园自然日 `Date`（`YYYY-MM-DD`，UTC+8）与 `TrafficBytes`（`int64`）。一次只读请求取得自助服务 `/statistic/index` 当前提供的日期，无分页或补齐。明确的零保留，缺日不推算。已有会话可接着查询 `ListUsageHistory` 等明细，无需再次认证。
+
+2026-12-15 对照同一范围的官方月统计，14 个日值之和乘 1000 与月字节数完全一致。按天数值以十进制 kB 解析，使用十进制定点换算，避免浮点误差。只读取静态 JSON，不执行页面脚本。重复日期、负数、非整字节或格式不匹配时返回 `protocol_changed`。客户端不额外查询月统计。
 
 `NewClient` 不访问网络。SDK 不读取 profile 或配置文件、不选择 keyring、不渲染 CLI，也不持有全局状态。调用者提供的 RoundTripper 不得被修改；认证 Cookie Jar 和 redirect policy 按操作隔离。
 

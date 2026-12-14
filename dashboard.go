@@ -480,7 +480,10 @@ func (s *DashboardSession) fetchLogPageLocked(ctx context.Context, path string, 
 	query.Set("page", strconv.Itoa(page))
 	query.Set("per-page", dashboardLogPerPage)
 	target.RawQuery = query.Encode()
+	return s.fetchReportLocked(ctx, target)
+}
 
+func (s *DashboardSession) fetchReportLocked(ctx context.Context, target *url.URL) ([]byte, error) {
 	authRedirect := false
 	httpClient := s.client.newHTTPClient(s.client.dashboardHomeRedirectPolicy(&authRedirect))
 	httpClient.Jar = s.jar
