@@ -64,6 +64,7 @@ type Options struct {
 
 type Server struct {
 	archive        archive
+	history        historyManager
 	trendKey       string
 	opts           Options
 	build          buildMetadata
@@ -208,6 +209,8 @@ func (s *Server) StartAndServe(ctx context.Context) error {
 }
 
 func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
+	stopHistory := s.serveHistory(ctx)
+	defer stopHistory()
 	s.keepAlive.Start(ctx)
 	defer s.keepAlive.Stop()
 
@@ -250,6 +253,7 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/auth/session", s.handleAuthSessionDelete)
 
 	// Protected API endpoints
+	mux.Handle(historyPrefix, s.requireAuth(http.HandlerFunc(s.handleHistory)))
 	mux.Handle("GET /api/v1/events", s.requireAuth(http.HandlerFunc(s.handleEvents)))
 	mux.Handle("GET /api/v1/activities", s.requireAuth(http.HandlerFunc(s.handleActivities)))
 	mux.Handle("GET /api/v1/status", s.requireAuth(http.HandlerFunc(s.handleStatus)))

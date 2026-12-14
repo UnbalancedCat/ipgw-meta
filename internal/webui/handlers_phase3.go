@@ -173,6 +173,7 @@ func (s *Server) handleAccountUsage(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, errStatus, errCode, errMsg, false)
 		return
 	}
+	capture := s.prepareCapture(r, opts.Profile)
 	dash, err := s.opts.Gateway.OpenDashboard(r.Context(), opts)
 	if err != nil {
 		st, code, msg, retryable := httpStatusForError(err)
@@ -187,6 +188,7 @@ func (s *Server) handleAccountUsage(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, st, code, msg, retryable)
 		return
 	}
+	capture(records, dash)
 	writeOKJSON(w, http.StatusOK, map[string]any{"page": page, "records": records})
 }
 
@@ -213,6 +215,7 @@ func (s *Server) handleAccountBills(w http.ResponseWriter, r *http.Request) {
 		opts.BindIP = scope.bind
 	}
 	before, loadErr := s.updateHistory(scope, nil)
+	capture := s.prepareCapture(r, opts.Profile)
 	dash, err := s.opts.Gateway.OpenDashboard(r.Context(), opts)
 	if err != nil {
 		st, code, msg, retryable := httpStatusForError(err)
@@ -247,6 +250,7 @@ func (s *Server) handleAccountBills(w http.ResponseWriter, r *http.Request) {
 	if loadErr != nil {
 		data["history_warning"] = "本地趋势未更新，请重新检查保存设置或存储权限。"
 	}
+	capture(records, dash)
 	writeOKJSON(w, http.StatusOK, data)
 }
 
@@ -261,6 +265,7 @@ func (s *Server) handleAccountRecharges(w http.ResponseWriter, r *http.Request) 
 		writeErrorJSON(w, errStatus, errCode, errMsg, false)
 		return
 	}
+	capture := s.prepareCapture(r, opts.Profile)
 	dash, err := s.opts.Gateway.OpenDashboard(r.Context(), opts)
 	if err != nil {
 		st, code, msg, retryable := httpStatusForError(err)
@@ -275,6 +280,7 @@ func (s *Server) handleAccountRecharges(w http.ResponseWriter, r *http.Request) 
 		writeErrorJSON(w, st, code, msg, retryable)
 		return
 	}
+	capture(records, dash)
 	writeOKJSON(w, http.StatusOK, map[string]any{"page": page, "records": records})
 }
 

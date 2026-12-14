@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/UnbalancedCat/ipgw-meta/internal/config"
@@ -19,12 +20,12 @@ import (
 // A single in-memory connection owns window-local results. Only the attached
 // private database survives a restart. Never keep it locked during network I/O.
 type archive struct {
-	once     sync.Once
-	mem      *sql.DB
-	err      error
-	mu       sync.Mutex
-	migrated bool
-	warning  string
+	once      sync.Once
+	mem       *sql.DB
+	err       error
+	mu        sync.Mutex
+	migrated  bool
+	temporary atomic.Bool
 }
 type policy struct {
 	User     string            `json:"user,omitempty"`
@@ -123,7 +124,9 @@ func (s *Server) historyTx(create bool, fn func(*sql.Tx) error) error {
 		a.mem.SetMaxOpenConns(1)
 		_, a.err = a.mem.Exec(`PRAGMA temp_store=MEMORY; PRAGMA busy_timeout=3500;
    CREATE TABLE staged(` + columns + `,win TEXT,expires INTEGER,PRIMARY KEY(win,a,k,id)) WITHOUT ROWID;
-   CREATE INDEX expiry ON staged(expires);`)
+   CREATE INDEX expiry ON staged(expires);
+    CREATE TABLE window_coverage(win TEXT,a TEXT,k TEXT,body TEXT,expires INTEGER,PRIMARY KEY(win,a,k));
+    CREATE TABLE closed_windows(win TEXT PRIMARY KEY,expires INTEGER);`)
 	})
 	if a.err != nil {
 		return a.err
@@ -132,6 +135,13 @@ func (s *Server) historyTx(create bool, fn func(*sql.Tx) error) error {
 	defer a.mu.Unlock()
 	path := s.historyPath()
 	legacy := s.legacyPath()
+	if a.temporary.Load() {
+		if create {
+			return errInvalidHistory
+		}
+		path = ""
+		legacy = ""
+	}
 	if !a.migrated && legacy != "" {
 		if st, err := os.Lstat(legacy); err == nil {
 			if !st.Mode().IsRegular() || st.Size() > 1<<20 {
@@ -177,6 +187,9 @@ func (s *Server) historyTx(create bool, fn func(*sql.Tx) error) error {
 		}
 	}
 	if _, err = c.ExecContext(ctx, "PRAGMA vault.secure_delete=ON; DELETE FROM staged WHERE expires < ?", time.Now().Unix()); err != nil {
+		return err
+	}
+	if _, err = c.ExecContext(ctx, "DELETE FROM window_coverage WHERE expires<?; DELETE FROM closed_windows WHERE expires<?", time.Now().Unix(), time.Now().Unix()); err != nil {
 		return err
 	}
 	tx, err := c.BeginTx(ctx, nil)
@@ -246,7 +259,13 @@ func pruneRecords(tx *sql.Tx, a string, p policy, now time.Time) error {
 			continue
 		}
 		if n > 0 {
-			if _, err := tx.Exec("DELETE FROM vault.records WHERE a=? AND k=? AND d<?", a, k, cutoff(n, now)); err != nil {
+			// Malformed legacy dates stay visible in details, but cannot bypass expiry.
+			if k == "bills" {
+				if _, err := tx.Exec("DELETE FROM vault.records WHERE a=? AND k=? AND d='' AND date(json_extract(data,'$.observed')/1000,'unixepoch','+8 hours')<?", a, k, cutoff(n, now)); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.Exec("DELETE FROM vault.records WHERE a=? AND k=? AND d<>'' AND d<?", a, k, cutoff(n, now)); err != nil {
 				return err
 			}
 		}
@@ -365,7 +384,22 @@ func (s *Server) reconcileHistory() {
 			if err != nil {
 				return err
 			}
+			if len(p.Months) > 0 {
+				if err = pruneRecords(tx, id, p, time.Now()); err != nil {
+					return err
+				}
+			}
+			if p.Auto && p.Pause == "" && p.Binding != sourceBinding(p.Profile, cfg.Profiles[p.Profile]) {
+				p.Pause = "同步来源已变化，请重新授权"
+				p.Revision = rand.Text()
+				if err = savePolicy(tx, id, p); err != nil {
+					return err
+				}
+			}
 			if !live[id] && !p.Archived && p.User != "" {
+				if _, err = tx.Exec("DELETE FROM staged WHERE a=?; DELETE FROM window_coverage WHERE a=?; DELETE FROM vault.jobs WHERE a=?", id, id, id); err != nil {
+					return err
+				}
 				p.Archived = true
 				p.Auto = false
 				p.Binding = ""

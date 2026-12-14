@@ -485,7 +485,11 @@ func (s *DashboardSession) fetchLogPageLocked(ctx context.Context, path string, 
 	httpClient := s.client.newHTTPClient(s.client.dashboardHomeRedirectPolicy(&authRedirect))
 	httpClient.Jar = s.jar
 
-	data, _, err := s.client.doDashboardRequest(ctx, httpClient, http.MethodGet, target, nil, "", htmlResponseLimit, "dashboard_log")
+	data, resp, err := s.client.doDashboardRequest(ctx, httpClient, http.MethodGet, target, nil, "", htmlResponseLimit, "dashboard_log")
+	if resp != nil && resp.StatusCode == http.StatusTooManyRequests {
+		delay := dashboardRetryDelay(resp.Header.Get("Retry-After"), s.client.now())
+		return nil, &Error{Code: CodeNetwork, Message: "dashboard page rate limited", Retryable: true, Cause: dashboardThrottle(delay)}
+	}
 	if authRedirect {
 		return nil, newError(CodeAuthentication, "dashboard session requires authentication", false, nil)
 	}
@@ -1137,4 +1141,20 @@ func toPublicError(err error) *Error {
 		return &cloned
 	}
 	return newError(CodeOf(err), "operation failed", false, err)
+}
+
+// Limit hints are normalized at the protocol boundary. Never include the
+// server's header or response text in an error returned to callers.
+type dashboardThrottle time.Duration
+
+func (d dashboardThrottle) Error() string             { return "dashboard page rate limited" }
+func (d dashboardThrottle) RetryAfter() time.Duration { return time.Duration(d) }
+func dashboardRetryDelay(value string, now time.Time) time.Duration {
+	if seconds, err := strconv.ParseInt(strings.TrimSpace(value), 10, 32); err == nil && seconds > 0 {
+		return min(24*time.Hour, time.Duration(seconds)*time.Second)
+	}
+	if t, err := http.ParseTime(value); err == nil && t.After(now) {
+		return min(24*time.Hour, t.Sub(now))
+	}
+	return time.Minute
 }

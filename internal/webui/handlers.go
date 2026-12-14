@@ -179,6 +179,7 @@ func (s *Server) handleAuthSessionCreate(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleAuthSessionDelete(w http.ResponseWriter, r *http.Request) {
+	s.releaseWindow(windowID(r))
 	if c, err := r.Cookie(sessionCookieName); err == nil {
 		s.auth.deleteSession(c.Value)
 	}
@@ -893,6 +894,7 @@ func (s *Server) handleAccountSummary(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, errStatus, errCode, errMsg, false)
 		return
 	}
+	capture := s.prepareCapture(r, opts.Profile)
 	dash, err := s.opts.Gateway.OpenDashboard(r.Context(), opts)
 	if err != nil {
 		st, code, msg, retryable := httpStatusForError(err)
@@ -907,6 +909,7 @@ func (s *Server) handleAccountSummary(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, st, code, msg, retryable)
 		return
 	}
+	capture(summary, dash)
 	writeOKJSON(w, http.StatusOK, summary)
 }
 

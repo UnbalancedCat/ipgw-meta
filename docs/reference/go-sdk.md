@@ -163,3 +163,5 @@ Observer 只接收封闭 Event：operation started/finished、protocol discovere
 `DashboardSession.TrafficSnapshot(ctx)` 复用已校验的套餐观测并保留显示单位和小数位。`Status.TrafficSnapshot()` 仅在在线、账号明确且有读数时返回快照，网关显示精度未知。`BillingMonth(t)` 按 UTC+8 每月 1 日零点换月。
 
 `CompareTrafficSnapshots(a, b)` 可离线比较同账号、同来源、同计费月的正序读数。负数、倒序、周期不符或计数下降返回错误。`TrafficDelta.Increase` 为观测字节差，受舍入、延迟和账号多设备使用影响。零表示未观察到变化。账号标识只用于匹配，仍属于私人数据。CLI 的独立快照命令尚未提供。
+
+自助服务历史分页若收到 HTTP 429，返回可重试的 `network` 错误。调用者可用 `errors.As` 提取 `interface{ RetryAfter() time.Duration }` 读取建议等待时间，最长 24 小时，缺失或无效时为 1 分钟。SDK 不自动重复认证。

@@ -1,0 +1,432 @@
+package webui
+
+import (
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	ipgw "github.com/UnbalancedCat/ipgw-meta"
+	"github.com/UnbalancedCat/ipgw-meta/internal/config"
+)
+
+const historyPrefix = "/api/v1/account/history/"
+
+type historyRequest struct {
+	Account  string         `json:"account"`
+	Revision string         `json:"revision"`
+	Action   string         `json:"action"`
+	Filter   historyFilter  `json:"filter"`
+	Months   map[string]int `json:"months"`
+	Auto     bool           `json:"auto"`
+	Hours    int            `json:"hours"`
+	Profile  string         `json:"profile"`
+	Consent  bool           `json:"consent"`
+	Password string         `json:"password"`
+	Full     bool           `json:"full"`
+	First    string         `json:"first"`
+	Second   string         `json:"second"`
+}
+type historyAccount struct {
+	ID       string      `json:"id"`
+	User     string      `json:"user"`
+	Profiles []string    `json:"profiles"`
+	Policy   policy      `json:"policy"`
+	Count    int         `json:"count"`
+	Reduced  int         `json:"reduced"`
+	Recent   *historyRow `json:"recent,omitempty"`
+}
+
+var errParams = errors.New("invalid history action")
+
+func windowID(r *http.Request) string {
+	id := r.Header.Get("X-History-Window")
+	if len(id) < 16 || len(id) > 100 {
+		return ""
+	}
+	return digest("window", id)
+}
+func (s *Server) historyAccounts(win string) (map[string]historyAccount, error) {
+	cfg, _, err := s.opts.Store.Load()
+	if err != nil {
+		return nil, err
+	}
+	accounts := map[string]historyAccount{}
+	for name, p := range cfg.Profiles {
+		a := accountKey(p.Username)
+		x := accounts[a]
+		x.User = p.Username
+		x.ID = a
+		x.Profiles = append(x.Profiles, name)
+		sort.Strings(x.Profiles)
+		accounts[a] = x
+	}
+	err = s.historyTx(false, func(tx *sql.Tx) error {
+		rows, e := tx.Query("SELECT a,json_extract(body,'$.user') FROM vault.accounts WHERE json_extract(body,'$.user') IS NOT NULL")
+		if e != nil {
+			return e
+		}
+		for rows.Next() {
+			var a, u string
+			if e = rows.Scan(&a, &u); e != nil {
+				rows.Close()
+				return e
+			}
+			x := accounts[a]
+			x.ID = a
+			x.User = u
+			accounts[a] = x
+		}
+		if e = rows.Close(); e != nil {
+			return e
+		}
+		for a, x := range accounts {
+			if x.Policy, e = getPolicy(tx, a); e != nil {
+				return e
+			}
+			if e = tx.QueryRow("SELECT count(*) FROM vault.records WHERE a=?", a).Scan(&x.Count); e != nil {
+				return e
+			}
+			if e = tx.QueryRow("SELECT coalesce(sum(json_array_length(body,'$.points')),0) FROM vault.reduced WHERE json_extract(body,'$.account')=?", a).Scan(&x.Reduced); e != nil {
+				return e
+			}
+			var raw string
+			if e = tx.QueryRow(`SELECT data FROM (SELECT data,stamp FROM vault.records WHERE a=? AND k='snapshots' AND src='package' UNION ALL SELECT data,stamp FROM staged WHERE a=? AND win=? AND k='snapshots' AND src='package') ORDER BY stamp DESC LIMIT 1`, a, a, win).Scan(&raw); e == nil {
+				if json.Unmarshal([]byte(raw), &x.Recent) != nil {
+					return errInvalidHistory
+				}
+			} else if !errors.Is(e, sql.ErrNoRows) {
+				return e
+			}
+			accounts[a] = x
+		}
+		return nil
+	})
+	return accounts, err
+}
+func sourceBinding(name string, p config.Profile) string {
+	return digest(name, p.Username, p.Network.BindIP, string(p.Credential.Provider), p.Credential.Reference)
+}
+func unattended(p config.Profile) bool {
+	return p.Credential.Provider == config.ProviderEnv || p.Credential.Provider == config.ProviderFile
+}
+
+func (s *Server) changeHistory(op, win string, x historyAccount, r historyRequest) error {
+	a := x.ID
+	if r.Revision == "" {
+		return errParams
+	}
+	return s.historyTx(true, func(tx *sql.Tx) error {
+		p, err := getPolicy(tx, a)
+		if err != nil {
+			return err
+		}
+		if p.Revision != r.Revision {
+			return errHistoryChanged
+		}
+		now := time.Now()
+		switch op {
+		case "settings":
+			if r.Months == nil || r.Hours < 1 || r.Hours > 168 || p.Archived {
+				return errParams
+			}
+			for k, n := range r.Months {
+				if !validKind(k) || !(validRetention(n) || n == 36 || n == 48 || n == 0) {
+					return errParams
+				}
+			}
+			if r.Auto {
+				cfg, _, e := s.opts.Store.Load()
+				if e != nil {
+					return e
+				}
+				src, exists := cfg.Profiles[r.Profile]
+				if !exists || src.Username != x.User || !unattended(src) || len(r.Months) == 0 || !r.Consent {
+					return errParams
+				}
+				b := sourceBinding(r.Profile, src)
+				if !p.Auto || b != p.Binding || p.Pause != "" {
+					p.Next = now.Unix()
+					p.Daily = 0
+				}
+				p.Profile = r.Profile
+				p.Binding = b
+			} else {
+				p.Profile = ""
+				p.Binding = ""
+				p.Next = 0
+			}
+			p.Hours = r.Hours
+			p.Auto = r.Auto
+			p.Pause = ""
+			p.Failures = 0
+			for _, k := range kinds {
+				_, was := p.Months[k]
+				n, enabled := r.Months[k]
+				if !enabled && was {
+					if _, err = tx.Exec("DELETE FROM window_coverage WHERE a=? AND k=?", a, k); err != nil {
+						return err
+					}
+					if k == "bills" {
+						if _, err = tx.Exec("DELETE FROM vault.reduced WHERE json_extract(body,'$.account')=?", a); err != nil {
+							return err
+						}
+					}
+					p.Since[k] = stamp(now)
+					if _, err = tx.Exec("DELETE FROM staged WHERE a=? AND k=?", a, k); err != nil {
+						return err
+					}
+					if _, err = tx.Exec("DELETE FROM vault.coverage WHERE a=? AND k=?", a, k); err != nil {
+						return err
+					}
+				}
+				if enabled && !was && win != "" {
+					if _, err = tx.Exec(`INSERT OR IGNORE INTO vault.records SELECT a,k,id,d,stamp,value,num,ip,src,data FROM staged WHERE win=? AND a=? AND k=? AND d>=? AND stamp>?`, win, a, k, cutoff(n, now), p.Since[k]); err != nil {
+						return err
+					}
+				}
+				if enabled {
+					if _, err = tx.Exec("DELETE FROM staged WHERE a=? AND k=? AND (d<? OR EXISTS(SELECT 1 FROM vault.records v WHERE v.a=staged.a AND v.k=staged.k AND v.id=staged.id))", a, k, cutoff(n, now)); err != nil {
+						return err
+					}
+					if !was && win != "" {
+						if _, err = tx.Exec("INSERT OR REPLACE INTO vault.coverage SELECT a,k,body FROM window_coverage WHERE win=? AND a=? AND k=?", win, a, k); err != nil {
+							return err
+						}
+					}
+				}
+			}
+			p.Months = r.Months
+			if len(p.Months) > 0 {
+				p.User = x.User
+			} else {
+				p.User = ""
+			}
+			if err = pruneRecords(tx, a, p, now); err != nil {
+				return err
+			}
+		case "clear", "delete":
+			if op == "delete" && !p.Archived {
+				return errParams
+			}
+			if op == "delete" && r.Filter.Kind != "" {
+				return errParams
+			}
+			if r.Filter.Kind != "" && !validKind(r.Filter.Kind) {
+				return errParams
+			}
+			for _, k := range kinds {
+				if r.Filter.Kind != "" && k != r.Filter.Kind {
+					continue
+				}
+				for _, table := range []string{"vault.records", "staged", "vault.coverage", "window_coverage"} {
+					if _, err = tx.Exec("DELETE FROM "+table+" WHERE a=? AND k=?", a, k); err != nil {
+						return err
+					}
+				}
+				p.Since[k] = stamp(now)
+				if k == "bills" {
+					if _, err = tx.Exec("DELETE FROM vault.reduced WHERE json_extract(body,'$.account')=?", a); err != nil {
+						return err
+					}
+				}
+			}
+			if op == "delete" {
+				p = policy{Hours: 6, Months: map[string]int{}, Since: map[string]string{}}
+			}
+		case "link":
+			if len(x.Profiles) == 0 || !p.Archived {
+				return errParams
+			}
+			p.Archived = false
+			p.Auto = false
+			p.Binding = ""
+			p.Profile = ""
+		default:
+			return errParams
+		}
+		if _, err = tx.Exec("DELETE FROM vault.jobs WHERE a=?", a); err != nil {
+			return err
+		}
+		p.Revision = rand.Text()
+		return savePolicy(tx, a, p)
+	})
+}
+
+func historyError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, errInProgress):
+		writeErrorJSON(w, 409, "config", "该账号正在同步，请等待任务完成", false)
+	case errors.Is(err, errParams):
+		writeErrorJSON(w, 400, "invalid_argument", "请检查账号、数据类型、保存设置或同步来源", false)
+	case errors.Is(err, errHistoryChanged):
+		writeErrorJSON(w, 409, "config", "历史或账号已变化，请刷新后重试", false)
+	default:
+		writeErrorJSON(w, 503, "state_error", "本地历史暂不可用，请检查存储空间、权限和数据库版本", false)
+	}
+}
+func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	op := strings.TrimPrefix(r.URL.Path, historyPrefix)
+	win := windowID(r)
+	if op == "release" && r.Method == "POST" {
+		if win != "" {
+			s.releaseWindow(win)
+		}
+		writeOKJSON(w, 200, true)
+		return
+	}
+	if win == "" {
+		historyError(w, errParams)
+		return
+	}
+	if op == "accounts" && r.Method == "GET" {
+		s.reconcileHistory()
+		list, err := s.historyAccounts(win)
+		warning := ""
+		if err != nil && len(list) > 0 {
+			s.archive.temporary.Store(true)
+			list, err = s.historyAccounts(win)
+		}
+		if err != nil {
+			historyError(w, err)
+			return
+		}
+		if s.archive.temporary.Load() {
+			warning = "存储异常，当前仅支持临时查询。请检查文件和权限后重启应用。"
+		}
+		var size int64
+		if st, e := os.Stat(s.historyPath()); e == nil {
+			size = st.Size()
+		}
+		writeOKJSON(w, 200, map[string]any{"accounts": list, "bytes": size, "warning": warning})
+		return
+	}
+	if op == "sync" && r.Method == "GET" {
+		writeOKJSON(w, 200, s.historyJobs(win))
+		return
+	}
+	if r.Method != "POST" {
+		historyError(w, errParams)
+		return
+	}
+	if op == "import" {
+		s.importHistory(w, r, win)
+		return
+	}
+	var req historyRequest
+	if decodeJSONBody(r, &req) != nil || req.Account == "" {
+		historyError(w, errParams)
+		return
+	}
+	accounts, err := s.historyAccounts(win)
+	if err != nil {
+		historyError(w, err)
+		return
+	}
+	x, ok := accounts[req.Account]
+	if !ok {
+		historyError(w, errHistoryChanged)
+		return
+	}
+	var data any = true
+	switch op {
+	case "preview":
+		err = s.historyTx(false, func(tx *sql.Tx) error {
+			counts := map[string]int{}
+			for k, n := range req.Months {
+				if !validKind(k) || n < 0 || n > 48 {
+					return errParams
+				}
+				var count int
+				if e := tx.QueryRow("SELECT count(*) FROM staged WHERE win=? AND a=? AND k=? AND d>=? AND stamp>?", win, x.ID, k, cutoff(n, time.Now()), x.Policy.Since[k]).Scan(&count); e != nil {
+					return e
+				}
+				counts[k] = count
+			}
+			data = counts
+			return nil
+		})
+	case "records", "statistics", "snapshots":
+		if !validKind(req.Filter.Kind) {
+			historyError(w, errParams)
+			return
+		}
+		err = s.historyTx(false, func(tx *sql.Tx) error {
+			var e error
+			switch op {
+			case "records":
+				data, e = listRecords(tx, x.ID, win, req.Filter)
+			case "statistics":
+				data, e = statistics(tx, x.ID, win, req.Filter)
+			case "snapshots":
+				data, e = compareRows(tx, x.ID, win, req.First, req.Second)
+			}
+			return e
+		})
+	case "settings", "clear", "delete", "link":
+		err = s.changeHistory(op, win, x, req)
+		if err == nil {
+			s.stopHistory(x.ID)
+		}
+	case "sync":
+		if req.Password != "" && !s.isSecureTransport(r) {
+			historyError(w, errParams)
+			return
+		}
+		data, err = s.startHistory(x, req, win, false)
+	case "export":
+		s.exportHistory(w, x, win, req)
+		return
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		historyError(w, err)
+		return
+	}
+	writeOKJSON(w, 200, data)
+}
+func compareRows(tx *sql.Tx, a, win, first, second string) (any, error) {
+	q, args := queryRows(a, win, historyFilter{Kind: "snapshots"})
+	rs, err := tx.Query("SELECT data"+q+" AND id IN (?,?) ORDER BY stamp", append(args, first, second)...)
+	if err != nil {
+		return nil, err
+	}
+	var pair []historyRow
+	if err = scanRecordRows(rs, func(r historyRow) error { pair = append(pair, r); return nil }); err != nil {
+		return nil, err
+	}
+	if len(pair) != 2 || pair[0].Key != first {
+		return nil, errParams
+	}
+	d, err := ipgw.CompareTrafficSnapshots(pair[0].reading(a), pair[1].reading(a))
+	if err != nil {
+		return nil, errParams
+	}
+	var resets int
+	if err = tx.QueryRow("SELECT count(*) FROM (SELECT value, lag(value) OVER (ORDER BY stamp) AS prior"+q+" AND src=? AND stamp BETWEEN ? AND ?) WHERE value<prior", append(args, pair[0].Source, pair[0].At, pair[1].At)...).Scan(&resets); err != nil {
+		return nil, err
+	}
+	if resets != 0 {
+		return nil, errParams
+	}
+	return d, nil
+}
+
+func (s *Server) releaseWindow(win string) {
+	if win == "" {
+		return
+	}
+	s.stopWindow(win)
+	_ = s.historyTx(false, func(tx *sql.Tx) error {
+		_, err := tx.Exec("DELETE FROM staged WHERE win=?; DELETE FROM window_coverage WHERE win=?; INSERT OR REPLACE INTO closed_windows VALUES(?,?)", win, win, win, time.Now().Add(24*time.Hour).Unix())
+		return err
+	})
+}

@@ -31,3 +31,12 @@ func TestTrafficComparisons(t *testing.T) {
 		t.Fatal("unchanged")
 	}
 }
+
+func TestDashboardRetryDelay(t *testing.T) {
+	now := time.Now()
+	for header, want := range map[string]time.Duration{"120": 2 * time.Minute, "": time.Minute, "0": time.Minute, "999999": 24 * time.Hour} {
+		if got := dashboardRetryDelay(header, now); got != want {
+			t.Fatalf("delay %s", got)
+		}
+	}
+}

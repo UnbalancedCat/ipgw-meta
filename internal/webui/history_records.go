@@ -1,0 +1,484 @@
+package webui
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/netip"
+	"strconv"
+	"time"
+
+	ipgw "github.com/UnbalancedCat/ipgw-meta"
+	"github.com/UnbalancedCat/ipgw-meta/internal/app"
+)
+
+type historyRow struct {
+	Kind       string `json:"kind"`
+	Key        string `json:"key"`
+	Date       string `json:"date"`
+	At         string `json:"at"`
+	Value      int64  `json:"value"`
+	Number     string `json:"number,omitempty"`
+	IP         string `json:"ip,omitempty"`
+	Start      string `json:"start,omitempty"`
+	Seconds    int64  `json:"seconds,omitempty"`
+	Cost       *int64 `json:"cost,omitempty"`
+	Balance    *int64 `json:"balance,omitempty"`
+	Devices    int    `json:"devices,omitempty"`
+	Overdue    bool   `json:"overdue,omitempty"`
+	Source     string `json:"source,omitempty"`
+	Unit       string `json:"unit,omitempty"`
+	Decimals   *int   `json:"decimals,omitempty"`
+	Occurrence int    `json:"occurrence,omitempty"`
+	Observed   int64  `json:"observed"`
+	Imported   bool   `json:"imported,omitempty"`
+}
+
+func localDay(t time.Time) string { return t.In(campusTime).Format("2006-01-02") }
+func stamp(t time.Time) string    { return t.In(campusTime).Format("2006-01-02 15:04:05.000000000") }
+func money(m *ipgw.Money) *int64 {
+	if m == nil || m.Currency != "CNY" {
+		return nil
+	}
+	v := m.MinorUnits
+	return &v
+}
+func billDate(raw string) string {
+	for _, f := range []string{"2006-01", "2006-01-02", "2006-01-02 15:04", "2006-01-02 15:04:05", time.RFC3339} {
+		if t, err := time.ParseInLocation(f, raw, campusTime); err == nil {
+			return localDay(t)
+		}
+	}
+	return ""
+}
+func (r historyRow) identity() string {
+	switch r.Kind {
+	case "usage":
+		return digest(r.Start, r.At, r.IP, fmt.Sprint(r.Value), fmt.Sprint(r.Seconds), strconv.Itoa(r.Occurrence))
+	case "snapshots":
+		return digest(r.Source, r.At)
+	default:
+		return digest(r.Number, r.At)
+	}
+}
+func (r historyRow) validate() bool {
+	if !validKind(r.Kind) || r.Key != r.identity() || r.Observed <= 0 || len(r.At) > 100 || len(r.Number) > 128 || r.Seconds < 0 || r.Devices < 0 {
+		return false
+	}
+	if r.Kind == "bills" {
+		return r.Value >= 0 && r.Number != "" && r.Date == billDate(r.At)
+	}
+	t, err := time.ParseInLocation("2006-01-02 15:04:05.000000000", r.At, campusTime)
+	if err != nil || r.Date != localDay(t) {
+		return false
+	}
+	switch r.Kind {
+	case "usage":
+		_, e := netip.ParseAddr(r.IP)
+		_, st := time.ParseInLocation("2006-01-02 15:04:05.000000000", r.Start, campusTime)
+		return e == nil && st == nil && r.Start <= r.At && r.Occurrence >= 0 && r.Value >= 0
+	case "recharges":
+		return r.Number != ""
+	default:
+		return r.Value >= 0 && (r.Source == "package" || r.Source == "gateway")
+	}
+}
+func historyRows(v any) []historyRow {
+	var out []historyRow
+	add := func(r historyRow) { r.Key = r.identity(); r.Observed = time.Now().UnixMilli(); out = append(out, r) }
+	switch records := v.(type) {
+	case []ipgw.UsageRecord:
+		for _, x := range records {
+			add(historyRow{Kind: "usage", Start: stamp(x.StartedAt), At: stamp(x.EndedAt), Date: localDay(x.EndedAt), Value: x.TrafficBytes, IP: x.IP.String(), Seconds: x.DurationSeconds})
+		}
+	case []ipgw.BillRecord:
+		for _, x := range records {
+			add(historyRow{Kind: "bills", At: x.Date, Date: billDate(x.Date), Value: x.TrafficBytes, Number: x.ID, Cost: money(x.Cost), Seconds: x.DurationSeconds})
+		}
+	case []ipgw.RechargeRecord:
+		for _, x := range records {
+			if m := money(x.Amount); m != nil {
+				add(historyRow{Kind: "recharges", At: stamp(x.PaidAt), Date: localDay(x.PaidAt), Number: x.ID, Value: *m})
+			}
+		}
+	}
+	return out
+}
+
+type usageSequence struct {
+	tail   []historyRow
+	counts map[string]int
+}
+
+func (seq *usageSequence) merge(page []historyRow) []historyRow {
+	if len(page) == 0 || page[0].Kind != "usage" {
+		return page
+	}
+	if seq.counts == nil {
+		seq.counts = make(map[string]int)
+	}
+	overlap := min(len(seq.tail), len(page))
+	for ; overlap > 0; overlap-- {
+		same := true
+		for i, x := range seq.tail[len(seq.tail)-overlap:] {
+			if x.Key != page[i].Key {
+				same = false
+				break
+			}
+		}
+		if same {
+			break
+		}
+	}
+	seq.tail = append([]historyRow(nil), page...)
+	for i := range page[overlap:] {
+		r := &page[i+overlap]
+		r.Occurrence = seq.counts[r.Key]
+		seq.counts[r.Key]++
+		r.Key = r.identity()
+	}
+	return page[overlap:]
+}
+func packageRow(ctx context.Context, dash app.DashboardSession, x ipgw.AccountSummary) historyRow {
+	r := historyRow{Kind: "snapshots", Source: "package", Date: localDay(x.ObservedAt), At: stamp(x.ObservedAt), Value: x.Package.UsedTrafficBytes, Seconds: x.Package.UsedDurationSeconds, Cost: money(x.Package.PackageCost), Balance: money(x.Package.Balance), Devices: x.OnlineSessionCount, Overdue: x.Package.Overdue, Observed: x.ObservedAt.UnixMilli()}
+	if provider, ok := dash.(interface {
+		TrafficSnapshot(context.Context) (ipgw.TrafficSnapshot, error)
+	}); ok {
+		if raw, e := provider.TrafficSnapshot(ctx); e == nil && raw.ObservedAt.Equal(x.ObservedAt) {
+			r.Unit = raw.DisplayUnit
+			r.Decimals = raw.DisplayDecimals
+		}
+	}
+	r.Key = r.identity()
+	return r
+}
+func (r historyRow) reading(a string) ipgw.TrafficSnapshot {
+	t, _ := time.ParseInLocation("2006-01-02 15:04:05.000000000", r.At, campusTime)
+	return ipgw.TrafficSnapshot{Account: a, Source: r.Source, ObservedAt: t.UTC(), Bytes: r.Value, Period: ipgw.BillingMonth(t), DisplayUnit: r.Unit, DisplayDecimals: r.Decimals}
+}
+func stored(p policy, r historyRow, full bool) bool {
+	n, ok := p.Months[r.Kind]
+	if !ok {
+		return false
+	}
+	date := r.Date
+	if date == "" {
+		date = localDay(time.UnixMilli(r.Observed))
+	}
+	return date >= cutoff(n, time.Now()) && (full || r.At > p.Since[r.Kind])
+}
+
+func insertRow(tx *sql.Tx, a, win string, r historyRow, keep bool, ignore bool) error {
+	args := []any{a, r.Kind, r.Key, r.Date, r.At, r.Value, r.Number, r.IP, r.Source, encoded(r)}
+	sqlText := "INSERT OR REPLACE INTO vault.records VALUES(?,?,?,?,?,?,?,?,?,?)"
+	if ignore {
+		sqlText = "INSERT OR IGNORE INTO vault.records VALUES(?,?,?,?,?,?,?,?,?,?)"
+	}
+	if !keep {
+		if win == "" {
+			return nil
+		}
+		sqlText = "INSERT OR REPLACE INTO staged VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
+		args = append(args, win, time.Now().Add(24*time.Hour).Unix())
+	}
+	_, err := tx.Exec(sqlText, args...)
+	return err
+}
+func (s *Server) saveRows(a, rev, win string, rows []historyRow, full bool) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	return s.historyTx(false, func(tx *sql.Tx) error {
+		p, err := getPolicy(tx, a)
+		if err != nil {
+			return err
+		}
+		if p.Revision != rev || p.Archived {
+			return errHistoryChanged
+		}
+		if win != "" {
+			var closed int
+			if err = tx.QueryRow("SELECT count(*) FROM closed_windows WHERE win=?", win).Scan(&closed); err != nil {
+				return err
+			}
+			if closed != 0 {
+				win = ""
+			}
+		}
+		for _, r := range rows {
+			keep := stored(p, r, full)
+			if _, enabled := p.Months[r.Kind]; enabled && !keep {
+				continue
+			}
+			if r.Source == "gateway" {
+				var prior string
+				if err = tx.QueryRow("SELECT coalesce(max(stamp),'') FROM vault.records WHERE a=? AND k='snapshots' AND src='gateway'", a).Scan(&prior); err != nil {
+					return err
+				}
+				if prior > stamp(time.UnixMilli(r.Observed).Add(-15*time.Minute)) {
+					continue
+				}
+			}
+			if err = insertRow(tx, a, win, r, keep, false); err != nil {
+				return err
+			}
+			if keep && win != "" {
+				if _, err = tx.Exec("DELETE FROM staged WHERE win=? AND a=? AND k=? AND id=?", win, a, r.Kind, r.Key); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+type historyFilter struct {
+	Kind   string `json:"kind"`
+	From   string `json:"from"`
+	To     string `json:"to"`
+	Search string `json:"search"`
+	Source string `json:"source"`
+	Sort   string `json:"sort"`
+	Asc    bool   `json:"asc"`
+	Page   int    `json:"page"`
+	Size   int    `json:"size"`
+}
+
+func queryRows(a, win string, f historyFilter) (string, []any) {
+	query := " FROM (SELECT d,stamp,num,ip,value,id,src,data FROM vault.records WHERE a=? AND k=? UNION ALL SELECT d,stamp,num,ip,value,id,src,data FROM staged t WHERE win=? AND a=? AND k=? AND NOT EXISTS(SELECT 1 FROM vault.records r WHERE r.a=t.a AND r.k=t.k AND r.id=t.id)) WHERE 1=1"
+	args := []any{a, f.Kind, win, a, f.Kind}
+	for _, x := range []struct{ stmt, field string }{{"d>=?", f.From}, {"d<=?", f.To}, {"src=?", f.Source}, {"instr(ip||num,?)>0", f.Search}} {
+		if x.field != "" {
+			query += " AND " + x.stmt
+			args = append(args, x.field)
+		}
+	}
+	return query, args
+}
+func scanRecordRows(rows *sql.Rows, visit func(historyRow) error) error {
+	defer rows.Close()
+	for rows.Next() {
+		var raw string
+		var r historyRow
+		if err := rows.Scan(&raw); err != nil {
+			return err
+		}
+		if json.Unmarshal([]byte(raw), &r) != nil {
+			return errInvalidHistory
+		}
+		if err := visit(r); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+func listRecords(tx *sql.Tx, a, win string, f historyFilter) (any, error) {
+	if f.Page < 1 || f.Page > 10000000 {
+		f.Page = 1
+	}
+	if f.Size != 20 && f.Size != 50 && f.Size != 100 {
+		f.Size = 10
+	}
+	q, args := queryRows(a, win, f)
+	var total int
+	if err := tx.QueryRow("SELECT count(*)"+q, args...).Scan(&total); err != nil {
+		return nil, err
+	}
+	field := "stamp"
+	if f.Sort == "value" {
+		field = "value"
+	} else if f.Sort == "cost" {
+		field = "json_extract(data,'$.cost')"
+	}
+	if !f.Asc {
+		field += " DESC"
+	}
+	rs, err := tx.Query("SELECT data"+q+" ORDER BY "+field+",id LIMIT ? OFFSET ?", append(args, f.Size, (f.Page-1)*f.Size)...)
+	if err != nil {
+		return nil, err
+	}
+	out := []historyRow{}
+	err = scanRecordRows(rs, func(r historyRow) error { out = append(out, r); return nil })
+	return map[string]any{"records": out, "total": total}, err
+}
+
+type chartPoint struct {
+	Date    string `json:"date"`
+	Key     string `json:"key"`
+	Value   int64  `json:"value"`
+	Count   int    `json:"count"`
+	Source  string `json:"source,omitempty"`
+	Partial bool   `json:"partial,omitempty"`
+	Break   bool   `json:"break,omitempty"`
+}
+
+func statistics(tx *sql.Tx, a, win string, f historyFilter) (any, error) {
+	requested := f.Source
+	if f.Kind != "snapshots" {
+		f.Source = ""
+	}
+	q, args := queryRows(a, win, f)
+	points := []chartPoint{}
+	alternatives := []chartPoint{}
+	skipped := 0
+	if f.Kind == "usage" || f.Kind == "recharges" {
+		group := "d"
+		if f.Kind == "recharges" {
+			group = "substr(d,1,7)"
+		}
+		rs, err := tx.Query("SELECT "+group+",sum(value),count(*)"+q+" GROUP BY "+group+" ORDER BY 1", args...)
+		if err != nil {
+			return nil, err
+		}
+		for rs.Next() {
+			var p chartPoint
+			if err = rs.Scan(&p.Date, &p.Value, &p.Count); err != nil {
+				rs.Close()
+				return nil, err
+			}
+			p.Key = p.Date
+			p.Source = f.Kind
+			points = append(points, p)
+		}
+		if err = rs.Close(); err != nil {
+			return nil, err
+		}
+		if f.Kind == "usage" {
+			alternatives = append(alternatives, points...)
+			for _, source := range []string{"package", "gateway"} {
+				f.Kind = "snapshots"
+				f.Source = source
+				deltas, err := snapshotPoints(tx, a, win, f, true)
+				if err != nil {
+					return nil, err
+				}
+				alternatives = append(alternatives, deltas...)
+			}
+			f.Kind = "usage"
+			points = []chartPoint{}
+			seen := map[string]bool{}
+			for _, p := range alternatives {
+				if seen[p.Date] || requested != "" && requested != "combined" && requested != p.Source && !(requested == "estimates" && p.Source != "usage") {
+					continue
+				}
+				seen[p.Date] = true
+				points = append(points, p)
+			}
+		}
+	} else if f.Kind == "bills" {
+		rs, err := tx.Query("SELECT data"+q+" ORDER BY d,stamp,id", args...)
+		if err != nil {
+			return nil, err
+		}
+		var bills []historyRow
+		err = scanRecordRows(rs, func(r historyRow) error {
+			if r.Date == "" {
+				skipped++
+				return nil
+			}
+			bills = append(bills, r)
+			points = append(points, chartPoint{Date: r.At, Key: r.Key, Value: r.Value, Count: 1})
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		old, unresolved, err := legacyPoints(tx, a, bills)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range old {
+			d := billDate(p.Date)
+			if d >= f.From && (f.To == "" || d <= f.To) {
+				points = append(points, p)
+			}
+		}
+		skipped += unresolved
+	} else {
+		var err error
+		points, err = snapshotPoints(tx, a, win, f, false)
+		if err != nil {
+			return nil, err
+		}
+	}
+	var info string
+	err := tx.QueryRow("SELECT body FROM vault.coverage WHERE a=? AND k=? UNION ALL SELECT body FROM window_coverage WHERE win=? AND a=? AND k=? LIMIT 1", a, f.Kind, win, a, f.Kind).Scan(&info)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	var coverage any
+	if info != "" {
+		_ = json.Unmarshal([]byte(info), &coverage)
+	}
+	return map[string]any{"points": points, "sources": alternatives, "skipped": skipped, "coverage": coverage}, nil
+}
+
+func snapshotPoints(tx *sql.Tx, a, win string, f historyFilter, estimate bool) ([]chartPoint, error) {
+	q, args := queryRows(a, win, f)
+	rs, err := tx.Query("SELECT data"+q+" ORDER BY stamp", args...)
+	if err != nil {
+		return nil, err
+	}
+	points := []chartPoint{}
+	var prev ipgw.TrafficSnapshot
+	err = scanRecordRows(rs, func(r historyRow) error {
+		curr := r.reading(a)
+		delta, e := ipgw.CompareTrafficSnapshots(prev, curr)
+		if estimate {
+			if e == nil && localDay(prev.ObservedAt) == r.Date {
+				i := len(points) - 1
+				if i < 0 || points[i].Date != r.Date {
+					points = append(points, chartPoint{Date: r.Date, Key: r.Date, Partial: true, Source: r.Source})
+					i++
+				}
+				points[i].Value += delta.Increase
+				points[i].Count++
+			}
+		} else {
+			points = append(points, chartPoint{Date: r.At, Key: r.Key, Value: r.Value, Source: r.Source, Count: 1, Break: e != nil})
+		}
+		prev = curr
+		return nil
+	})
+	return points, err
+}
+func legacyPoints(tx *sql.Tx, a string, bills []historyRow) ([]chartPoint, int, error) {
+	rows, err := tx.Query("SELECT body FROM vault.reduced WHERE json_extract(body,'$.account')=?", a)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var list []billHistory
+	for rows.Next() {
+		var h billHistory
+		var body string
+		if rows.Scan(&body) != nil || json.Unmarshal([]byte(body), &h) != nil {
+			return nil, 0, errInvalidHistory
+		}
+		h.merge(nil, time.Now())
+		if h.Enabled {
+			list = append(list, h)
+		}
+	}
+	var out []chartPoint
+	pending := 0
+	for _, h := range list {
+		resolved := map[string]bool{}
+		for _, r := range bills {
+			resolved[digest(h.Original, r.Number, r.At)] = true
+		}
+		for _, p := range h.Points {
+			if resolved[p.Key] {
+				continue
+			}
+			if len(list) > 1 {
+				pending++
+				continue
+			}
+			out = append(out, chartPoint{Key: p.Key, Date: p.Date, Value: p.Bytes, Count: 1})
+		}
+	}
+	return out, pending, rows.Err()
+}
