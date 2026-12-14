@@ -74,17 +74,21 @@ func (s *Server) billScope(profile string) (billScope, error) {
 }
 func validRetention(n int) bool { return n == 3 || n == 6 || n == 12 || n == 24 }
 
-// Keep server-local calendar months, including the current month. Unknown
+var campusTime = time.FixedZone("UTC+8", 8*60*60)
+
+// Keep campus calendar months, including the current month. Unknown
 // source date formats stay in the online table without entering the series.
 func billMonth(date string) (int, bool) {
 	for _, layout := range []string{"2006-01", "2006-01-02", "2006-01-02 15:04", "2006-01-02 15:04:05", time.RFC3339} {
-		if t, err := time.Parse(layout, date); err == nil {
+		if t, err := time.ParseInLocation(layout, date, campusTime); err == nil {
+			t = t.In(campusTime)
 			return t.Year()*12 + int(t.Month()), true
 		}
 	}
 	return 0, false
 }
 func (h *billHistory) merge(add []billPoint, now time.Time) {
+	now = now.In(campusTime)
 	current := now.Year()*12 + int(now.Month())
 	points := make([]billPoint, 0, len(h.Points)+len(add))
 	index := make(map[string]int)
@@ -261,7 +265,7 @@ func (s *Server) handleBillHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	h, err := s.updateHistory(scope, edit)
 	if errors.Is(err, errHistoryChanged) {
-		writeErrorJSON(w, 409, "config", "账号或保存设置已变化，请重新打开结算页", false)
+		writeErrorJSON(w, 409, "config", "账号或保存设置已变化，请重新读取历史设置", false)
 		return
 	}
 	if err != nil {

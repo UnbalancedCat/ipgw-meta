@@ -278,3 +278,15 @@ func TestBillHistoryRequiresManagementSession(t *testing.T) {
 		}
 	}
 }
+
+func TestBillHistoryUsesCampusCalendar(t *testing.T) {
+	h := billHistory{Enabled: true, Months: 3}
+	h.merge([]billPoint{
+		{Key: "old", Date: "2025-12-31 23:59"},
+		{Key: "first", Date: "2025-12-31T16:00:00Z"},
+		{Key: "current", Date: "2026-03-01 00:05"},
+	}, time.Date(2026, 2, 28, 16, 1, 0, 0, time.UTC))
+	if len(h.Points) != 2 || h.Points[0].Key != "first" || h.Points[1].Key != "current" {
+		t.Fatal("wrong campus month boundary")
+	}
+}

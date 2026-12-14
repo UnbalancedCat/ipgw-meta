@@ -42,6 +42,8 @@ func (s *DashboardSession) Refresh(context.Context) error
 func (s *DashboardSession) Close() error
 ```
 
+上网热力图使用 `ListUsageHistory` 已返回的分页明细，按校园时间的下线日计算小计。官方按天统计尚未核实单位。内部解析器只读取静态日期和原始数值，不执行页面脚本，也不向 SDK、CLI 或 WebUI 提供未经确认的字节数。
+
 `NewClient` 不访问网络。SDK 不读取 profile 或配置文件、不选择 keyring、不渲染 CLI，也不持有全局状态。调用者提供的 RoundTripper 不得被修改；认证 Cookie Jar 和 redirect policy 按操作隔离。
 
 `OpenDashboard` 建立进程内短生命周期的自助服务内存会话（`DashboardSession`），支持 `AuthMethodPassword`（`CredentialPurposeDashboard`）、`AuthMethodTerminalQR`（`QRProviderNEU` / `QRProviderWeChat`）与 `AuthMethodSMS`（`SMSInteractionHandler`），进入自助服务主页后强制校验页面学号与 `ExpectedUsername` 精确匹配；Cookie 与 CSRF token 仅存于内存并随 `Close()` 丢弃，绝不落盘，且不暴露任何 HTML 或原始接口类型。
