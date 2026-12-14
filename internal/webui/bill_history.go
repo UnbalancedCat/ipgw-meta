@@ -77,7 +77,7 @@ func validRetention(n int) bool { return n == 3 || n == 6 || n == 12 || n == 24 
 // Keep server-local calendar months, including the current month. Unknown
 // source date formats stay in the online table without entering the series.
 func billMonth(date string) (int, bool) {
-	for _, layout := range []string{"2006-01", "2006-01-02", "2006-01-02 15:04:05", time.RFC3339} {
+	for _, layout := range []string{"2006-01", "2006-01-02", "2006-01-02 15:04", "2006-01-02 15:04:05", time.RFC3339} {
 		if t, err := time.Parse(layout, date); err == nil {
 			return t.Year()*12 + int(t.Month()), true
 		}

@@ -64,10 +64,35 @@ func historyResponse(t *testing.T, rec *httptest.ResponseRecorder) billHistory {
 	return res.Data
 }
 
+func TestBillHistoryMinutePrecisionPage(t *testing.T) {
+	// The portal can return a whole page of timestamps without seconds.
+	records := make([]ipgw.BillRecord, 10)
+	for i := range records {
+		date := time.Date(2025, time.December-time.Month(i), 1, 0, 5+i, 0, 0, time.UTC)
+		records[i] = ipgw.BillRecord{ID: date.Format("200601"), Date: date.Format("2006-01-02 15:04"), TrafficBytes: int64(i) * 1_000_000_000}
+	}
+	g := &billGateway{list: func() []ipgw.BillRecord { return records }}
+	s := testBillServer(t, t.TempDir(), newFakeStore(), g)
+	batch := historyResponse(t, trendRequest(s, "GET", "/api/v1/account/bills?profile=campus", nil))
+	if len(batch.Points) != len(records) {
+		t.Fatalf("got %d trend points for %d minute-precision bills", len(batch.Points), len(records))
+	}
+	for i, p := range batch.Points {
+		if p.Date != records[i].Date || p.Bytes != records[i].TrafficBytes {
+			t.Fatalf("unexpected date or traffic at index %d", i)
+		}
+	}
+	for _, date := range []string{"2025-02-29 00:05", "2025-01-01 00:60", "2025-01-01 00:05unknown"} {
+		if _, ok := billMonth(date); ok {
+			t.Errorf("accepted invalid bill date %q", date)
+		}
+	}
+}
+
 func TestBillHistoryOptInAndErasure(t *testing.T) {
 	dir := t.TempDir()
 	store := newFakeStore()
-	date := time.Now().Format("2006-01-02")
+	date := time.Now().Format("2006-01-02 15:04")
 	const rawID = "BILL-PRIVATE-IDENTIFIER"
 	g := &billGateway{list: func() []ipgw.BillRecord {
 		return []ipgw.BillRecord{
