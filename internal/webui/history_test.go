@@ -28,13 +28,28 @@ func (g *sampleSource) OpenDashboard(ctx context.Context, opts app.DashboardOpti
 
 type sampleDashboard struct {
 	app.DashboardSession
-	user  string
-	pages []int
-	block chan struct{}
+	user       string
+	daily      []ipgw.DailyTraffic
+	dailyErr   error
+	dailyCalls int
+	billCalls  int
+	pages      []int
+	block      chan struct{}
 }
 
 func (d *sampleDashboard) AccountSummary(context.Context) (ipgw.AccountSummary, error) {
 	return ipgw.AccountSummary{Identity: ipgw.AccountIdentity{Username: d.user}, ObservedAt: time.Now()}, nil
+}
+func (d *sampleDashboard) ListDailyTraffic(context.Context) ([]ipgw.DailyTraffic, error) {
+	d.dailyCalls++
+	return d.daily, d.dailyErr
+}
+func (d *sampleDashboard) ListBills(context.Context, ipgw.PageRequest) ([]ipgw.BillRecord, error) {
+	d.billCalls++
+	return nil, nil
+}
+func (d *sampleDashboard) ListRecharges(context.Context, ipgw.PageRequest) ([]ipgw.RechargeRecord, error) {
+	return nil, nil
 }
 func (d *sampleDashboard) Close() error { return nil }
 func (d *sampleDashboard) ListUsageHistory(ctx context.Context, p ipgw.PageRequest) ([]ipgw.UsageRecord, error) {

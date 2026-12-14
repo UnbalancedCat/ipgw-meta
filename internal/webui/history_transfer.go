@@ -295,6 +295,8 @@ func validTransferFields(r historyRow) bool {
 			return true
 		}
 		return false
+	case "daily":
+		return r.Number == "" && r.Cost == nil && r.Seconds == 0
 	case "usage":
 		return r.Number == "" && r.Cost == nil
 	case "recharges":

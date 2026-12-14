@@ -28,26 +28,27 @@ type archive struct {
 	temporary atomic.Bool
 }
 type policy struct {
-	User     string            `json:"user,omitempty"`
-	Revision string            `json:"revision"`
-	Months   map[string]int    `json:"months"` // missing = disabled, 0 = unlimited
-	Since    map[string]string `json:"since"`
-	Archived bool              `json:"archived"`
-	Profile  string            `json:"profile,omitempty"`
-	Binding  string            `json:"-"`
-	Auto     bool              `json:"auto"`
-	Hours    int               `json:"hours"`
-	Next     int64             `json:"next,omitempty"`
-	Daily    int64             `json:"daily,omitempty"`
-	Pause    string            `json:"pause,omitempty"`
-	Failures int               `json:"failures,omitempty"`
+	User       string            `json:"user,omitempty"`
+	Revision   string            `json:"revision"`
+	Months     map[string]int    `json:"months"` // missing = disabled, 0 = unlimited
+	Since      map[string]string `json:"since"`
+	Archived   bool              `json:"archived"`
+	Profile    string            `json:"profile,omitempty"`
+	Binding    string            `json:"-"`
+	Auto       bool              `json:"auto"`
+	Hours      int               `json:"hours"`
+	Next       int64             `json:"next,omitempty"`
+	OfficialAt int64             `json:"official_at,omitempty"`
+	Daily      int64             `json:"daily,omitempty"`
+	Pause      string            `json:"pause,omitempty"`
+	Failures   int               `json:"failures,omitempty"`
 }
 type storedPolicy struct {
 	policy
 	SourceHash string `json:"source_hash,omitempty"`
 }
 
-var kinds = []string{"usage", "bills", "recharges", "snapshots"}
+var kinds = []string{"usage", "bills", "recharges", "snapshots", "daily"}
 
 func validKind(k string) bool {
 	for _, v := range kinds {

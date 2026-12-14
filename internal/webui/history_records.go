@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"sort"
 	"strconv"
 	"time"
 
@@ -55,6 +56,8 @@ func billDate(raw string) string {
 }
 func (r historyRow) identity() string {
 	switch r.Kind {
+	case "daily":
+		return digest("daily", r.Date)
 	case "usage":
 		return digest(r.Start, r.At, r.IP, fmt.Sprint(r.Value), fmt.Sprint(r.Seconds), strconv.Itoa(r.Occurrence))
 	case "snapshots":
@@ -66,6 +69,10 @@ func (r historyRow) identity() string {
 func (r historyRow) validate() bool {
 	if !validKind(r.Kind) || r.Key != r.identity() || r.Observed <= 0 || len(r.At) > 100 || len(r.Number) > 128 || r.Seconds < 0 || r.Devices < 0 {
 		return false
+	}
+	if r.Kind == "daily" {
+		t, e := time.Parse(time.DateOnly, r.Date)
+		return e == nil && t.Year() > 0 && r.Date == r.At && r.Value >= 0 && r.Date <= localDay(time.UnixMilli(r.Observed))
 	}
 	if r.Kind == "bills" {
 		return r.Value >= 0 && r.Number != "" && r.Date == billDate(r.At)
@@ -89,6 +96,10 @@ func historyRows(v any) []historyRow {
 	var out []historyRow
 	add := func(r historyRow) { r.Key = r.identity(); r.Observed = time.Now().UnixMilli(); out = append(out, r) }
 	switch records := v.(type) {
+	case []ipgw.DailyTraffic:
+		for _, x := range records {
+			add(historyRow{Kind: "daily", Date: x.Date, At: x.Date, Value: x.TrafficBytes})
+		}
 	case []ipgw.UsageRecord:
 		for _, x := range records {
 			add(historyRow{Kind: "usage", Start: stamp(x.StartedAt), At: stamp(x.EndedAt), Date: localDay(x.EndedAt), Value: x.TrafficBytes, IP: x.IP.String(), Seconds: x.DurationSeconds})
@@ -314,6 +325,45 @@ type chartPoint struct {
 	Break   bool   `json:"break,omitempty"`
 }
 
+// Each account has at most one authoritative reading per calendar day.
+// Keep zeroes and fill only missing dates from a lower-priority source.
+func dailyPoints(tx *sql.Tx, a, win string, f historyFilter) ([]chartPoint, error) {
+	f.Kind, f.Source, f.Search = "daily", "", ""
+	q, args := queryRows(a, win, f)
+	rs, err := tx.Query("SELECT d,value"+q+" ORDER BY d", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	points := []chartPoint{}
+	for rs.Next() {
+		p := chartPoint{Count: 1, Source: "official"}
+		if err := rs.Scan(&p.Date, &p.Value); err != nil {
+			return nil, err
+		}
+		p.Key = p.Date
+		points = append(points, p)
+	}
+	return points, rs.Err()
+}
+
+func selectTraffic(points []chartPoint, source string) []chartPoint {
+	out := []chartPoint{}
+	seen := make(map[string]bool)
+	for _, p := range points {
+		estimate := p.Source == "package" || p.Source == "gateway"
+		if source != "" && source != "combined" && source != p.Source && !(source == "estimates" && estimate) {
+			continue
+		}
+		if !seen[p.Date] {
+			out = append(out, p)
+			seen[p.Date] = true
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Date < out[j].Date })
+	return out
+}
+
 func statistics(tx *sql.Tx, a, win string, f historyFilter) (any, error) {
 	requested := f.Source
 	if f.Kind != "snapshots" {
@@ -323,7 +373,13 @@ func statistics(tx *sql.Tx, a, win string, f historyFilter) (any, error) {
 	points := []chartPoint{}
 	alternatives := []chartPoint{}
 	skipped := 0
-	if f.Kind == "usage" || f.Kind == "recharges" {
+	if f.Kind == "daily" {
+		var err error
+		points, err = dailyPoints(tx, a, win, f)
+		if err != nil {
+			return nil, err
+		}
+	} else if f.Kind == "usage" || f.Kind == "recharges" {
 		group := "d"
 		if f.Kind == "recharges" {
 			group = "substr(d,1,7)"
@@ -346,6 +402,10 @@ func statistics(tx *sql.Tx, a, win string, f historyFilter) (any, error) {
 			return nil, err
 		}
 		if f.Kind == "usage" {
+			alternatives, err = dailyPoints(tx, a, win, f)
+			if err != nil {
+				return nil, err
+			}
 			alternatives = append(alternatives, points...)
 			for _, source := range []string{"package", "gateway"} {
 				f.Kind = "snapshots"
@@ -357,15 +417,7 @@ func statistics(tx *sql.Tx, a, win string, f historyFilter) (any, error) {
 				alternatives = append(alternatives, deltas...)
 			}
 			f.Kind = "usage"
-			points = []chartPoint{}
-			seen := map[string]bool{}
-			for _, p := range alternatives {
-				if seen[p.Date] || requested != "" && requested != "combined" && requested != p.Source && !(requested == "estimates" && p.Source != "usage") {
-					continue
-				}
-				seen[p.Date] = true
-				points = append(points, p)
-			}
+			points = selectTraffic(alternatives, requested)
 		}
 	} else if f.Kind == "bills" {
 		rs, err := tx.Query("SELECT data"+q+" ORDER BY d,stamp,id", args...)

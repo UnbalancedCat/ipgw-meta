@@ -18,16 +18,18 @@ import (
 )
 
 type historyProgress struct {
-	Account   string `json:"account"`
-	ID        string `json:"id"`
-	State     string `json:"state"`
-	Kind      string `json:"kind"`
-	Page      int    `json:"page"`
-	Count     int    `json:"count"`
-	Full      bool   `json:"full"`
-	Automatic bool   `json:"automatic"`
-	Message   string `json:"message"`
-	Updated   int64  `json:"updated"`
+	Account     string `json:"account"`
+	ID          string `json:"id"`
+	State       string `json:"state"`
+	Kind        string `json:"kind"`
+	Page        int    `json:"page"`
+	Count       int    `json:"count"`
+	Full        bool   `json:"full"`
+	Automatic   bool   `json:"automatic"`
+	DailyFailed bool   `json:"daily_failed,omitempty"`
+	officialAt  int64
+	Message     string `json:"message"`
+	Updated     int64  `json:"updated"`
 }
 type historyTask struct {
 	progress historyProgress
@@ -119,6 +121,11 @@ func (s *Server) prepareCapture(r *http.Request, profile string) func(any, app.D
 		_ = s.saveRows(a, p.Revision, win, rows, false)
 	}
 }
+func officialDue(p policy, now time.Time) bool {
+	_, enabled := p.Months["daily"]
+	return enabled && localDay(time.Unix(p.OfficialAt, 0)) != localDay(now)
+}
+
 func (s *Server) scheduleHistory() {
 	s.reconcileHistory()
 	accounts, err := s.historyAccounts("")
@@ -129,7 +136,7 @@ func (s *Server) scheduleHistory() {
 		p := x.Policy
 		_, usage := p.Months["usage"]
 		_, snapshots := p.Months["snapshots"]
-		if !usage && !snapshots && localDay(time.Unix(p.Daily, 0)) == localDay(time.Now()) {
+		if !usage && !snapshots && !officialDue(p, time.Now()) && localDay(time.Unix(p.Daily, 0)) == localDay(time.Now()) {
 			continue
 		}
 		if p.Auto && !p.Archived && p.Pause == "" && p.Next <= time.Now().Unix() {
@@ -330,6 +337,9 @@ func (s *Server) finishHistory(x historyAccount, p historyProgress, err error) {
 	var limited interface{ RetryAfter() time.Duration }
 	throttled := errors.As(err, &limited)
 	switch {
+	case err == nil && p.DailyFailed:
+		p.State = "partial"
+		p.Message = "官方日统计未更新，已保留本地数据"
 	case err == nil:
 		p.State = "done"
 		p.Message = "同步完成"
@@ -369,6 +379,9 @@ func (s *Server) finishHistory(x historyAccount, p historyProgress, err error) {
 			q.Next = now.Add(time.Duration(q.Hours) * time.Hour).Unix()
 			if !q.Auto {
 				return nil
+			}
+			if p.officialAt > 0 {
+				q.OfficialAt = p.officialAt
 			}
 			if err == nil {
 				if q.Daily == 0 || localDay(time.Unix(q.Daily, 0)) != localDay(now) {
@@ -439,6 +452,59 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 	if err = s.saveRows(x.ID, x.Policy.Revision, win, []historyRow{packageRow(ctx, dash, summary)}, false); err != nil {
 		return err
 	}
+	interval := s.history.interval
+	if interval == 0 {
+		interval = time.Second
+	}
+	wait := func() error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(interval):
+			return check()
+		}
+	}
+	// The official series has no pagination. Never request it on every page,
+	// or on behalf of a profile that only authorized automatic detail sync.
+	scope := req.Filter.Kind
+	wantDaily := scope == "" || scope == "usage" || scope == "daily"
+	if p.Automatic {
+		wantDaily = officialDue(x.Policy, time.Now())
+	}
+	if wantDaily {
+		p.Kind = "daily"
+		if err = wait(); err != nil {
+			return err
+		}
+		days, dailyErr := dash.ListDailyTraffic(ctx)
+		if err = check(); err != nil {
+			return err
+		}
+		rows := historyRows(days)
+		for _, r := range rows {
+			if !r.validate() {
+				dailyErr = errInvalidHistory
+				break
+			}
+		}
+		if dailyErr != nil {
+			p.DailyFailed = true
+			var limited interface{ RetryAfter() time.Duration }
+			if scope == "daily" || p.Automatic && len(x.Policy.Months) == 1 || errors.As(dailyErr, &limited) || ipgw.IsCode(dailyErr, ipgw.CodeAuthentication) {
+				return dailyErr
+			}
+			// A changed statistics page need not block independent reports.
+		} else {
+			if err = s.saveRows(x.ID, x.Policy.Revision, win, rows, p.Full); err != nil {
+				return err
+			}
+			p.officialAt = time.Now().Unix()
+			p.Count += len(rows)
+			p.Page = 1
+			p.Updated = p.officialAt
+			s.publishProgress(*p)
+		}
+	}
 	for _, kind := range []string{"bills", "recharges", "usage"} {
 		if req.Filter.Kind != "" && req.Filter.Kind != kind {
 			continue
@@ -472,21 +538,12 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 		descending := true
 		last := ""
 		known := 0
-		interval := s.history.interval
-		if interval == 0 {
-			interval = time.Second
-		}
 		resume := p.Full && prev.Page > 2 && !prev.Complete
 		for n := 1; ; n++ {
 			if n > 1000000 {
 				return errInvalidHistory
 			}
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(interval):
-			}
-			if err = check(); err != nil {
+			if err = wait(); err != nil {
 				return err
 			}
 			page := ipgw.PageRequest{Page: n}

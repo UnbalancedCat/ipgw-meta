@@ -150,9 +150,15 @@ func (s *Server) changeHistory(op, win string, x historyAccount, r historyReques
 					return errParams
 				}
 				b := sourceBinding(r.Profile, src)
+				_, hadDaily := p.Months["daily"]
+				_, wantDaily := r.Months["daily"]
 				if !p.Auto || b != p.Binding || p.Pause != "" {
 					p.Next = now.Unix()
 					p.Daily = 0
+					p.OfficialAt = 0
+				} else if wantDaily && !hadDaily {
+					p.Next = now.Unix()
+					p.OfficialAt = 0
 				}
 				p.Profile = r.Profile
 				p.Binding = b
