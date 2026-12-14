@@ -1,4 +1,6 @@
-import { BillTrend } from "./components/BillTrend";
+import { HistorySettings } from "./components/HistorySettings";
+import { AccountTrend, EarlierBills } from "./components/AccountTrend";
+import { campusTime } from "./lib/history";
 import { useAccountHistory } from "./lib/useAccountHistory";
 import { paused, recovery, ruleTitle, triggerTargets, triggerResult } from "./lib/keepalive";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -492,6 +494,7 @@ export default function App() {
   const { account, setAccount, busy: accountLoading, kind: accountSubTab, selectKind: setAccountSubTab,
     usage: usageRecords, payments: rechargeRecords, details: billRecords, localPage: billsPage,
     load: loadAccountHistory } = history;
+  const pageNotice = history.page.notice === "暂无记录" ? "" : history.page.notice;
   const usagePage = history.pages.usage.page;
   const rechargesPage = history.pages.recharges.page;
   const activeUser = useRef("");
@@ -2020,7 +2023,7 @@ export default function App() {
           ref={mainScrollRef}
           className={`flex-1 overflow-y-auto ${
             isMobileLayout
-              ? "px-3 pt-[calc(4.25rem+env(safe-area-inset-top,0px))] pb-28"
+              ? "px-3 pt-[calc(4.25rem+env(safe-area-inset-top,0px))] pb-28 scroll-pt-[calc(4.25rem+env(safe-area-inset-top,0px))] scroll-pb-28"
               : `px-5 md:px-6 pb-6 ${auth.desktop_mode ? "pt-1" : "pt-5"}`
           }`}
         >
@@ -2711,7 +2714,7 @@ export default function App() {
                 <div>
                   <h2 className="text-sm font-semibold">套餐总览</h2>
                   <p className="text-xs text-muted-foreground">
-                    自助服务仅支持 CAS 密码或扫码认证（Gateway Key 用户请点「扫码拉取」）
+                    使用 CAS 密码或扫码查询，Gateway Key 用户请扫码。
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -2780,7 +2783,7 @@ export default function App() {
             </Card>
 
             {/* Bottom Card: Usage / Bills / Recharges Details */}
-            <Card className="p-5 space-y-4 min-h-[220px]">
+            <Card className="min-w-0 p-3 sm:p-5 space-y-4 min-h-[220px]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="inline-flex rounded-lg bg-muted p-1 text-xs gap-1">
                   {(
@@ -2812,19 +2815,19 @@ export default function App() {
                   disabled={!history.ready || accountLoading}
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${accountLoading ? "animate-spin" : ""}`} />
-                  {accountSubTab === "bills" ? (history.bills.page.loaded ? "刷新最新账单" : "查询最新账单") : "刷新当前页"}
+                  {accountSubTab === "bills" ? (history.bills.page.loaded ? "刷新最新账单" : "查询最新账单") : history.page.loaded ? "刷新最新" : "查询明细"}
                 </Button>
               </div>
             {!currentProfile && <p className="text-xs text-muted-foreground">请先添加或选择账号配置。</p>}
             {history.historyError && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{history.historyError}</p>}
             {history.page.error && <p role="alert" className="text-xs text-red-600 dark:text-red-300">{history.page.error}</p>}
-            {history.page.notice && <p role="status" className="text-xs text-muted-foreground">{history.page.notice}</p>}
+            {currentProfile && <AccountTrend model={history} key={history.scope + history.kind} />}
 
             {accountSubTab === "usage" && (
               <div className="space-y-3">
                 {usageRecords.length === 0 ? (
                   <p className="text-xs text-muted-foreground py-6 text-center">
-                    {!currentProfile ? "尚未选择账号" : !history.ready || accountLoading ? "读取中…" : history.page.error ? "请重新查询" : history.page.loaded ? "没有可显示的上网明细" : "点击「刷新当前页」查询上网明细"}
+                    {!currentProfile ? "尚未选择账号" : !history.ready || accountLoading ? "读取中…" : history.page.error ? "请重新查询" : history.page.loaded ? "没有可显示的上网明细" : "点击「查询明细」查看上网记录"}
                   </p>
                 ) : isMobileLayout ? (
                   <div className="space-y-2.5">
@@ -2839,10 +2842,10 @@ export default function App() {
                           </span>
                         </div>
                         <div className="text-xs text-muted-foreground tabular-nums">
-                          上线：{r.started_at ? new Date(r.started_at).toLocaleString() : "--"}
+                          上线：{campusTime(r.started_at)}
                         </div>
                         <div className="text-xs text-muted-foreground tabular-nums">
-                          下线：{r.ended_at ? new Date(r.ended_at).toLocaleString() : "--"}
+                          下线：{campusTime(r.ended_at)}
                         </div>
                       </div>
                     ))}
@@ -2862,8 +2865,8 @@ export default function App() {
                       <tbody>
                         {usageRecords.map((r, idx) => (
                           <tr key={idx} className="border-b border-border/60">
-                            <td className="py-2 pr-3">{r.started_at ? new Date(r.started_at).toLocaleString() : "--"}</td>
-                            <td className="py-2 pr-3">{r.ended_at ? new Date(r.ended_at).toLocaleString() : "--"}</td>
+                            <td className="py-2 pr-3">{campusTime(r.started_at)}</td>
+                            <td className="py-2 pr-3">{campusTime(r.ended_at)}</td>
                             <td className="py-2 pr-3 font-mono">{r.ip}</td>
                             <td className="py-2 pr-3">{formatBytes(r.traffic_bytes)}</td>
                             <td className="py-2">{formatDuration(r.duration_seconds)}</td>
@@ -2873,7 +2876,8 @@ export default function App() {
                     </table>
                   </div>
                 )}
-                <div className="flex items-center justify-end gap-2 text-xs">
+                <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
+                  {pageNotice && <span role="status" className="mr-auto text-muted-foreground">{pageNotice}</span>}
                   <Button
                     size="sm"
                     variant="outline"
@@ -2899,9 +2903,9 @@ export default function App() {
 
             {accountSubTab === "bills" && (
               <div className="space-y-3">
-                <BillTrend model={history} key={history.scope} />
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <h3 className="font-semibold text-sm">结算明细</h3>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <h3 className="mr-auto font-semibold text-sm">结算明细</h3>
+                  <EarlierBills model={history} />
                   <label>每页显示
                     <select className="ml-2 rounded-md border border-border bg-card py-1.5 px-2" value={history.size}
                       onChange={(e) => history.changeSize(Number(e.target.value))}>
@@ -2911,7 +2915,7 @@ export default function App() {
                 </div>
                 {billRecords.length === 0 ? (
                   <p className="text-xs text-muted-foreground py-6 text-center">
-                    {history.bills.page.loaded ? "暂无结算明细" : "完整明细仅在本窗口显示，点击「查询最新账单」获取。"}
+                    {history.bills.page.loaded ? "暂无结算明细" : "点击「查询最新账单」查看明细"}
                   </p>
                 ) : isMobileLayout ? (
                   <div className="space-y-2.5">
@@ -2954,7 +2958,8 @@ export default function App() {
                     </table>
                   </div>
                 )}
-                <div className="flex items-center justify-end gap-2 text-xs">
+                <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
+                  {pageNotice && <span role="status" className="mr-auto text-muted-foreground">{pageNotice}</span>}
                   <Button
                     size="sm"
                     variant="outline"
@@ -2982,18 +2987,18 @@ export default function App() {
               <div className="space-y-3">
                 {rechargeRecords.length === 0 ? (
                   <p className="text-xs text-muted-foreground py-6 text-center">
-                    点击「刷新当前页」拉取第 {rechargesPage} 页只读缴费记录
+                    {!currentProfile ? "尚未选择账号" : !history.ready || accountLoading ? "读取中…" : history.page.error ? "请重新查询" : history.page.loaded ? "没有可显示的缴费记录" : "点击「查询明细」查看缴费记录"}
                   </p>
                 ) : isMobileLayout ? (
                   <div className="space-y-2.5">
                     {rechargeRecords.map((r) => (
-                      <div key={r.id} className="rounded-lg border border-border bg-muted/25 p-3.5 space-y-1">
+                      <div key={JSON.stringify([r.id, r.paid_at])} className="rounded-lg border border-border bg-muted/25 p-3.5 space-y-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono text-[13px] text-muted-foreground tabular-nums">#{r.id}</span>
                           <span className="text-[15px] font-semibold tabular-nums">{formatMoney(r.amount)}</span>
                         </div>
                         <div className="text-xs text-muted-foreground tabular-nums">
-                          缴费时间：{r.paid_at ? new Date(r.paid_at).toLocaleString() : "--"}
+                          缴费时间：{campusTime(r.paid_at)}
                         </div>
                       </div>
                     ))}
@@ -3010,17 +3015,18 @@ export default function App() {
                       </thead>
                       <tbody>
                         {rechargeRecords.map((r) => (
-                          <tr key={r.id} className="border-b border-border/60">
+                          <tr key={JSON.stringify([r.id, r.paid_at])} className="border-b border-border/60">
                             <td className="py-2 pr-3 font-mono">{r.id}</td>
                             <td className="py-2 pr-3 font-medium">{formatMoney(r.amount)}</td>
-                            <td className="py-2">{r.paid_at ? new Date(r.paid_at).toLocaleString() : "--"}</td>
+                            <td className="py-2">{campusTime(r.paid_at)}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
                 )}
-                <div className="flex items-center justify-end gap-2 text-xs">
+                <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
+                  {pageNotice && <span role="status" className="mr-auto text-muted-foreground">{pageNotice}</span>}
                   <Button
                     size="sm"
                     variant="outline"
@@ -3571,6 +3577,8 @@ export default function App() {
                 </div>
               </div>
             </Card>
+
+            <HistorySettings profiles={profiles} current={currentProfile} model={history} />
 
             {/* Clash Verge Style Directory, Runtime & Backup Card */}
             <Card className="overflow-hidden">

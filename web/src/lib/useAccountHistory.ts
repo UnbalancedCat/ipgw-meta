@@ -1,13 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, type AccountSummary, type BillHistory, type BillPoint, type BillRecord,
   type ProfileItem, type RechargeRecord, type UsageRecord } from "./api";
-import { CACHE_MS, mergeBills, mergePoints, pageDecision, profileKey, recentPoints,
+import { CACHE_MS, mergeBills, mergePoints, pageDecision, profileKey,
   sliceBills, type HistoryKind } from "./history";
+import { acceptPage, monthlyPayments, usageTotals, type Book } from "./trends";
 
 type Prompt = (label: string, action: (password?: string) => Promise<void>) => void;
 type Notice = (tone: "info" | "error", text: string) => void;
-type Rows = UsageRecord[] | RechargeRecord[];
-type CacheEntry = { expires: number; rows: Rows };
+type Books = { usage: Book<UsageRecord>; recharges: Book<RechargeRecord> };
+function emptyBooks(): Books {
+  return { usage: new Map(), recharges: new Map() };
+}
 type Page = { page: number; last: number | null; loaded: boolean; notice: string; error: string };
 type Bills = {
   details: BillRecord[];
@@ -36,6 +39,13 @@ export function useAccountHistory(
   const [kind, setKind] = useState<HistoryKind>("usage");
   const [usage, setUsage] = useState<UsageRecord[]>([]);
   const [payments, setPayments] = useState<RechargeRecord[]>([]);
+  const [traffic, setTraffic] = useState(() => usageTotals(new Map()));
+  const [paymentsTrend, setPaymentsTrend] = useState(() => monthlyPayments(new Map()));
+  const [views, setViews] = useState({
+    usage: { collapsed: false, alternate: false },
+    bills: { collapsed: false, alternate: false },
+    recharges: { collapsed: false, alternate: false },
+  });
   const [pages, setPages] = useState({ usage: emptyPage(), recharges: emptyPage() });
   const [bills, setBills] = useState(emptyBills);
   const [local, setLocal] = useState<BillHistory | null>(null);
@@ -48,11 +58,12 @@ export function useAccountHistory(
   const [offline, setOffline] = useState(false);
   const sessions = useRef(new Map<string, Bills>());
   const summaryCache = useRef(new Map<string, { data: AccountSummary; expires: number }>());
-  const cache = useRef(new Map<string, CacheEntry>());
+  const cache = useRef(emptyBooks());
   const seen = useRef({ usage: new Map<number, string>(), recharges: new Map<number, string>() });
   const generation = useRef(0);
   const summaryRequest = useRef(0);
   const pageRequest = useRef(0);
+  const localRequest = useRef(0);
   const initialEntry = useRef(true);
   const live = useRef(scope);
   const busy = loading || summaryBusy;
@@ -80,7 +91,9 @@ export function useAccountHistory(
     setPayments([]);
     setLocalPage(1);
     setPages({ usage: emptyPage(), recharges: emptyPage() });
-    cache.current.clear();
+    cache.current = emptyBooks();
+    setTraffic(usageTotals(cache.current.usage));
+    setPaymentsTrend(monthlyPayments(cache.current.recharges));
     seen.current = { usage: new Map(), recharges: new Map() };
     setBills(sessions.current.get(scope) ?? emptyBills());
     return () => { generation.current++; live.current = ""; };
@@ -91,9 +104,10 @@ export function useAccountHistory(
     if (!visible || !scope) { setReady(false); return; }
     let active = true;
     const id = generation.current;
+    const request = ++localRequest.current;
     setReady(false);
     api.billHistory(name).then((h) => {
-      if (!active || id !== generation.current) return;
+      if (!active || id !== generation.current || request !== localRequest.current) return;
       setLocal(h);
       setHistoryError("");
       const prior = sessions.current.get(scope);
@@ -107,7 +121,7 @@ export function useAccountHistory(
         setOffline(true);
       }
     }).catch(() => {
-      if (!active || id !== generation.current) return;
+      if (!active || id !== generation.current || request !== localRequest.current) return;
       setLocal(null);
       setOffline(true);
       setHistoryError("无法读取本地趋势，请检查历史文件或目录权限。仍可手动查询。");
@@ -154,9 +168,8 @@ export function useAccountHistory(
     if (!scope || loading || live.current !== scope || number < 1) return;
     const epoch = generation.current;
     const current = target === "bills" ? bills.page : pages[target];
-    const key = target + "/" + number;
-    const cached = cache.current.get(key);
-    const hit = !force && cached && cached.expires > Date.now() ? cached.rows : null;
+    const cached = target === "bills" ? undefined : cache.current[target].get(number);
+    const hit = !force && cached && cached.queried + CACHE_MS > Date.now() ? cached.rows : null;
     const query = async (password?: string) => {
       if (generation.current !== epoch) return;
       const request = ++pageRequest.current;
@@ -199,14 +212,24 @@ export function useAccountHistory(
           if (reset) setLocalPage(1);
           else if (advance) setLocalPage(Math.min(localPage + 1, Math.ceil(details.length / size)));
         } else if (target !== "bills") {
-          if (force) {
-            known.clear();
-            for (const k of cache.current.keys()) if (k.startsWith(target + "/")) cache.current.delete(k);
+          if (force) known.clear();
+          if (target === "usage") {
+            const pageRows = rows as UsageRecord[];
+            if (!hit) {
+              if (acceptPage(cache.current.usage, number, pageRows, force)) next.last = result.last ? number : null;
+              setTraffic(usageTotals(cache.current.usage));
+            }
+            setUsage(pageRows);
+          } else {
+            const pageRows = rows as RechargeRecord[];
+            if (!hit) {
+              if (acceptPage(cache.current.recharges, number, pageRows, force)) next.last = result.last ? number : null;
+              setPaymentsTrend(monthlyPayments(cache.current.recharges));
+            }
+            setPayments(pageRows);
           }
+          for (const index of known.keys()) if (!cache.current[target].has(index)) known.delete(index);
           known.set(number, result.fingerprint);
-          if (!hit) cache.current.set(key, { rows: rows as Rows, expires: Date.now() + CACHE_MS });
-          if (target === "usage") setUsage(rows as UsageRecord[]);
-          else setPayments(rows as RechargeRecord[]);
           report(target, next);
         }
       } catch {
@@ -226,34 +249,31 @@ export function useAccountHistory(
     // Page changes are explicit actions. Do not query in response to a result.
   }, [scope, visible, ready, kind, offline]);
 
-  async function settings(action: "save" | "clear", enabled: boolean, months: number) {
-    if (!local || !scope || busy) return;
-    const epoch = generation.current;
-    const request = ++pageRequest.current;
-    setLoading(true);
-    try {
-      const include = enabled && !local.enabled
-        ? recentPoints(bills.points.filter((p) => p.proof), months) : [];
-      const h = action === "clear" ? await api.clearBillHistory(name, local.revision)
-        : await api.saveBillHistory(name, { enabled, months, revision: local.revision }, include);
-      if (epoch !== generation.current || request !== pageRequest.current) return;
-      setLocal(h);
-      setHistoryError("");
-      if (!h.enabled || action === "clear") {
-        remember(emptyBills());
-        setLocalPage(1);
-        setOffline(true);
-      } else {
-        remember({ ...bills, revision: h.revision });
-      }
-      notify("info", action === "clear" ? "已清空此账号的本地趋势" : "已更新本地保存设置");
-      return true;
-    } catch {
-      if (epoch === generation.current) setHistoryError("保存操作失败，请重新打开套餐页核对设置和存储权限。");
-    } finally {
-      if (epoch === generation.current && request === pageRequest.current) setLoading(false);
+  function candidates(key: string, revision: string) {
+    const session = sessions.current.get(key);
+    return session?.revision === revision ? session.points.filter((p) => p.proof) : [];
+  }
+
+  // Settings can target a different profile without switching the account tab.
+  function settingsChanged(key: string, revision: string, h: BillHistory, erase: boolean) {
+    const previous = sessions.current.get(key);
+    // Do not transfer an older window's observations to a new policy.
+    const reset = erase || (previous && previous.revision !== revision);
+    if (reset) sessions.current.delete(key);
+    else if (previous) sessions.current.set(key, { ...previous, revision: h.revision });
+    if (!live.current || key !== live.current) return;
+    pageRequest.current++;
+    localRequest.current++;
+    setLoading(false);
+    setLocal(h);
+    setHistoryError("");
+    if (reset) {
+      setLocalPage(1);
+      setBills(emptyBills());
+      setOffline(true);
+    } else if (previous) {
+      setBills({ ...previous, revision: h.revision });
     }
-    return false;
   }
 
   const canFetch = bills.page.loaded && bills.page.last === null;
@@ -264,7 +284,11 @@ export function useAccountHistory(
       setOffline(false);
       setKind(next);
     },
-    load, usage, payments, pages, page, local, historyError, bills, settings, canFetch,
+    load, usage, payments, pages, page, local, historyError, bills, candidates, settingsChanged, canFetch,
+    traffic, paymentsTrend, view: views[kind],
+    setView(update: Partial<(typeof views)[HistoryKind]>) {
+      setViews((old) => ({ ...old, [kind]: { ...old[kind], ...update } }));
+    },
     points: mergePoints(local?.points ?? [], bills.points),
     details: sliceBills(bills.details, localPage, size), localPage, size,
     changeSize(n: number) { setSize(n); setLocalPage(1); },
@@ -274,6 +298,6 @@ export function useAccountHistory(
       if (localPage * size < bills.details.length) setLocalPage((n) => n + 1);
       else if (canFetch) load("bills", bills.page.page + 1, false, true);
     },
-    refresh() { load(kind, kind === "bills" ? 1 : page.page, true); },
+    refresh() { load(kind, 1, true); },
   };
 }

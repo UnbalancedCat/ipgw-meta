@@ -92,7 +92,7 @@ func TestBillHistoryMinutePrecisionPage(t *testing.T) {
 func TestBillHistoryOptInAndErasure(t *testing.T) {
 	dir := t.TempDir()
 	store := newFakeStore()
-	date := time.Now().Format("2006-01-02 15:04")
+	date := time.Now().In(campusTime).Format("2006-01-02 15:04")
 	const rawID = "BILL-PRIVATE-IDENTIFIER"
 	g := &billGateway{list: func() []ipgw.BillRecord {
 		return []ipgw.BillRecord{
@@ -179,7 +179,7 @@ func TestBillHistoryClearWhileLoading(t *testing.T) {
 	g := &billGateway{list: func() []ipgw.BillRecord {
 		close(started)
 		<-finish
-		return []ipgw.BillRecord{{ID: "one", Date: time.Now().Format("2006-01"), TrafficBytes: 12}}
+		return []ipgw.BillRecord{{ID: "one", Date: time.Now().In(campusTime).Format("2006-01"), TrafficBytes: 12}}
 	}}
 	s := testBillServer(t, dir, store, g)
 	reader := testBillServer(t, dir, store, &fakeGateway{})
@@ -214,7 +214,7 @@ func TestBillHistoryRetentionAndIsolation(t *testing.T) {
 	b := testBillServer(t, dir, store, &fakeGateway{})
 	here, _ := a.billScope("campus")
 	other, _ := a.billScope("another")
-	now := time.Now()
+	now := time.Now().In(campusTime)
 	var wg sync.WaitGroup
 	for i, server := range []*Server{a, b} {
 		wg.Add(1)
@@ -252,7 +252,7 @@ func TestBillHistoryRetentionAndIsolation(t *testing.T) {
 
 func TestDamagedBillHistoryDoesNotBreakOnlineBills(t *testing.T) {
 	g := &billGateway{list: func() []ipgw.BillRecord {
-		return []ipgw.BillRecord{{ID: "one", Date: time.Now().Format("2006-01"), TrafficBytes: 12}}
+		return []ipgw.BillRecord{{ID: "one", Date: time.Now().In(campusTime).Format("2006-01"), TrafficBytes: 12}}
 	}}
 	s := testBillServer(t, t.TempDir(), newFakeStore(), g)
 	if err := config.UpdatePrivateCache(s.historyPath(), func([]byte) ([]byte, error) { return []byte("{"), nil }); err != nil {
