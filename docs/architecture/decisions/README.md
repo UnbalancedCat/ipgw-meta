@@ -46,5 +46,6 @@ revision: 2026-12-01
 | [ADR-0031](ADR-0031-webui-desktop-and-keepalive.md) | accepted | WebUI、桌面 GUI 壳与后台轻量保活边界 |
 | [ADR-0032](ADR-0032-qr-providers-temp-image-and-sms-interaction.md) | accepted | 智慧东大 App 扫码、显式临时 QR 图片与人工短信登录抽象 |
 | [ADR-0033](ADR-0033-foreground-keepalive.md) | accepted | CLI 前台保活、目标固定与跨进程出口互斥 |
+| [ADR-0035](ADR-0035-ui-recovery-and-bill-trends.md) | accepted | UI 暂停恢复与结算趋势的本机保存边界 |
 
 新增或改变公共行为时新建 ADR，不改写已接受 ADR 的历史结论；被替代的记录标为 `superseded` 并链接后继记录。

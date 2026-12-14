@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -68,6 +69,27 @@ func TestKeepaliveCLI(t *testing.T) {
 	}
 	if lastLock != nil {
 		t.Fatal("lock reason on configuration error")
+	}
+	broken := t.TempDir()
+	for _, key := range []string{"XDG_CONFIG_HOME", "HOME", "AppData"} {
+		t.Setenv(key, broken)
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil || !strings.HasPrefix(dir, broken) {
+		t.Fatal("missing isolated config dir")
+	}
+	if err = os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "ipgw-meta-locks"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	run(t.Context(), 2, "--method=key")
+	if lastLock != "unavailable" {
+		t.Fatal("missing lock directory reason")
+	}
+	for _, key := range []string{"XDG_CONFIG_HOME", "HOME", "AppData"} {
+		t.Setenv(key, base)
 	}
 	var other keepalive.Group
 	drop, err := other.Acquire("192.0.2.5")

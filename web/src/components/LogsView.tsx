@@ -9,7 +9,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { LogLevel, LogSnapshot } from "../lib/api";
-import { formatBytes } from "../lib/utils";
+import { formatFileSize } from "../lib/utils";
 import { Badge, Button, Card, Input, Select } from "./ui";
 
 const LEVEL_STYLES: Record<LogLevel, string> = {
@@ -72,7 +72,7 @@ export function LogsView({
             </Badge>
             {snapshot && snapshot.file_size_bytes > 0 && (
               <span className="text-[11px] font-mono text-muted-foreground">
-                {formatBytes(snapshot.file_size_bytes)}
+                {formatFileSize(snapshot.file_size_bytes)}
               </span>
             )}
           </div>

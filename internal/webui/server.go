@@ -2,6 +2,7 @@ package webui
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net"
@@ -62,6 +63,7 @@ type Options struct {
 }
 
 type Server struct {
+	trendKey       string
 	opts           Options
 	build          buildMetadata
 	auth           *authManager
@@ -152,6 +154,7 @@ func NewServer(opts Options) (*Server, error) {
 
 	desktopMode := opts.OnOpenDashboard != nil || opts.Autostart != nil || opts.Window != nil
 	s := &Server{
+		trendKey:       rand.Text(),
 		opts:           opts,
 		build:          currentBuildMetadata(opts.Version),
 		auth:           newAuthManager(opts.AdminToken),
@@ -273,6 +276,9 @@ func (s *Server) buildHandler() http.Handler {
 	mux.Handle("POST /api/v1/account/summary", s.requireAuth(http.HandlerFunc(s.handleAccountSummary)))
 	mux.Handle("GET /api/v1/account/usage", s.requireAuth(http.HandlerFunc(s.handleAccountUsage)))
 	mux.Handle("POST /api/v1/account/usage", s.requireAuth(http.HandlerFunc(s.handleAccountUsage)))
+	for _, method := range []string{"GET", "PUT", "DELETE"} {
+		mux.Handle(method+" /api/v1/account/bills/history", s.requireAuth(http.HandlerFunc(s.handleBillHistory)))
+	}
 	mux.Handle("GET /api/v1/account/bills", s.requireAuth(http.HandlerFunc(s.handleAccountBills)))
 	mux.Handle("POST /api/v1/account/bills", s.requireAuth(http.HandlerFunc(s.handleAccountBills)))
 	mux.Handle("GET /api/v1/account/recharges", s.requireAuth(http.HandlerFunc(s.handleAccountRecharges)))

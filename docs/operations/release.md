@@ -20,9 +20,11 @@ native-install       (六平台原生安装与回滚覆盖：三平台完整套�
 
 按 [v1.9 CLI 换机验收清单](v1.9-cli-verification.md)记录测试提交号、适用环境和逐项结果。
 
-发布前复查[待办池](../upgrade/backlog.md)，在 Linux SSH 环境分别验证受限文件和环境变量托管的 Key / 密码保活。核对断网退避、恢复登录、其他账号在线时退出 5、Ctrl-C 不注销，以及与新版 UI 抢占同出口时退出 2。检查导入预览无写入、重新绑定后的单次登录及网关探测失败阶段。仅记录脱敏结果，未完成的现网项保持 `live_unverified`。UI 后端互斥改动随独立 UI 发布线验收。
+发布前复查[待办池](../upgrade/backlog.md)，在 Linux SSH 环境分别验证受限文件和环境变量托管的 Key / 密码保活。核对断网退避、恢复登录、其他账号在线时退出 5、Ctrl-C 不注销，以及与新版 UI 抢占同出口时退出 2。检查导入预览无写入、重新绑定后的单次登录及网关探测失败阶段。仅记录脱敏结果，未完成的现网项保持 `live_unverified`。同一候选提交须通过 [CLI 和 UI 联合验收](v1.9-cli-verification.md#6-联合发版必验项)。完成 PR 审阅、主线 CI 与原生安装矩阵后，先发布 `v1.9.0`，再发布 `ui-v0.1.17-beta`。复核 CLI 校验和、GUI 与独立 WebUI 包、Docker 双架构镜像和内核 `v1.9.0`。旧 UI 不参与跨进程互斥。
 
-当前已发布 CLI [`v1.8.2`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.2) 与 UI [`ui-v0.1.15-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.15-beta)，本轮 UI 发版候选为 `ui-v0.1.16-beta`，UI 内置协议内核版本保持 `v1.8.1`。两条发布线可独立或从同一已验收提交打标。
+发布说明提醒用户，网络流量改为十进制换算，旧版约 17.23 GB 的显示值可能变为 18.50 GB，原始字节未改变。明确触发全部规则的请求体变更、默认不保存历史以及共享实例的可见范围。
+
+当前已发布 CLI [`v1.8.2`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.2) 与 UI [`ui-v0.1.16-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.16-beta)，本轮 UI 发版候选为 `ui-v0.1.17-beta`，UI 内置协议内核版本为 `v1.9.0`。两条发布线可独立或从同一已验收提交打标。
 
 ## CLI / SDK 发布包
 
@@ -53,5 +55,5 @@ git push origin v1.8.0
 
 应用版本来自 `ui-v*` 标签。GUI、独立 WebUI 与 Docker 共用 `internal/webui/version.go` 的内核版本值，内核变更时单独维护该值。自行构建默认显示源码构建标记，有 Git 构建信息时附短提交号。
 
-- **GitHub Release `ui-v*`**。`.github/workflows/release-gui.yml` 共用一份构建后的前端，打包桌面 GUI、独立 `ipgw-web`、UI 安装脚本及 `SHA256SUMS`。带预发布后缀的 tag 发布为 GitHub prerelease，例如 [`ui-v0.1.15-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.15-beta)。
-- **Docker `linux/amd64` / `linux/arm64`**。`.github/workflows/release-web-docker.yml` 在 `ui-v*` tag 推送时构建镜像，并发布到 GHCR `ghcr.io/unbalancedcat/ipgw-meta/ipgw-web` 及已配置发布凭据时的 Docker Hub `unbalancedcat/ipgw-meta`。预发布 tag 去掉 `ui-v` 前缀后用作固定镜像 tag（例如 `0.1.15-beta`），同时更新 `beta`。正式发布更新完整版本、次版本和 `latest`。镜像还带有 `sha-<短提交>`，无发布 tag 的手动构建使用 `edge`。手动重发时应选择与输入 `release_tag` 对应的运行 ref。见 [Docker 部署说明](../dockerhub.md)。
+- **GitHub Release `ui-v*`**。`.github/workflows/release-gui.yml` 共用一份构建后的前端，打包桌面 GUI、独立 `ipgw-web`、UI 安装脚本及 `SHA256SUMS`。带预发布后缀的 tag 发布为 GitHub prerelease，例如 [`ui-v0.1.16-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.16-beta)。
+- **Docker `linux/amd64` / `linux/arm64`**。`.github/workflows/release-web-docker.yml` 在 `ui-v*` tag 推送时构建镜像，并发布到 GHCR `ghcr.io/unbalancedcat/ipgw-meta/ipgw-web` 及已配置发布凭据时的 Docker Hub `unbalancedcat/ipgw-meta`。预发布 tag 去掉 `ui-v` 前缀后用作固定镜像 tag（例如 `0.1.16-beta`），同时更新 `beta`。正式发布更新完整版本、次版本和 `latest`。镜像还带有 `sha-<短提交>`，无发布 tag 的手动构建使用 `edge`。手动重发时应选择与输入 `release_tag` 对应的运行 ref。见 [Docker 部署说明](../dockerhub.md)。

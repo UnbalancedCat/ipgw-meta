@@ -708,6 +708,7 @@ func (s *Server) handleProfilesUpsert(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", err.Error(), false)
 		return
 	}
+	s.pruneBillHistory()
 	s.broker.RecordActivity("profile_upsert", "ok", "", "profile saved: "+name)
 	writeOKJSON(w, http.StatusOK, map[string]any{"name": name, "reference": saved.Credential.Reference})
 }
@@ -735,6 +736,7 @@ func (s *Server) handleProfilesDelete(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", err.Error(), false)
 		return
 	}
+	s.pruneBillHistory()
 	s.broker.RecordActivity("profile_delete", "ok", "", "profile removed: "+name)
 	writeOKJSON(w, http.StatusOK, map[string]any{"deleted": name})
 }

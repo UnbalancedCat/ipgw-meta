@@ -201,6 +201,18 @@ func (s *Server) handleAccountBills(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, errStatus, errCode, errMsg, false)
 		return
 	}
+	requested := opts.Profile
+	scope, err := s.billScope(requested)
+	if err != nil {
+		writeErrorJSON(w, 400, "config", "账号配置不可用", false)
+		return
+	}
+	opts.Profile = scope.profile
+	opts.ExpectedUsername = scope.user
+	if opts.Credentials != nil && opts.BindIP == "" {
+		opts.BindIP = scope.bind
+	}
+	before, loadErr := s.updateHistory(scope, nil)
 	dash, err := s.opts.Gateway.OpenDashboard(r.Context(), opts)
 	if err != nil {
 		st, code, msg, retryable := httpStatusForError(err)
@@ -215,7 +227,27 @@ func (s *Server) handleAccountBills(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, st, code, msg, retryable)
 		return
 	}
-	writeOKJSON(w, http.StatusOK, map[string]any{"page": page, "records": records})
+	after, err := s.billScope(requested)
+	if err != nil || after.key != scope.key {
+		writeErrorJSON(w, 409, "config", "账号已变化，请重新查询", false)
+		return
+	}
+	now := time.Now()
+	points := s.observedBills(scope, before.Revision, records, now)
+	if loadErr == nil && before.Enabled && len(points) > 0 {
+		_, loadErr = s.updateHistory(scope, func(h *billHistory) error {
+			if h.Revision != before.Revision || !h.Enabled {
+				return errHistoryChanged
+			}
+			h.merge(points, now)
+			return nil
+		})
+	}
+	data := map[string]any{"page": page, "records": records, "points": points, "queried_at": now.UTC(), "revision": before.Revision}
+	if loadErr != nil {
+		data["history_warning"] = "本地趋势未更新，请重新检查保存设置或存储权限。"
+	}
+	writeOKJSON(w, http.StatusOK, data)
 }
 
 func (s *Server) handleAccountRecharges(w http.ResponseWriter, r *http.Request) {

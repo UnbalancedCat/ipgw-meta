@@ -313,17 +313,16 @@ func (m *KeepAliveManager) NotifyNetworkChanged() KeepAliveSnapshot {
 			w.clearFailure()
 			if w.state != KeepAliveOnline {
 				w.state = KeepAliveReconnecting
-				w.lastMsg = "检测到网络变更，立即探测"
+				w.lastMsg = "检测到网络变化，正在检查并重连"
 			}
 			signalWake(w.wakeCh)
 		}
 	}
 	snap := m.snapshotLocked()
-	m.mu.Unlock()
-
 	if m.broker != nil {
 		m.broker.Publish(EventKeepAlive, snap)
 	}
+	m.mu.Unlock()
 	return snap
 }
 

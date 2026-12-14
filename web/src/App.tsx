@@ -1,3 +1,5 @@
+import { BillTrend } from "./components/BillTrend";
+import { useAccountHistory } from "./lib/useAccountHistory";
 import { paused, recovery, ruleTitle, triggerTargets, triggerResult } from "./lib/keepalive";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -46,10 +48,8 @@ import {
 import {
   api,
   ApiError,
-  type AccountSummary,
   type ActivityEntry,
   type AuthStatus,
-  type BillRecord,
   type ChangelogResponse,
   type ConfigBackup,
   type GatewayStatus,
@@ -66,14 +66,12 @@ import {
   type QRLoginStatus,
   type QRPromptPayload,
   type QRProvider,
-  type RechargeRecord,
   type SelfUpdateStatus,
   type SMSCaptchaPayload,
   type SMSLoginStatus,
   type SystemInfo,
   type TrayMode,
   type TrayModeStatus,
-  type UsageRecord,
 } from "./lib/api";
 import { uiUpdateState, type UIUpdateState } from "./lib/update";
 import { formatBytes, formatDuration, formatMoney } from "./lib/utils";
@@ -176,6 +174,11 @@ export default function App() {
   const [statusError, setStatusError] = useState<string>("");
   const [profiles, setProfiles] = useState<ProfileItem[]>([]);
   const [selectedProfile, setSelectedProfile] = useState("");
+  const followDefault = useRef(true);
+  const selectProfile = (name: string) => {
+    followDefault.current = false;
+    setSelectedProfile(name);
+  };
   const [keepAlive, setKeepAlive] = useState<KeepAliveSnapshot | null>(null);
   const [activities, setActivities] = useState<ActivityEntry[]>([]);
   const [autostart, setAutostart] = useState<{ available: boolean; enabled: boolean } | null>(null);
@@ -198,16 +201,6 @@ export default function App() {
 
   const [sessions, setSessions] = useState<OnlineSession[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
-  const [account, setAccount] = useState<AccountSummary | null>(null);
-  const [accountLoading, setAccountLoading] = useState(false);
-  const [accountSubTab, setAccountSubTab] = useState<AccountSubTab>("usage");
-  const [usagePage, setUsagePage] = useState(1);
-  const [usageRecords, setUsageRecords] = useState<UsageRecord[]>([]);
-  const [billsPage, setBillsPage] = useState(1);
-  const [billRecords, setBillRecords] = useState<BillRecord[]>([]);
-  const [rechargesPage, setRechargesPage] = useState(1);
-  const [rechargeRecords, setRechargeRecords] = useState<RechargeRecord[]>([]);
-
   const [interfaces, setInterfaces] = useState<NetworkInterface[]>([]);
   const [scanResults, setScanResults] = useState<NetworkScanItem[]>([]);
   const [networkLoading, setNetworkLoading] = useState(false);
@@ -225,8 +218,6 @@ export default function App() {
   const keepAliveEvents = useRef(0);
   const [triggeringRule, setTriggeringRule] = useState<string | null>(null);
   const [toast, setToast] = useState<{ tone: "info" | "error"; text: string } | null>(null);
-  const accountCacheRef = useRef<Map<string, { data: unknown; expiresAt: number }>>(new Map());
-
   // Dialogs
   const [qrOpen, setQrOpen] = useState(false);
   const [qrMode, setQrMode] = useState<"login" | "dashboard">("login");
@@ -398,7 +389,7 @@ export default function App() {
       ]);
       setProfiles(profRes.profiles);
       setSelectedProfile((cur) => {
-        if (cur && profRes.profiles.some((p) => p.name === cur)) return cur;
+        if (!followDefault.current && cur && profRes.profiles.some((p) => p.name === cur)) return cur;
         return profRes.default_profile || profRes.profiles[0]?.name || "";
       });
       setKeepAlive(kaRes);
@@ -496,6 +487,32 @@ export default function App() {
     [currentProfile, auth?.secure_credential_transport, notify]
   );
 
+  const history = useAccountHistory(currentProfile, profiles, Boolean(auth?.authenticated),
+    tab === "account", runWithPromptIfNeeded, notify);
+  const { account, setAccount, busy: accountLoading, kind: accountSubTab, selectKind: setAccountSubTab,
+    usage: usageRecords, payments: rechargeRecords, details: billRecords, localPage: billsPage,
+    load: loadAccountHistory } = history;
+  const usagePage = history.pages.usage.page;
+  const rechargesPage = history.pages.recharges.page;
+  const activeUser = useRef("");
+  const deviceRequest = useRef(0);
+
+  useLayoutEffect(() => {
+    activeUser.current = currentProfile?.username ?? "";
+    deviceRequest.current++;
+    setSessions([]);
+    setSessionsLoading(false);
+    sessionsAutoLoadedRef.current = false;
+    setPendingPrompt(null);
+    if (!auth?.authenticated) followDefault.current = true;
+  }, [history.scope, auth?.authenticated]);
+
+  useEffect(() => {
+    const end = () => setAuth((prev) => prev ? { ...prev, authenticated: false } : prev);
+    window.addEventListener("ipgw-session-ended", end);
+    return () => window.removeEventListener("ipgw-session-ended", end);
+  }, []);
+
   // Initial auth check
   useEffect(() => {
     api
@@ -584,7 +601,8 @@ export default function App() {
     es.addEventListener("dashboard_data", (ev) => {
       try {
         const parsed = JSON.parse((ev as MessageEvent).data);
-        if (parsed?.data?.summary) setAccount(parsed.data.summary);
+        if (!parsed?.data?.summary || (activeUser.current && parsed.data.summary.identity?.username !== activeUser.current)) return;
+        setAccount(parsed.data.summary);
         if (Array.isArray(parsed?.data?.sessions)) setSessions(parsed.data.sessions);
       } catch {}
     });
@@ -785,30 +803,13 @@ export default function App() {
     }
   };
 
-  // Best-effort sync of traffic & balance from self-service dashboard when
-  // gateway Status() does not include Summary and the active profile has managed credentials.
+  // Do not open self-service while displaying saved bills.
   useEffect(() => {
-    if (
-      !auth?.authenticated ||
-      status?.session !== "online" ||
-      status.summary ||
-      account ||
-      !currentProfile ||
-      currentProfile.credential.provider === "prompt"
-    ) {
-      return;
-    }
-    let canceled = false;
-    api
-      .accountSummary(currentProfile.name)
-      .then((res) => {
-        if (!canceled) setAccount(res);
-      })
-      .catch(() => {});
-    return () => {
-      canceled = true;
-    };
-  }, [auth?.authenticated, status?.session, status?.summary, account, currentProfile]);
+    if (tab !== "overview" || isTrayRoute || !auth?.authenticated || status?.session !== "online"
+      || status.summary || account || !currentProfile || currentProfile.credential.provider === "prompt"
+      || (status.username && currentProfile.username !== status.username)) return;
+    void history.summary(undefined, false, true);
+  }, [tab, isTrayRoute, auth?.authenticated, status?.session, status?.summary, status?.username, account, history.scope]);
 
   const handleLoginClick = (method: "password" | "key" | "qr") => {
     if (!selectedProfile) {
@@ -1127,19 +1128,21 @@ export default function App() {
 
   const executeLoadSessions = useCallback(
     async (password?: string, silent = false) => {
+      const request = ++deviceRequest.current;
       setSessionsLoading(true);
       try {
         const res = await api.listSessions(selectedProfile || undefined, password);
+        if (deviceRequest.current !== request) return;
         setSessions(res.sessions ?? []);
         if (!silent) {
           notify("info", `已拉取 ${(res.sessions ?? []).length} 台在线设备`);
         }
       } catch (err) {
-        if (!silent) {
+        if (deviceRequest.current === request && !silent) {
           notify("error", err instanceof Error ? err.message : "加载在线设备失败");
         }
       } finally {
-        setSessionsLoading(false);
+        if (deviceRequest.current === request) setSessionsLoading(false);
       }
     },
     [selectedProfile, notify]
@@ -1199,121 +1202,8 @@ export default function App() {
     startKick();
   };
 
-  const ACCOUNT_CACHE_TTL_MS = 3 * 60 * 1000;
-
-  const getAccountCacheKey = (kind: "summary" | "usage" | "bills" | "recharges", page: number) =>
-    `${selectedProfile || "__default__"}:${kind}:${page}`;
-
-  const executeLoadAccount = async (password?: string, forceRefresh = false) => {
-    const cacheKey = getAccountCacheKey("summary", 1);
-    if (!forceRefresh) {
-      const cached = accountCacheRef.current.get(cacheKey);
-      if (cached && cached.expiresAt > Date.now()) {
-        setAccount(cached.data as AccountSummary);
-        return;
-      }
-    }
-    setAccountLoading(true);
-    try {
-      const res = await api.accountSummary(selectedProfile || undefined, password);
-      accountCacheRef.current.set(cacheKey, {
-        data: res,
-        expiresAt: Date.now() + ACCOUNT_CACHE_TTL_MS,
-      });
-      setAccount(res);
-      if (forceRefresh) notify("info", "账户信息已更新");
-    } catch (err) {
-      notify("error", err instanceof Error ? err.message : "加载账户信息失败");
-    } finally {
-      setAccountLoading(false);
-    }
-  };
-
-  const handleLoadAccountClick = (forceRefresh = true) => {
-    runWithPromptIfNeeded("查询账户套餐与余额", (pw) => executeLoadAccount(pw, forceRefresh));
-  };
-
-  const loadAccountHistory = (
-    kind: "usage" | "bills" | "recharges",
-    page: number,
-    forceRefresh = false
-  ) => {
-    const cacheKey = getAccountCacheKey(kind, page);
-    if (!forceRefresh) {
-      const cached = accountCacheRef.current.get(cacheKey);
-      if (cached && cached.expiresAt > Date.now()) {
-        if (kind === "usage") {
-          setUsagePage(page);
-          setUsageRecords(cached.data as UsageRecord[]);
-        } else if (kind === "bills") {
-          setBillsPage(page);
-          setBillRecords(cached.data as BillRecord[]);
-        } else {
-          setRechargesPage(page);
-          setRechargeRecords(cached.data as RechargeRecord[]);
-        }
-        return;
-      }
-    }
-    const label = kind === "usage" ? "查询上网明细" : kind === "bills" ? "查询结算账单" : "查询缴费记录";
-    runWithPromptIfNeeded(label, async (password) => {
-      setAccountLoading(true);
-      try {
-        if (kind === "usage") {
-          const res = await api.accountUsage(page, selectedProfile || undefined, password);
-          const records = res.records ?? [];
-          accountCacheRef.current.set(getAccountCacheKey("usage", res.page), {
-            data: records,
-            expiresAt: Date.now() + ACCOUNT_CACHE_TTL_MS,
-          });
-          setUsagePage(res.page);
-          setUsageRecords(records);
-        } else if (kind === "bills") {
-          const res = await api.accountBills(page, selectedProfile || undefined, password);
-          const records = res.records ?? [];
-          accountCacheRef.current.set(getAccountCacheKey("bills", res.page), {
-            data: records,
-            expiresAt: Date.now() + ACCOUNT_CACHE_TTL_MS,
-          });
-          setBillsPage(res.page);
-          setBillRecords(records);
-        } else {
-          const res = await api.accountRecharges(page, selectedProfile || undefined, password);
-          const records = res.records ?? [];
-          accountCacheRef.current.set(getAccountCacheKey("recharges", res.page), {
-            data: records,
-            expiresAt: Date.now() + ACCOUNT_CACHE_TTL_MS,
-          });
-          setRechargesPage(res.page);
-          setRechargeRecords(records);
-        }
-      } catch (err) {
-        notify("error", err instanceof Error ? err.message : `${label}失败`);
-      } finally {
-        setAccountLoading(false);
-      }
-    });
-  };
-
-  useEffect(() => {
-    if (
-      tab !== "account" ||
-      !auth?.authenticated ||
-      !currentProfile ||
-      currentProfile.credential.provider === "prompt"
-    ) {
-      return;
-    }
-    void executeLoadAccount(undefined, false);
-    if (accountSubTab === "usage") {
-      loadAccountHistory("usage", usagePage, false);
-    } else if (accountSubTab === "bills") {
-      loadAccountHistory("bills", billsPage, false);
-    } else {
-      loadAccountHistory("recharges", rechargesPage, false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, accountSubTab, selectedProfile, auth?.authenticated]);
+  const handleLoadAccountClick = (force = true) =>
+    runWithPromptIfNeeded("查询账户套餐与余额", (pw) => history.summary(pw, force));
 
   const handleNetworkLogout = async (bindIP: string) => {
     setLoggingOutBindIP(bindIP);
@@ -1574,7 +1464,7 @@ export default function App() {
           status={status}
           profiles={profiles}
           selectedProfile={selectedProfile}
-          onSelectProfile={setSelectedProfile}
+          onSelectProfile={selectProfile}
           keepAlive={keepAlive}
           busy={busy}
           alwaysOnTop={Boolean(prefs.mini_always_on_top)}
@@ -2266,7 +2156,7 @@ export default function App() {
                     <Select
                       value={selectedProfile}
                       onValueChange={(val) => {
-                        setSelectedProfile(val);
+                        selectProfile(val);
                         void refreshStatus(val);
                       }}
                       options={profileSelectOptions}
@@ -2702,7 +2592,7 @@ export default function App() {
               <div className="flex flex-wrap items-center gap-2">
                 <Select
                   value={selectedProfile}
-                  onValueChange={setSelectedProfile}
+                  onValueChange={selectProfile}
                   options={profileSelectOptions}
                   placeholder="选择配置"
                   disabled={profiles.length === 0}
@@ -2827,7 +2717,7 @@ export default function App() {
                 <div className="flex flex-wrap items-center gap-2">
                   <Select
                     value={selectedProfile}
-                    onValueChange={setSelectedProfile}
+                    onValueChange={selectProfile}
                     options={profileSelectOptions}
                     placeholder="选择配置"
                     disabled={profiles.length === 0}
@@ -2903,6 +2793,7 @@ export default function App() {
                     <button
                       key={k}
                       type="button"
+                      disabled={!history.ready || accountLoading}
                       onClick={() => setAccountSubTab(k)}
                       className={`rounded-md px-3 py-1.5 font-medium whitespace-nowrap transition-colors cursor-pointer ${
                         accountSubTab === k
@@ -2917,23 +2808,23 @@ export default function App() {
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => {
-                    if (accountSubTab === "usage") loadAccountHistory("usage", usagePage, true);
-                    else if (accountSubTab === "bills") loadAccountHistory("bills", billsPage, true);
-                    else loadAccountHistory("recharges", rechargesPage, true);
-                  }}
-                  disabled={accountLoading}
+                  onClick={history.refresh}
+                  disabled={!history.ready || accountLoading}
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${accountLoading ? "animate-spin" : ""}`} />
-                  刷新当前页
+                  {accountSubTab === "bills" ? (history.bills.page.loaded ? "刷新最新账单" : "查询最新账单") : "刷新当前页"}
                 </Button>
               </div>
+            {!currentProfile && <p className="text-xs text-muted-foreground">请先添加或选择账号配置。</p>}
+            {history.historyError && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{history.historyError}</p>}
+            {history.page.error && <p role="alert" className="text-xs text-red-600 dark:text-red-300">{history.page.error}</p>}
+            {history.page.notice && <p role="status" className="text-xs text-muted-foreground">{history.page.notice}</p>}
 
             {accountSubTab === "usage" && (
               <div className="space-y-3">
                 {usageRecords.length === 0 ? (
                   <p className="text-xs text-muted-foreground py-6 text-center">
-                    点击「刷新当前页」拉取第 {usagePage} 页上网明细
+                    {!currentProfile ? "尚未选择账号" : !history.ready || accountLoading ? "读取中…" : history.page.error ? "请重新查询" : history.page.loaded ? "没有可显示的上网明细" : "点击「刷新当前页」查询上网明细"}
                   </p>
                 ) : isMobileLayout ? (
                   <div className="space-y-2.5">
@@ -2996,7 +2887,7 @@ export default function App() {
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={accountLoading}
+                    disabled={accountLoading || !history.page.loaded || (history.page.last !== null && usagePage >= history.page.last)}
                     onClick={() => loadAccountHistory("usage", usagePage + 1)}
                   >
                     下一页
@@ -3008,14 +2899,24 @@ export default function App() {
 
             {accountSubTab === "bills" && (
               <div className="space-y-3">
+                <BillTrend model={history} key={history.scope} />
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <h3 className="font-semibold text-sm">结算明细</h3>
+                  <label>每页显示
+                    <select className="ml-2 rounded-md border border-border bg-card py-1.5 px-2" value={history.size}
+                      onChange={(e) => history.changeSize(Number(e.target.value))}>
+                      {[10, 20, 50].map((n) => <option key={n} value={n}>{n} 条</option>)}
+                    </select>
+                  </label>
+                </div>
                 {billRecords.length === 0 ? (
                   <p className="text-xs text-muted-foreground py-6 text-center">
-                    点击「刷新当前页」拉取第 {billsPage} 页结算账单
+                    {history.bills.page.loaded ? "暂无结算明细" : "完整明细仅在本窗口显示，点击「查询最新账单」获取。"}
                   </p>
                 ) : isMobileLayout ? (
                   <div className="space-y-2.5">
                     {billRecords.map((b) => (
-                      <div key={b.id} className="rounded-lg border border-border bg-muted/25 p-3.5 space-y-1">
+                      <div key={JSON.stringify([b.id, b.date])} className="rounded-lg border border-border bg-muted/25 p-3.5 space-y-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-sm font-semibold tabular-nums">{b.date}</span>
                           <span className="text-[15px] font-semibold tabular-nums">{formatMoney(b.cost)}</span>
@@ -3041,7 +2942,7 @@ export default function App() {
                       </thead>
                       <tbody>
                         {billRecords.map((b) => (
-                          <tr key={b.id} className="border-b border-border/60">
+                          <tr key={JSON.stringify([b.id, b.date])} className="border-b border-border/60">
                             <td className="py-2 pr-3 font-mono">{b.id}</td>
                             <td className="py-2 pr-3">{b.date}</td>
                             <td className="py-2 pr-3 font-medium">{formatMoney(b.cost)}</td>
@@ -3058,7 +2959,7 @@ export default function App() {
                     size="sm"
                     variant="outline"
                     disabled={accountLoading || billsPage <= 1}
-                    onClick={() => loadAccountHistory("bills", billsPage - 1)}
+                    onClick={history.prev}
                   >
                     <ChevronLeft className="h-3.5 w-3.5" />
                     上一页
@@ -3067,8 +2968,8 @@ export default function App() {
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={accountLoading}
-                    onClick={() => loadAccountHistory("bills", billsPage + 1)}
+                    disabled={accountLoading || !history.hasNext}
+                    onClick={history.next}
                   >
                     下一页
                     <ChevronRight className="h-3.5 w-3.5" />
@@ -3133,7 +3034,7 @@ export default function App() {
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={accountLoading}
+                    disabled={accountLoading || !history.page.loaded || (history.page.last !== null && rechargesPage >= history.page.last)}
                     onClick={() => loadAccountHistory("recharges", rechargesPage + 1)}
                   >
                     下一页

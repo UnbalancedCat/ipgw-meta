@@ -246,6 +246,7 @@ func (s *Server) handleSystemRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.pruneBillHistory()
 	prefs, err := s.stateStore.SetPreferences(req.Preferences)
 	if err != nil {
 		writeErrorJSON(w, http.StatusInternalServerError, "state_error", err.Error(), false)

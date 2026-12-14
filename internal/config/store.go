@@ -368,3 +368,31 @@ func preserveLastKnownGood(path string, mode os.FileMode) error {
 func WritePrivateFile(path string, data []byte) error {
 	return atomicWrite(path, data, 0o600)
 }
+
+// UpdatePrivateCache serializes a short read-modify-write transaction across
+// processes. Returning nil skips the write. Deleted history must not leave a
+// last-known-good backup, even if the previous file was valid.
+func UpdatePrivateCache(path string, update func([]byte) ([]byte, error)) error {
+	store := &Store{Path: path}
+	return store.withMutationLock(func(locked *lockedStore) error {
+		var data []byte
+		f, err := openVerifiedStoreConfig(locked.path)
+		if err == nil {
+			data, err = io.ReadAll(io.LimitReader(f, maxConfigBytes+1))
+			closeErr := f.Close()
+			if err != nil || closeErr != nil || len(data) > maxConfigBytes {
+				return errors.New("cannot read private cache")
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		next, err := update(data)
+		if err != nil || next == nil {
+			return err
+		}
+		if len(next) > maxConfigBytes {
+			return errors.New("private cache too large")
+		}
+		return locked.replacePrepared(next, false)
+	})
+}

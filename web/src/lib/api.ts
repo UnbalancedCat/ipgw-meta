@@ -290,6 +290,30 @@ export interface UsageRecord {
   duration_seconds: number;
 }
 
+export interface BillPoint {
+  key: string;
+  date: string;
+  traffic_bytes: number;
+  queried_at: string;
+  proof?: string;
+}
+
+export interface BillHistory {
+  enabled: boolean;
+  months: number;
+  revision: string;
+  points: BillPoint[];
+}
+
+export interface BillPage {
+  page: number;
+  records: BillRecord[];
+  points: BillPoint[];
+  queried_at: string;
+  revision: string;
+  history_warning?: string;
+}
+
 export interface BillRecord {
   id: string;
   cost?: Money | null;
@@ -390,6 +414,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
 
   const body = (await res.json().catch(() => null)) as ApiEnvelope<T> | null;
+  if (res.status === 401 && body?.error?.code === "unauthorized") {
+    window.dispatchEvent(new Event("ipgw-session-ended"));
+  }
   if (!res.ok || !body?.ok) {
     throw new ApiError(
       body?.error?.code ?? "http_error",
@@ -617,15 +644,25 @@ export const api = {
     }
     return request<{ page: number; records: UsageRecord[] }>(`/api/v1/account/usage${q}`);
   },
+  billHistory: (profile: string) =>
+    request<BillHistory>(`/api/v1/account/bills/history?profile=${encodeURIComponent(profile)}`),
+  saveBillHistory: (profile: string, settings: Omit<BillHistory, "points">, include: BillPoint[]) =>
+    request<BillHistory>(`/api/v1/account/bills/history?profile=${encodeURIComponent(profile)}`, {
+      method: "PUT", body: JSON.stringify({ ...settings, include }),
+    }),
+  clearBillHistory: (profile: string, revision: string) =>
+    request<BillHistory>(`/api/v1/account/bills/history?profile=${encodeURIComponent(profile)}&revision=${encodeURIComponent(revision)}`, {
+      method: "DELETE",
+    }),
   accountBills: (page: number, profile?: string, password?: string) => {
     const q = `?page=${page}${profile ? `&profile=${encodeURIComponent(profile)}` : ""}`;
     if (password) {
-      return request<{ page: number; records: BillRecord[] }>(`/api/v1/account/bills${q}`, {
+      return request<BillPage>(`/api/v1/account/bills${q}`, {
         method: "POST",
         body: JSON.stringify({ profile: profile ?? "", password }),
       });
     }
-    return request<{ page: number; records: BillRecord[] }>(`/api/v1/account/bills${q}`);
+    return request<BillPage>(`/api/v1/account/bills${q}`);
   },
   accountRecharges: (page: number, profile?: string, password?: string) => {
     const q = `?page=${page}${profile ? `&profile=${encodeURIComponent(profile)}` : ""}`;
