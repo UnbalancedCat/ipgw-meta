@@ -13,6 +13,7 @@ import (
 
 // Preferences stores strictly non-secret UI and desktop startup settings.
 type Preferences struct {
+	DevHistoryPreview   *bool  `json:"dev_history_preview,omitempty"`
 	WindowMode          string `json:"window_mode,omitempty"`
 	MiniAlwaysOnTop     bool   `json:"mini_always_on_top,omitempty"`
 	SilentStart         bool   `json:"silent_start"`
@@ -140,6 +141,9 @@ func (s *StateStore) Preferences() Preferences {
 func (s *StateStore) SetPreferences(p Preferences) (Preferences, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if p.DevHistoryPreview == nil {
+		p.DevHistoryPreview = s.state.Preferences.DevHistoryPreview
+	}
 	return s.setPreferencesLocked(p.normalized())
 }
 
@@ -157,6 +161,9 @@ func (s *StateStore) UpdateWindowPreferences(mode string, onTop *bool) (Preferen
 	}
 	if p == s.state.Preferences {
 		return p, nil
+	}
+	if p.DevHistoryPreview == nil {
+		p.DevHistoryPreview = s.state.Preferences.DevHistoryPreview
 	}
 	return s.setPreferencesLocked(p.normalized())
 }

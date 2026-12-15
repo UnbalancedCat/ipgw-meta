@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/UnbalancedCat/ipgw-meta/internal/config"
@@ -63,6 +64,7 @@ type Options struct {
 }
 
 type Server struct {
+	previewClaimed atomic.Bool
 	archive        archive
 	history        historyManager
 	trendKey       string
@@ -290,6 +292,7 @@ func (s *Server) buildHandler() http.Handler {
 	mux.Handle("POST /api/v1/account/recharges", s.requireAuth(http.HandlerFunc(s.handleAccountRecharges)))
 	mux.Handle("GET /api/v1/network/interfaces", s.requireAuth(http.HandlerFunc(s.handleNetworkInterfaces)))
 	mux.Handle("POST /api/v1/network/scan", s.requireAuth(http.HandlerFunc(s.handleNetworkScan)))
+	mux.Handle("POST /api/v1/update/preview", s.requireAuth(http.HandlerFunc(s.handleDevPreview)))
 	mux.Handle("GET /api/v1/update/check", s.requireAuth(http.HandlerFunc(s.handleUpdateCheck)))
 	mux.Handle("GET /api/v1/update/changelog", s.requireAuth(http.HandlerFunc(s.handleUpdateChangelog)))
 	mux.Handle("POST /api/v1/update/changelog/seen", s.requireAuth(http.HandlerFunc(s.handleUpdateChangelogSeen)))

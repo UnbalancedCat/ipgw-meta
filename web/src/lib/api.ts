@@ -62,6 +62,7 @@ export interface Preferences {
   default_qr_provider: QRProvider;
   log_level?: LogLevel;
   auto_check_update?: boolean;
+  dev_history_preview?: boolean;
   confirm_before_logout?: boolean;
   window_mode?: "full" | "mini";
   mini_always_on_top?: boolean;
@@ -686,6 +687,7 @@ export const api = {
       body: JSON.stringify({ scope, bind_ip }),
     }),
 
+  claimDevPreview: () => request<{ show: boolean }>("/api/v1/update/preview", { method: "POST" }),
   checkUpdate: () => request<DualUpdateCheckResult>("/api/v1/update/check"),
   getChangelog: (onlyCheck = false) =>
     request<ChangelogResponse>(`/api/v1/update/changelog${onlyCheck ? "?only_check=1" : ""}`),

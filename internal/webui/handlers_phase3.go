@@ -453,6 +453,10 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 
+	if !isTrackableReleaseVersion(s.opts.Version) {
+		writeOKJSON(w, http.StatusOK, result)
+		return
+	}
 	uiURL := s.opts.UIReleasesURL
 	if uiURL == "" {
 		uiURL = defaultUIReleasesURL
@@ -483,6 +487,16 @@ type ChangelogResponse struct {
 	Error              string            `json:"error,omitempty"`
 }
 
+// Desktop has a new server per process. A WebUI document claims its own preview.
+func (s *Server) handleDevPreview(w http.ResponseWriter, _ *http.Request) {
+	pref := s.stateStore.Preferences()
+	show := !isTrackableReleaseVersion(s.opts.Version) && (pref.DevHistoryPreview == nil || *pref.DevHistoryPreview)
+	if s.opts.Window != nil {
+		show = show && pref.WindowMode != "mini" && s.previewClaimed.CompareAndSwap(false, true)
+	}
+	writeOKJSON(w, http.StatusOK, map[string]bool{"show": show})
+}
+
 func isTrackableReleaseVersion(ver string) bool {
 	v := strings.TrimSpace(ver)
 	if v == "" || v == "dev" || strings.HasPrefix(v, "dev-") {
@@ -499,9 +513,10 @@ func (s *Server) handleUpdateChangelog(w http.ResponseWriter, r *http.Request) {
 	lastSeen := strings.TrimSpace(s.stateStore.LastSeenVersion())
 	onlyCheck := strings.TrimSpace(r.URL.Query().Get("only_check")) == "1"
 
+	historyIntro := currentVersion == "ui-v0.1.17-beta" || currentVersion == "0.1.17-beta"
 	shouldShow := false
 	if isTrackableReleaseVersion(currentVersion) {
-		if lastSeen == "" {
+		if lastSeen == "" && !historyIntro {
 			// Fresh install: silently record current version without interrupting the user.
 			_ = s.stateStore.SetLastSeenVersion(currentVersion)
 			lastSeen = currentVersion
@@ -517,7 +532,7 @@ func (s *Server) handleUpdateChangelog(w http.ResponseWriter, r *http.Request) {
 		Releases:           []ReleaseNoteItem{},
 	}
 
-	if onlyCheck && !shouldShow {
+	if onlyCheck && (!shouldShow || historyIntro) {
 		writeOKJSON(w, http.StatusOK, resp)
 		return
 	}

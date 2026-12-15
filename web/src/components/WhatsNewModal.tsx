@@ -139,6 +139,8 @@ export function WhatsNewModal({
   changelog,
   onRetry,
   onLoadAll,
+  intro,
+  onSettings,
   onClose,
 }: {
   open: boolean;
@@ -146,6 +148,8 @@ export function WhatsNewModal({
   changelog: ChangelogResponse | null;
   onRetry: () => void;
   onLoadAll?: () => void;
+  intro?: boolean;
+  onSettings?: () => void;
   onClose: () => void;
 }) {
   const releases = changelog?.releases ?? [];
@@ -165,6 +169,13 @@ export function WhatsNewModal({
     setExpandedTags({ [firstTag]: true });
   }, [open, releases.map((r) => r.tag_name).join("|")]);
 
+  useEffect(() => {
+    if (!open) return;
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const toggleTag = (tag: string) => {
@@ -172,14 +183,14 @@ export function WhatsNewModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 backdrop-blur-xs">
+    <div role="dialog" aria-modal="true" aria-label={intro ? "账单与历史新功能" : "版本更新日志"} className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 backdrop-blur-xs">
       <Card className="w-full sm:max-w-xl rounded-t-2xl rounded-b-none sm:rounded-xl max-h-[86dvh] sm:max-h-[82vh] flex flex-col overflow-hidden">
         <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-muted-foreground/30 sm:hidden shrink-0" />
         <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3 sm:px-5 sm:py-4 shrink-0">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
             <Sparkles className="h-4 w-4 text-emerald-500 shrink-0" />
             <h3 className="text-sm font-semibold truncate">
-              {changelog?.should_show_whats_new ? "已更新至新版本" : "最近版本更新日志"}
+              {intro ? "本次更新" : changelog?.should_show_whats_new ? "已更新至新版本" : "最近版本更新日志"}
             </h3>
             {changelog?.current_version && (
               <Badge tone="success" className="font-mono whitespace-nowrap shrink-0">
@@ -193,6 +204,14 @@ export function WhatsNewModal({
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 sm:px-5 sm:py-4 space-y-2.5 text-xs">
+          {intro && (
+            <section className="rounded-xl bg-emerald-500/10 p-4 space-y-3">
+              <h4 className="text-base font-semibold">账单与历史</h4>
+              <p className="leading-relaxed">在「套餐与账单」查看全年流量热力图、结算趋势和每月缴费，按日期筛选或拉取更早的记录。</p>
+              <p className="leading-relaxed">在设置里比较两次用量，按账号选择持久保存和自动同步。两项默认关闭，已有设置保持不变。</p>
+              <Button size="sm" onClick={onSettings}>前往设置</Button>
+            </section>
+          )}
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-10 text-muted-foreground">
               <RefreshCw className="h-4 w-4 animate-spin" />
@@ -219,7 +238,7 @@ export function WhatsNewModal({
                 </a>
               </div>
             </div>
-          ) : releases.length === 0 ? (
+          ) : intro && !releases.length ? null : releases.length === 0 ? (
             <p className="py-8 text-center text-muted-foreground">暂无可展示的版本更新日志。</p>
           ) : (
             releases.map((rel) => (

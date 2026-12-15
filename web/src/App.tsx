@@ -165,6 +165,10 @@ export default function App() {
     system: "settings",
   });
   const [auth, setAuth] = useState<AuthStatus | null>(null);
+  const isDev = !!auth && /^(?:dev(?:-|$)|$)/.test(auth.version.trim());
+  const versionText = isDev
+    ? ["0.1.17-beta", "dev", auth?.build_revision?.slice(0, 8)].filter(Boolean).join(" · ")
+    : auth?.version ?? "";
   const [tokenInput, setTokenInput] = useState("");
   const [authError, setAuthError] = useState("");
 
@@ -256,6 +260,8 @@ export default function App() {
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const [changelogLoading, setChangelogLoading] = useState(false);
   const [changelog, setChangelog] = useState<ChangelogResponse | null>(null);
+  const [preferencesReady, setPreferencesReady] = useState(false);
+  const [intro, setIntro] = useState(false);
   const changelogCheckedRef = useRef(false);
 
   const currentProfile = useMemo(
@@ -404,21 +410,8 @@ export default function App() {
       }
       setInterfaces(ifaceRes.interfaces ?? []);
       if (logRes) setLogs(logRes);
-      if (prefRes.auto_check_update !== false) {
-        void checkUIUpdate();
-      }
-      if (!isTrayRoute && !changelogCheckedRef.current) {
-        changelogCheckedRef.current = true;
-        api
-          .getChangelog(true)
-          .then((res) => {
-            if (res.should_show_whats_new) {
-              setChangelog(res);
-              setWhatsNewOpen(true);
-            }
-          })
-          .catch(() => {});
-      }
+      setPreferencesReady(true);
+      if (!isDev && prefRes.auto_check_update !== false) void checkUIUpdate();
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         setAuth((cur) => (cur ? { ...cur, authenticated: false } : cur));
@@ -426,7 +419,7 @@ export default function App() {
         notify("error", e instanceof Error ? e.message : "加载配置失败");
       }
     }
-  }, [checkUIUpdate, isTrayRoute, notify]);
+  }, [checkUIUpdate, isDev, notify]);
 
   const refreshStatus = useCallback(
     async (profileOverride?: string) => {
@@ -1112,6 +1105,13 @@ export default function App() {
     }
   };
 
+  const previewHistory = useCallback(() => {
+    setChangelog({ current_version: versionText, should_show_whats_new: false, releases: [] });
+    setChangelogLoading(false);
+    setIntro(true);
+    setWhatsNewOpen(true);
+  }, [versionText]);
+
   const handleOpenChangelog = async () => {
     setWhatsNewOpen(true);
     setChangelogLoading(true);
@@ -1131,9 +1131,10 @@ export default function App() {
   };
 
   const handleCloseWhatsNew = () => {
-    const shouldMark = Boolean(changelog?.should_show_whats_new);
+    const shouldMark = !intro && Boolean(changelog?.should_show_whats_new);
     setWhatsNewOpen(false);
-    if (shouldMark) {
+    setIntro(false);
+    if (shouldMark && !isDev) {
       setChangelog((cur) => (cur ? { ...cur, should_show_whats_new: false } : cur));
       void api.markChangelogSeen().catch(() => {});
     }
@@ -1282,6 +1283,10 @@ export default function App() {
   }, [tab, handleScanNetwork]);
 
   const handleCheckUpdate = async () => {
+    if (isDev) {
+      notify("info", "开发版，已视为最新");
+      return;
+    }
     setUpdateChecking(true);
     try {
       const result = await checkUIUpdate();
@@ -1406,6 +1411,31 @@ export default function App() {
   const overlayOpen = qrOpen || smsOpen || oneTimeDialog !== null ||
     pendingPrompt !== null || pendingConfirm !== null || profileDialog.open ||
     ruleDialog.open || whatsNewOpen || advancedSettingsOpen || logoutMenuOpen;
+  useEffect(() => {
+    if (!auth?.authenticated || !preferencesReady || isTrayRoute || isMainMiniMode || overlayOpen) return;
+    const check = () => {
+      if (document.hidden || changelogCheckedRef.current) return;
+      changelogCheckedRef.current = true;
+      if (isDev) {
+        void api.claimDevPreview().then(({ show }) => {
+          if (show) previewHistory();
+        }).catch(() => {});
+        return;
+      }
+      void api.getChangelog(true).then((res) => {
+        if (!res.should_show_whats_new) return;
+        const local = /^(ui-v)?0\.1\.17-beta$/.test(res.current_version);
+        setIntro(local);
+        setChangelog(res);
+        setWhatsNewOpen(true);
+        if (local) void api.markChangelogSeen().catch(() => {});
+      }).catch(() => {});
+    };
+    check();
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, [auth?.authenticated, preferencesReady, isTrayRoute, isMainMiniMode, overlayOpen, isDev, previewHistory]);
+
   const handleMobileSwipe = useCallback((direction: MobileSwipeDirection) => {
     const next = neighboringMobileTab(tab, direction);
     if (!next) return;
@@ -1642,7 +1672,7 @@ export default function App() {
 
   const isCompactSidebar = sidebarCollapsed || narrowViewport;
   const isBetaVersion = /beta/i.test(auth.version || "");
-  const availableUpdate = updateCheck?.kind === "available" ? updateCheck.version : "";
+  const availableUpdate = !isDev && updateCheck?.kind === "available" ? updateCheck.version : "";
   const uiReleaseURL = updateCheck && "releaseURL" in updateCheck ? updateCheck.releaseURL : "";
 
   const handleSelectMobileGroup = (groupKey: MobileGroupKey) => {
@@ -1685,10 +1715,10 @@ export default function App() {
         <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="font-medium">客户端界面 ({auth.desktop_mode ? "Desktop GUI" : "WebUI"})</span>
-            <span className="font-mono text-muted-foreground">{auth.version}</span>
+            <span className="font-mono text-muted-foreground">{versionText}</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {updateCheck?.kind === "error" ? (
+            {isDev ? <Badge tone="success">开发版，已视为最新</Badge> : updateCheck?.kind === "error" ? (
               <Badge tone="danger">检查失败</Badge>
             ) : availableUpdate ? (
               <span title={`可更新至 ${availableUpdate}`}>
@@ -3286,6 +3316,7 @@ export default function App() {
                   </div>
                 </div>
 
+                {!isDev && (
                 <div className="flex items-center justify-between gap-3 px-5 py-3.5">
                   <div className="flex items-center gap-1.5">
                     <span className="font-medium">启动时自动检查更新</span>
@@ -3297,6 +3328,7 @@ export default function App() {
                     onCheckedChange={(next) => void handleSavePrefs({ ...prefs, auto_check_update: next })}
                   />
                 </div>
+                )}
 
                 <div className="flex items-center justify-between gap-3 px-5 py-3.5">
                   <div className="flex items-center gap-1.5">
@@ -3313,6 +3345,21 @@ export default function App() {
             </Card>
 
             <HistorySettings secure={!!auth.secure_credential_transport} profiles={profiles} current={currentProfile} vault={vault} />
+
+            {isDev && (
+              <Card className="p-5 space-y-3">
+                <h2 className="font-semibold text-sm">开发调试</h2>
+                <div className="flex items-center gap-3 flex-wrap text-xs">
+                  <span className="mr-auto">启动时演示账单与历史</span>
+                  <Button size="sm" variant="outline" onClick={previewHistory}>立即预览</Button>
+                  <Switch
+                    ariaLabel="启动时演示账单与历史"
+                    checked={prefs.dev_history_preview !== false}
+                    onCheckedChange={(next) => void handleSavePrefs({ ...prefs, dev_history_preview: next })}
+                  />
+                </div>
+              </Card>
+            )}
 
             {/* Clash Verge Style Directory, Runtime & Backup Card */}
             <Card className="overflow-hidden">
@@ -3711,6 +3758,16 @@ export default function App() {
 
       <WhatsNewModal
         open={whatsNewOpen}
+        intro={intro}
+        onSettings={() => {
+          handleCloseWhatsNew();
+          selectTab("settings");
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            const section = document.getElementById("history-settings");
+            section?.focus({ preventScroll: true });
+            section?.scrollIntoView({ block: "start" });
+          }));
+        }}
         loading={changelogLoading}
         changelog={changelog}
         onRetry={() => void handleOpenChangelog()}
