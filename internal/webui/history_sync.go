@@ -41,6 +41,7 @@ type historyManager struct {
 	jobs     map[string]historyTask
 	wg       sync.WaitGroup
 	interval time.Duration
+	waiting  bool
 }
 
 func (s *Server) serveHistory(parent context.Context) func() {
@@ -55,6 +56,8 @@ func (s *Server) serveHistory(parent context.Context) func() {
 		defer h.wg.Done()
 		defer unsubscribe()
 		ticker := time.NewTicker(time.Minute)
+		waiting := time.NewTicker(2 * time.Second)
+		defer waiting.Stop()
 		defer ticker.Stop()
 		s.scheduleHistory()
 		for {
@@ -63,6 +66,13 @@ func (s *Server) serveHistory(parent context.Context) func() {
 				return
 			case <-ticker.C:
 				s.scheduleHistory()
+			case <-waiting.C:
+				h.mu.Lock()
+				pending := h.waiting
+				h.mu.Unlock()
+				if pending {
+					s.kickHistory("")
+				}
 			case ev, ok := <-events:
 				if !ok {
 					return
@@ -125,24 +135,61 @@ func officialDue(p policy, now time.Time) bool {
 	return enabled && localDay(time.Unix(p.OfficialAt, 0)) != localDay(now)
 }
 
+func historyDue(p policy, now time.Time) bool {
+	if !p.Auto || p.Archived || p.Pause != "" || p.Next > now.Unix() {
+		return false
+	}
+	_, usage := p.Months["usage"]
+	_, snapshots := p.Months["snapshots"]
+	return usage || snapshots || officialDue(p, now) || localDay(time.Unix(p.Daily, 0)) != localDay(now)
+}
+
 func (s *Server) scheduleHistory() {
 	s.reconcileHistory()
+	s.kickHistory("")
+}
+
+// The first validation IS the due incremental sync. If another process owns
+// the manual lease, only recheck local state while waiting for it to finish.
+func (s *Server) kickHistory(account string) {
 	accounts, err := s.historyAccounts("")
 	if err != nil {
 		return
 	}
-	for _, x := range accounts {
+	waiting := false
+	for id, x := range accounts {
 		p := x.Policy
-		_, usage := p.Months["usage"]
-		_, snapshots := p.Months["snapshots"]
-		if !usage && !snapshots && !officialDue(p, time.Now()) && localDay(time.Unix(p.Daily, 0)) == localDay(time.Now()) {
+		if !s.historyExecutor(p) || !historyDue(p, time.Now()) {
 			continue
 		}
-		if p.Auto && !p.Archived && p.Pause == "" && p.Next <= time.Now().Unix() {
-			_, _ = s.startHistory(x, historyRequest{Account: x.ID, Revision: p.Revision, Profile: p.Profile, Consent: true}, "", true)
+		if p.WaitingManual {
+			waiting = true
+			continue
+		}
+		if account == "" || id == account {
+			if _, e := s.startHistory(x, historyRequest{Account: id, Revision: p.Revision, Profile: p.Profile, Consent: true}, "", true); errors.Is(e, errInProgress) {
+				waiting = true
+			}
 		}
 	}
+	s.history.mu.Lock()
+	s.history.waiting = waiting
+	s.history.mu.Unlock()
 }
+
+func claimHistory(tx *sql.Tx, p historyProgress) error {
+	now := time.Now()
+	result, err := tx.Exec("INSERT INTO vault.jobs VALUES(?,?,?,?) ON CONFLICT(a) DO UPDATE SET owner=excluded.owner,until_ms=excluded.until_ms,body=excluded.body WHERE until_ms<=?", p.Account, p.ID, now.Add(2*time.Minute).UnixMilli(), encoded(p), now.UnixMilli())
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && n != 1 {
+		return errInProgress
+	}
+	return err
+}
+
 func (s *Server) historyJobs(win string) map[string]historyProgress {
 	h := &s.history
 	h.mu.Lock()
@@ -194,6 +241,32 @@ func (s *Server) cancelHistory(a string, autoOnly bool) {
 
 var errInProgress = errors.New("history task already in progress")
 
+// A window-only pull has no persistent job row. Bridge its lifetime to
+// the first durable lease without creating a history database or publishing
+// the window's data. Existing durable jobs continue to use SQLite leases.
+func (s *Server) enterHistory(id string) (func(), error) {
+	if s.bg == nil || s.bg.path == "" {
+		return func() {}, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	release, err := keepalive.AcquireAuthentication(ctx, s.bg.path+".pull-"+digest(id)[:24], false)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, errInProgress
+	}
+	return release, err
+}
+
+func (s *Server) windowHistoryTask(a, job string) bool {
+	if job == "" {
+		return false
+	}
+	h := &s.history
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	t, ok := h.jobs[a]
+	return ok && t.progress.ID == job && t.window != ""
+}
 func (s *Server) startHistory(x historyAccount, req historyRequest, win string, auto bool) (any, error) {
 	h := &s.history
 	h.mu.Lock()
@@ -202,26 +275,38 @@ func (s *Server) startHistory(x historyAccount, req historyRequest, win string, 
 		h.jobs = map[string]historyTask{}
 	}
 	if req.Action == "cancel" {
-		if t, ok := h.jobs[x.ID]; ok && (t.window == "" || t.window == win) && req.First == t.progress.ID {
-			t.cancel()
-		}
 		if len(x.Policy.Months) > 0 && req.First != "" {
-			err := s.historyTx(false, func(tx *sql.Tx) error {
-				res, e := tx.Exec("DELETE FROM vault.jobs WHERE a=? AND owner=?", x.ID, req.First)
-				if e != nil {
-					return e
+			err := s.historyTx(true, func(tx *sql.Tx) error {
+				var automatic bool
+				err := tx.QueryRow("SELECT json_extract(body,'$.automatic') FROM vault.jobs WHERE a=? AND owner=?", x.ID, req.First).Scan(&automatic)
+				if errors.Is(err, sql.ErrNoRows) {
+					return nil
 				}
-				if n, _ := res.RowsAffected(); n == 1 && x.Policy.Auto {
-					q, err := getPolicy(tx, x.ID)
-					if err != nil {
-						return err
-					}
+				if err != nil {
+					return err
+				}
+				q, err := getPolicy(tx, x.ID)
+				if err != nil {
+					return err
+				}
+				if automatic && !s.historyExecutor(q) {
+					return errDesktopHistory
+				}
+				if _, err = tx.Exec("DELETE FROM vault.jobs WHERE a=? AND owner=?", x.ID, req.First); err != nil {
+					return err
+				}
+				if automatic && q.Auto && q.Pause == "" {
 					q.Next = time.Now().Add(time.Duration(q.Hours) * time.Hour).Unix()
 					return savePolicy(tx, x.ID, q)
 				}
-				return e
+				return nil
 			})
-			return true, err
+			if err != nil {
+				return nil, err
+			}
+		}
+		if t, ok := h.jobs[x.ID]; ok && (t.window == "" || t.window == win) && req.First == t.progress.ID {
+			t.cancel()
 		}
 		return true, nil
 	}
@@ -243,8 +328,14 @@ func (s *Server) startHistory(x historyAccount, req historyRequest, win string, 
 		return nil, errParams
 	}
 	binding := sourceBinding(req.Profile, src)
-	if auto && (!x.Policy.Auto || x.Policy.Pause != "" || binding != x.Policy.Binding || !unattended(src)) {
-		return nil, errHistoryChanged
+	if auto {
+		if !x.Policy.Auto || x.Policy.authority == "" || x.Policy.Pause != "" || !s.historyExecutor(x.Policy) ||
+			x.Policy.Profile != req.Profile || req.Password != "" || req.Full || req.Filter.Kind != "" {
+			return nil, errHistoryChanged
+		}
+		if _, err := s.historyAuthority(x.Policy, src); err != nil {
+			return nil, err
+		}
 	}
 	if req.Password == "" && (!req.Consent || src.Credential.Provider == config.ProviderPrompt) {
 		return nil, errParams
@@ -259,28 +350,31 @@ func (s *Server) startHistory(x historyAccount, req historyRequest, win string, 
 	p := historyProgress{Account: x.ID, ID: rand.Text(), State: "running", Kind: "snapshots", Automatic: auto, Full: req.Full, Updated: time.Now().Unix()}
 	durable := len(x.Policy.Months) > 0
 	ownerWin := win
-	if durable {
-		err = s.historyTx(true, func(tx *sql.Tx) error {
-			current, e := getPolicy(tx, x.ID)
-			if e != nil {
-				return e
-			}
-			if current.Revision != req.Revision || auto && (!current.Auto || current.Pause != "" || current.Binding != binding || current.Next > time.Now().Unix()) {
-				return errHistoryChanged
-			}
-			result, e := tx.Exec("INSERT INTO vault.jobs VALUES(?,?,?,?) ON CONFLICT(a) DO UPDATE SET owner=excluded.owner,until_ms=excluded.until_ms,body=excluded.body WHERE until_ms<=?", x.ID, p.ID, time.Now().Add(2*time.Minute).UnixMilli(), encoded(p), time.Now().UnixMilli())
-			if e != nil {
-				return e
-			}
-			n, e := result.RowsAffected()
-			if n != 1 {
-				return errInProgress
-			}
+	release, err := s.enterHistory(x.ID)
+	if err != nil {
+		return nil, err
+	}
+	// Recheck under the admission lock. A stale window request must not
+	// overtake a policy grant whose first durable job has already started.
+	err = s.historyTx(durable, func(tx *sql.Tx) error {
+		current, e := getPolicy(tx, x.ID)
+		if e != nil {
 			return e
-		})
-		if err != nil {
-			return nil, err
 		}
+		if current.Revision != req.Revision || auto && (!current.Auto || current.Pause != "" || current.Binding != binding || current.Next > time.Now().Unix()) {
+			return errHistoryChanged
+		}
+		if !durable {
+			return nil
+		}
+		return claimHistory(tx, p)
+	})
+	if err != nil {
+		release()
+		return nil, err
+	}
+	if durable {
+		release()
 		ownerWin = ""
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -290,6 +384,21 @@ func (s *Server) startHistory(x historyAccount, req historyRequest, win string, 
 		defer h.wg.Done()
 		defer cancel()
 		err := s.runHistory(ctx, x, req, src, win, &p)
+		if !durable {
+			// Pass through an upstream cooldown without sharing private records.
+			var limited interface{ RetryAfter() time.Duration }
+			if errors.As(err, &limited) && s.windowHistoryTask(x.ID, p.ID) {
+				_ = s.historyTx(false, func(tx *sql.Tx) error {
+					q, e := getPolicy(tx, x.ID)
+					if e != nil || q.Binding != binding || !historyDue(q, time.Now()) {
+						return e
+					}
+					q.Next = time.Now().Add(max(limited.RetryAfter(), time.Minute)).Unix()
+					return savePolicy(tx, x.ID, q)
+				})
+			}
+			release()
+		}
 		s.finishHistory(x, p, err)
 	}(p)
 	return p, nil
@@ -308,34 +417,65 @@ func (s *Server) publishProgress(p historyProgress) {
 	}
 }
 func (s *Server) checkHistory(ctx context.Context, x historyAccount, name, binding string, p historyProgress) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	cfg, _, err := s.opts.Store.Load()
 	if err != nil {
 		return err
 	}
-	if v, ok := cfg.Profiles[name]; !ok || sourceBinding(name, v) != binding {
+	src, ok := cfg.Profiles[name]
+	if !ok || sourceBinding(name, src) != binding {
 		return errHistoryChanged
 	}
-	if len(x.Policy.Months) > 0 {
-		err = s.historyTx(false, func(tx *sql.Tx) error {
-			res, err := tx.Exec("UPDATE vault.jobs SET until_ms=?,body=? WHERE a=? AND owner=?", time.Now().Add(2*time.Minute).UnixMilli(), encoded(p), x.ID, p.ID)
+	if p.Automatic {
+		if _, err := s.historyAuthority(x.Policy, src); err != nil {
+			return err
+		}
+	}
+	windowOnly := !p.Automatic && s.windowHistoryTask(x.ID, p.ID)
+	return s.historyTx(false, func(tx *sql.Tx) error {
+		current, err := getPolicy(tx, x.ID)
+		if err != nil {
+			return err
+		}
+		if current.Archived {
+			return errHistoryChanged
+		}
+		if p.Automatic {
+			if current.Revision != x.Policy.Revision || !current.Auto || current.Pause != "" ||
+				current.Binding != binding || current.authority != x.Policy.authority || current.rejected != x.Policy.rejected {
+				return errHistoryChanged
+			}
+		} else if current.recordsRevision() != x.Policy.recordsRevision() {
+			// Another instance granted storage while this pull was in flight.
+			// It cannot adopt the original window or its ongoing requests.
+			if windowOnly && len(current.Months) > 0 {
+				return ctx.Err()
+			}
+			return errHistoryChanged
+		}
+		// A task may have been promoted from this window since its last
+		// check. Never renew a lease already lost or taken by another client.
+		if len(current.Months) != 0 {
+			now := time.Now()
+			res, err := tx.Exec("UPDATE vault.jobs SET until_ms=?,body=? WHERE a=? AND owner=? AND until_ms>?", now.Add(2*time.Minute).UnixMilli(), encoded(p), x.ID, p.ID, now.UnixMilli())
 			if err != nil {
 				return err
 			}
 			if n, _ := res.RowsAffected(); n != 1 {
 				return context.Canceled
 			}
-			return nil
-		})
-	}
-	return err
+		}
+		return ctx.Err()
+	})
 }
+
 func (s *Server) finishHistory(x historyAccount, p historyProgress, err error) {
 	p.Updated = time.Now().Unix()
 	var limited interface{ RetryAfter() time.Duration }
 	throttled := errors.As(err, &limited)
+	reason, message := historyAuthFailure(err)
 	switch {
 	case err == nil && p.DailyFailed:
 		p.State = "partial"
@@ -346,6 +486,9 @@ func (s *Server) finishHistory(x historyAccount, p historyProgress, err error) {
 		if p.Kind == "snapshots" {
 			p.Message = "已记录套餐读数"
 		}
+	case reason != "":
+		p.State = "paused"
+		p.Message = message
 	case errors.Is(err, context.Canceled):
 		p.State = "canceled"
 		p.Message = "已取消，保留已获取记录"
@@ -361,54 +504,88 @@ func (s *Server) finishHistory(x historyAccount, p historyProgress, err error) {
 	default:
 		p.State = "paused"
 		p.Message = "同步暂停，请检查自助服务认证、数据格式与存储空间"
-		if ipgw.BusinessHelpIDOf(err) == "CAS-CREDENTIALS-001" {
-			p.Message = "统一认证拒绝，请检查账号和密码"
-		}
 	}
-	if len(x.Policy.Months) > 0 {
+	h := &s.history
+	h.mu.Lock()
+	task, current := h.jobs[x.ID]
+	current = current && task.progress.ID == p.ID
+	durable := len(x.Policy.Months) > 0 || current && task.window == ""
+	kick := false
+	if durable {
 		e := s.historyTx(false, func(tx *sql.Tx) error {
 			result, e := tx.Exec("DELETE FROM vault.jobs WHERE a=? AND owner=?", x.ID, p.ID)
 			if e != nil {
 				return e
 			}
-			if n, _ := result.RowsAffected(); n != 1 || !p.Automatic && !throttled {
+			if n, _ := result.RowsAffected(); n != 1 {
 				return nil
 			}
 			q, e := getPolicy(tx, x.ID)
-			if e != nil || q.Revision != x.Policy.Revision {
+			if e != nil || !q.Auto || q.Archived || q.Pause != "" {
 				return e
 			}
 			now := time.Now()
-			q.Next = now.Add(time.Duration(q.Hours) * time.Hour).Unix()
-			if !q.Auto {
+			if !p.Automatic {
+				if q.recordsRevision() != x.Policy.recordsRevision() {
+					return nil
+				}
+				// A manual pull keeps its original record generation across
+				// schedule changes. Respect an upstream limit before probing.
+				if throttled {
+					q.Next = max(q.Next, now.Add(max(limited.RetryAfter(), time.Minute)).Unix())
+					return savePolicy(tx, x.ID, q)
+				}
+				kick = current && !errors.Is(err, context.Canceled) && q.Revision != x.Policy.Revision && historyDue(q, now)
 				return nil
 			}
+			if q.Revision != x.Policy.Revision || errors.Is(err, context.Canceled) {
+				return nil
+			}
+			q.Next = now.Add(time.Duration(q.Hours) * time.Hour).Unix()
 			if p.officialAt > 0 {
 				q.OfficialAt = p.officialAt
 			}
-			if err == nil {
-				if q.Daily == 0 || localDay(time.Unix(q.Daily, 0)) != localDay(now) {
-					q.Daily = now.Unix()
-				}
-				q.Failures = 0
-			} else if keepalive.Retryable(err) {
+			switch {
+			case err == nil:
+				q.Daily = now.Unix()
+				q.resetPause()
+			case reason != "":
+				q.pauseSync(reason, p.Message)
+			case throttled || keepalive.Retryable(err):
 				q.Failures++
 				if throttled {
 					q.Next = now.Add(max(limited.RetryAfter(), time.Minute)).Unix()
 				} else {
 					q.Next = now.Add(min(6*time.Hour, time.Minute*(5<<min(q.Failures-1, 7)))).Unix()
 				}
-			} else if !errors.Is(err, context.Canceled) {
-				q.Pause = p.Message
+			default:
+				q.pauseSync("", p.Message)
+			}
+			if q.Pause != "" {
+				q.DataRevision = q.recordsRevision()
+				q.Revision = rand.Text()
 			}
 			return savePolicy(tx, x.ID, q)
 		})
 		if e != nil {
 			p.State = "paused"
 			p.Message = "保存进度失败，请检查磁盘和权限"
+			kick = false
 		}
 	}
-	s.publishProgress(p)
+	if current {
+		task.progress = p
+		h.jobs[x.ID] = task
+	}
+	h.mu.Unlock()
+	if current && durable {
+		s.broker.Publish("history_sync", p)
+		s.broker.Publish("history_changed", map[string]bool{"schedule": true})
+	}
+	if kick {
+		s.reconcileHistory()
+		s.kickHistory(x.ID)
+	}
 }
 
 type coverageInfo struct {
@@ -427,11 +604,20 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 	if err := check(); err != nil {
 		return err
 	}
-	dash, err := s.historyDashboard(ctx, x, req, src)
+	var dash app.DashboardSession
+	var err error
+	if p.Automatic {
+		dash, err = s.automaticDashboard(ctx, x, req, src, check)
+	} else {
+		dash, err = s.historyDashboard(ctx, x, req, src, check)
+	}
 	if err != nil {
 		return err
 	}
 	defer dash.Close()
+	if err = check(); err != nil {
+		return err
+	}
 	summary, err := dash.AccountSummary(ctx)
 	if err != nil {
 		return err
@@ -447,7 +633,10 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 	if !p.Automatic {
 		writeRev = "manual:" + x.Policy.recordsRevision()
 	}
-	if err = s.saveRows(x.ID, writeRev, win, []historyRow{packageRow(ctx, dash, summary)}, false); err != nil {
+	save := func(rows []historyRow, full bool) error {
+		return s.writeHistory(x.ID, writeRev, win, rows, full, nil, p.ID)
+	}
+	if err = save([]historyRow{packageRow(ctx, dash, summary)}, false); err != nil {
 		return err
 	}
 	interval := s.history.interval
@@ -493,7 +682,7 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 			}
 			// A changed statistics page need not block independent reports.
 		} else {
-			if err = s.saveRows(x.ID, writeRev, win, rows, p.Full); err != nil {
+			if err = save(rows, p.Full); err != nil {
 				return err
 			}
 			p.officialAt = time.Now().Unix()
@@ -603,7 +792,7 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 					known = 0
 				}
 			}
-			if err = s.saveRows(x.ID, writeRev, win, rows, p.Full); err != nil {
+			if err = save(rows, p.Full); err != nil {
 				return err
 			}
 			p.Page = n
@@ -627,9 +816,15 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 						return e
 					}
 					if !current.accepts(writeRev) {
+						if len(x.Policy.Months) == 0 && !p.Automatic {
+							return nil
+						}
 						return errHistoryChanged
 					}
-					if !persist {
+					if e = checkWriter(tx, x.ID, current, p.ID); e != nil {
+						return e
+					}
+					if _, saved := current.Months[kind]; !saved {
 						_, e = tx.Exec("INSERT OR REPLACE INTO window_coverage SELECT ?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM closed_windows WHERE win=?)", win, x.ID, kind, encoded(cursor), time.Now().Add(24*time.Hour).Unix(), win)
 						return e
 					}

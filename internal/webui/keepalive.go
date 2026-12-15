@@ -108,6 +108,8 @@ type KeepAliveRuleStatus struct {
 	OnlineIP            string         `json:"online_ip,omitempty"`
 	LastCheckAt         *time.Time     `json:"last_check_at,omitempty"`
 	NextCheckAt         *time.Time     `json:"next_check_at,omitempty"`
+	PauseReason         string         `json:"pause_reason,omitempty"`
+	WakeRetry           bool           `json:"wake_retry,omitempty"`
 	LastHelpID          string         `json:"last_help_id,omitempty"`
 	LockReason          string         `json:"lock_reason,omitempty"`
 	ConflictRuleID      string         `json:"conflict_rule_id,omitempty"`
@@ -141,18 +143,23 @@ type ruleWorker struct {
 	lastMsg                                string
 	failures                               int
 
-	wakeCh      chan struct{}
-	stopCh      chan struct{}
-	doneCh      chan struct{}
-	cancel      context.CancelFunc
-	active      bool
-	release     func()
-	lockBlocked bool
+	pauseReason   string
+	wakeRetry     bool
+	intent        ruleIntent
+	attemptCancel context.CancelFunc
+	wakeCh        chan struct{}
+	stopCh        chan struct{}
+	doneCh        chan struct{}
+	cancel        context.CancelFunc
+	active        bool
+	release       func()
+	lockBlocked   bool
 }
 
 // KeepAliveManager orchestrates multiple independent per-NIC / per-Profile
 // keep-alive workers strictly adhering to PROTO-LOGIN-001.
 type KeepAliveManager struct {
+	bg         *backgroundAuth
 	exits      keepalive.Group
 	gateway    Gateway
 	store      ProfileStore
@@ -302,13 +309,13 @@ func (m *KeepAliveManager) Stop() {
 }
 
 // NotifyNetworkChanged resets consecutive failure backoff on all enabled rules
-// (even those currently in reconnecting/error/paused states) and immediately
+// except credentials that need explicit recovery or a desktop wake. It
 // wakes their workers so Wi-Fi/Ethernet recovery does not wait out a 5-minute backoff.
 func (m *KeepAliveManager) NotifyNetworkChanged() KeepAliveSnapshot {
 	m.mu.Lock()
 	for _, id := range m.order {
 		w := m.workers[id]
-		if w != nil && w.rule.Enabled && !w.lockBlocked {
+		if w != nil && w.rule.Enabled && !w.lockBlocked && w.pauseReason == "" {
 			w.failures = 0
 			w.clearFailure()
 			if w.state != KeepAliveOnline {
@@ -364,6 +371,7 @@ func (m *KeepAliveManager) handleNetworkChanged(ctx context.Context) {
 }
 
 func (w *ruleWorker) clearFailure() {
+	w.pauseReason, w.wakeRetry = "", false
 	w.lastCode, w.lastHelpID, w.lockReason, w.conflictRuleID = "", "", "", ""
 	w.nextChk = nil
 }
@@ -434,6 +442,7 @@ func (m *KeepAliveManager) stopWorkerLocked(w *ruleWorker) chan struct{} {
 		return nil
 	}
 	w.cancel()
+	w.intent = inspectRule
 	close(w.stopCh)
 	w.active = false
 	return w.doneCh
@@ -462,7 +471,8 @@ func (m *KeepAliveManager) snapshotLocked() KeepAliveSnapshot {
 			Username:      w.username,
 			OnlineIP:      w.onlineIP,
 			LastErrorCode: w.lastCode,
-			LastHelpID:    w.lastHelpID, LockReason: w.lockReason, ConflictRuleID: w.conflictRuleID,
+			PauseReason:   w.pauseReason, WakeRetry: w.wakeRetry,
+			LastHelpID: w.lastHelpID, LockReason: w.lockReason, ConflictRuleID: w.conflictRuleID,
 			LastMessage:         w.lastMsg,
 			ConsecutiveFailures: w.failures,
 		}
@@ -534,12 +544,20 @@ func (m *KeepAliveManager) persistSnapshot(snap KeepAliveSnapshot, paused *[]str
 
 // UpsertRule creates or updates a keep-alive rule by ID and persists state.
 func (m *KeepAliveManager) UpsertRule(rule KeepAliveRule) (KeepAliveSnapshot, error) {
-	m.configMu.Lock()
-	defer m.configMu.Unlock()
-	return m.upsertRule(rule)
+	return m.saveRule(rule, saveRule, "")
 }
 
-func (m *KeepAliveManager) upsertRule(rule KeepAliveRule) (KeepAliveSnapshot, error) {
+func (m *KeepAliveManager) RestoreRule(rule KeepAliveRule) (KeepAliveSnapshot, error) {
+	return m.saveRule(rule, restoreRule, "")
+}
+
+func (m *KeepAliveManager) saveRule(rule KeepAliveRule, intent ruleIntent, proof string) (KeepAliveSnapshot, error) {
+	m.configMu.Lock()
+	defer m.configMu.Unlock()
+	return m.upsertRule(rule, intent, proof)
+}
+
+func (m *KeepAliveManager) upsertRule(rule KeepAliveRule, intent ruleIntent, proof string) (KeepAliveSnapshot, error) {
 	rule = rule.normalized()
 	if err := rule.Validate(); err != nil {
 		return KeepAliveSnapshot{}, err
@@ -560,6 +578,7 @@ func (m *KeepAliveManager) upsertRule(rule KeepAliveRule) (KeepAliveSnapshot, er
 	}
 
 	// Save the candidate configuration before making it visible or starting a worker.
+	previous := m.Snapshot()
 	snap := m.Snapshot()
 	if exists {
 		for i := range snap.Rules {
@@ -571,12 +590,29 @@ func (m *KeepAliveManager) upsertRule(rule KeepAliveRule) (KeepAliveSnapshot, er
 		snap.Rules = append(snap.Rules, KeepAliveRuleStatus{Rule: rule})
 	}
 	err := m.persistSnapshot(snap, nil)
+	var grant ruleConsent
+	if err == nil && m.bg != nil {
+		_, grant, err = m.ruleAccess(rule, intent, proof)
+		if !rule.Enabled && intent == saveRule {
+			// A local policy storage failure must never prevent turning a
+			// rule off. Enabling it rechecks the policy independently.
+			err = nil
+		}
+		if err != nil {
+			if failed := m.persistSnapshot(previous, nil); failed != nil {
+				err = failed
+			}
+		}
+	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err != nil {
 		if done != nil {
 			m.startWorkerLocked(w)
+		}
+		if errors.Is(err, errAuthorizationChanged) {
+			return KeepAliveSnapshot{}, err
 		}
 		return KeepAliveSnapshot{}, fmt.Errorf("%w: %w", errKeepAlivePersistence, err)
 	}
@@ -600,6 +636,9 @@ func (m *KeepAliveManager) upsertRule(rule KeepAliveRule) (KeepAliveSnapshot, er
 	} else {
 		w.state = KeepAliveReconnecting
 		w.lastMsg = "已启用"
+		if grant.Pause != "" {
+			w.pauseCredential(grant)
+		}
 		m.startWorkerLocked(w)
 	}
 	snap = m.snapshotLocked()
@@ -634,6 +673,15 @@ func (m *KeepAliveManager) DeleteRule(id string) (KeepAliveSnapshot, error) {
 	}
 	snap.Rules = kept
 	err := m.persistSnapshot(snap, nil)
+	if err == nil && m.bg != nil {
+		err = m.bg.editRules(func(rules map[string]ruleConsent) error {
+			delete(rules, id)
+			return nil
+		})
+		if err != nil {
+			_ = m.persistSnapshot(m.Snapshot(), nil)
+		}
+	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -686,7 +734,7 @@ func (m *KeepAliveManager) updateConfig(cfg KeepAliveConfig) KeepAliveSnapshot {
 		IntervalSeconds:   cfg.IntervalSeconds,
 		MaxBackoffSeconds: cfg.MaxBackoffSeconds,
 		AutoSwitch:        cfg.AutoSwitch,
-	})
+	}, saveRule, "")
 	if err != nil {
 		return m.Snapshot()
 	}
@@ -750,6 +798,19 @@ func (m *KeepAliveManager) SetAllEnabled(enabled bool) KeepAliveSnapshot {
 	if err := m.persistSnapshot(candidate, memory); err != nil {
 		return m.Snapshot()
 	}
+	if m.bg != nil {
+		for i, item := range candidate.Rules {
+			if !item.Rule.Enabled {
+				continue
+			}
+			_, grant, err := m.ruleAccess(item.Rule, saveRule, "")
+			if err != nil {
+				grant.Pause = "reauthorize"
+			}
+			candidate.Rules[i].PauseReason = grant.Pause
+			candidate.Rules[i].WakeRetry = grant.Pause == "keyring_temporary" && !grant.WakeUsed
+		}
+	}
 	m.mu.Lock()
 	var stopped []chan struct{}
 	for _, item := range candidate.Rules {
@@ -763,6 +824,9 @@ func (m *KeepAliveManager) SetAllEnabled(enabled bool) KeepAliveSnapshot {
 		}
 		w.rule.Enabled = want
 		if want {
+			if item.PauseReason != "" {
+				w.pauseCredential(ruleConsent{Pause: item.PauseReason, WakeUsed: !item.WakeRetry})
+			}
 			m.startWorkerLocked(w)
 		} else {
 			w.clearFailure()
@@ -823,6 +887,12 @@ func (m *KeepAliveManager) triggerNow(ruleID string) (KeepAliveSnapshot, bool) {
 				m.startWorkerLocked(w)
 				continue
 			}
+			if w.pauseReason != "" {
+				if ruleID == "" || w.pauseReason == "reauthorize" {
+					continue
+				}
+				w.intent = retryRule
+			}
 			w.clearFailure()
 			if w.state != KeepAliveOnline {
 				w.failures = 0
@@ -881,7 +951,7 @@ func (m *KeepAliveManager) workerLoop(ctx context.Context, w *ruleWorker, stopCh
 			m.mu.Unlock()
 			return
 		}
-		if wait > 0 {
+		if wait > 0 && !isPausedState(w.state) {
 			next := time.Now().UTC().Add(wait)
 			w.nextChk = &next
 			m.broker.Publish(EventKeepAlive, m.snapshotLocked())
@@ -913,10 +983,27 @@ func (m *KeepAliveManager) workerLoop(ctx context.Context, w *ruleWorker, stopCh
 // for one rule (specific NIC + Profile).
 func (m *KeepAliveManager) runRuleOnce(ctx context.Context, w *ruleWorker, rule KeepAliveRule) time.Duration {
 	checkCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
-	defer cancel()
+	m.mu.Lock()
+	w.attemptCancel = cancel
+	intent := w.intent
+	w.intent = inspectRule
+	m.mu.Unlock()
+	defer func() {
+		cancel()
+		m.mu.Lock()
+		w.attemptCancel = nil
+		m.mu.Unlock()
+	}()
 
 	now := time.Now().UTC()
-	expectedUser := m.resolveExpectedUsername(rule.Profile)
+	target, grant, err := m.ruleAccess(rule, intent, "")
+	if err != nil {
+		grant.Pause = "reauthorize"
+	}
+	if grant.Pause != "" {
+		return m.pauseRule(ctx, w, grant)
+	}
+	expectedUser := target.src.Username
 	reqOpts := app.RequestOptions{
 		Profile:    rule.Profile,
 		BindIP:     strings.TrimSpace(rule.BindIP),
@@ -926,16 +1013,28 @@ func (m *KeepAliveManager) runRuleOnce(ctx context.Context, w *ruleWorker, rule 
 		reqOpts.BindPolicy = app.BindExplicitIP
 	}
 
-	if ctx.Err() != nil {
-		return 0
+	if err := checkCtx.Err(); err != nil {
+		return m.recordRuleFailure(ctx, now, w, rule, err)
 	}
 	status, err := m.gateway.Status(checkCtx, reqOpts)
 	if err != nil {
 		return m.recordRuleFailure(ctx, now, w, rule, err)
 	}
+	if status.Session != ipgw.SessionOnline && status.Session != ipgw.SessionOffline {
+		return m.recordRuleFailure(ctx, now, w, rule, &ipgw.Error{Code: ipgw.CodeProtocolChanged, Message: "unknown gateway session"})
+	}
 
+	if m.bg != nil {
+		current, approval, e := m.ruleAccess(rule, inspectRule, "")
+		if e != nil || current.binding != target.binding || approval != grant {
+			if approval.Pause == "" {
+				approval.Pause = "reauthorize"
+			}
+			return m.pauseRule(ctx, w, approval)
+		}
+	}
 	m.mu.Lock()
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || w.pauseReason != "" {
 		m.mu.Unlock()
 		return 0
 	}
@@ -945,7 +1044,7 @@ func (m *KeepAliveManager) runRuleOnce(ctx context.Context, w *ruleWorker, rule 
 	}
 
 	if status.Session == ipgw.SessionOnline {
-		if expectedUser == "" || status.Username == expectedUser {
+		if status.Username == expectedUser {
 			w.lastChk = &now
 			w.failures = 0
 			w.clearFailure()
@@ -986,25 +1085,36 @@ func (m *KeepAliveManager) runRuleOnce(ctx context.Context, w *ruleWorker, rule 
 	m.broker.Publish(EventKeepAlive, snap)
 	m.mu.Unlock()
 
-	switchPolicy := app.SwitchForceRefuse
-	if rule.AutoSwitch {
-		switchPolicy = app.SwitchForceLogout
-	}
-	if ctx.Err() != nil {
-		return 0
-	}
-	res, err := m.gateway.Login(checkCtx, app.LoginOptions{
-		RequestOptions: reqOpts,
-		Switch:         rule.AutoSwitch,
-		SwitchPolicy:   switchPolicy,
-		Method:         ipgw.AuthMethodPassword,
-	})
-	if err != nil {
+	if err := checkCtx.Err(); err != nil {
 		return m.recordRuleFailure(ctx, now, w, rule, err)
+	}
+	res, err := m.loginTarget(checkCtx, rule, reqOpts, status, target, grant)
+	if err != nil {
+		if ctx.Err() != nil {
+			return 0
+		}
+		if m.bg != nil {
+			reason := credentialReason(err)
+			switch {
+			case errors.Is(err, errNoSilentSwitch):
+				reason = "credential_unavailable"
+			case reason == "authorization_changed":
+				reason = "reauthorize"
+			}
+			if reason != "" {
+				return m.pauseRule(ctx, w, m.storeOutcome(rule, grant, reason))
+			}
+		}
+		return m.recordRuleFailure(ctx, now, w, rule, err)
+	}
+	if grant.WakeUsed {
+		if g := m.storeOutcome(rule, grant, ""); g.Pause != "" {
+			return m.pauseRule(ctx, w, g)
+		}
 	}
 
 	m.mu.Lock()
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || w.pauseReason != "" {
 		m.mu.Unlock()
 		return 0
 	}
@@ -1080,7 +1190,7 @@ func (m *KeepAliveManager) recordRuleFailure(ctx context.Context, now time.Time,
 		code = ipgw.CodeInternal
 	}
 	m.mu.Lock()
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || w.pauseReason != "" {
 		m.mu.Unlock()
 		return 0
 	}
@@ -1111,21 +1221,6 @@ func computeBackoff(baseSec, maxSec, failures int) time.Duration {
 		wait = maxSec
 	}
 	return time.Duration(wait) * time.Second
-}
-
-func (m *KeepAliveManager) resolveExpectedUsername(profileName string) string {
-	if m.store == nil {
-		return ""
-	}
-	cfg, found, err := m.store.Load()
-	if err != nil || !found {
-		return ""
-	}
-	p, _, err := cfg.Profile(profileName)
-	if err != nil {
-		return ""
-	}
-	return p.Username
 }
 
 // SortedRuleIDs is a helper for deterministic testing.

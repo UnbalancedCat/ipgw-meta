@@ -133,6 +133,7 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 		"authenticated":               s.auth.isAuthenticated(r),
 		"secure_credential_transport": s.isSecureTransport(r),
 		"desktop_mode":                s.opts.Window != nil,
+		"keyring_sync":                s.bg.desktopKeyring,
 		"version":                     s.opts.Version,
 		"core_version":                s.opts.CoreVersion,
 	}
@@ -394,6 +395,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := s.checkLoginPurpose(&loginOpts); err != nil {
+		writeErrorJSON(w, http.StatusBadRequest, "config", err.Error(), false)
+		return
+	}
 	res, err := s.opts.Gateway.Login(r.Context(), loginOpts)
 	if err != nil {
 		st, code, msg, retryable := httpStatusForError(err)
@@ -527,6 +532,14 @@ func (s *Server) handleLogoutAll(w http.ResponseWriter, r *http.Request) {
 	writeOKJSON(w, http.StatusOK, resp)
 }
 
+type listedProfile struct {
+	profileItem
+	Purpose     string `json:"purpose"`
+	Binding     string `json:"binding,omitempty"`
+	KeyringSync bool   `json:"keyring_sync"`
+	Unavailable bool   `json:"purpose_unavailable,omitempty"`
+}
+
 type profileItem struct {
 	Name       string               `json:"name"`
 	Username   string               `json:"username"`
@@ -549,10 +562,19 @@ func (s *Server) handleProfilesList(w http.ResponseWriter, _ *http.Request) {
 	}
 	sort.Strings(names)
 
-	items := make([]profileItem, 0, len(names))
+	var ledger authLedger
+	e := s.bg.transact(false, func(d *authLedger) error { ledger = *d; return nil })
+	if e != nil {
+		ledger = authLedger{}
+	}
+	items := make([]listedProfile, 0, len(names))
 	for _, name := range names {
 		p := cfg.Profiles[name]
-		items = append(items, profileItem{
+		snap := ledger.snapshot(name, p)
+		if e != nil {
+			snap.Binding = ""
+		}
+		items = append(items, listedProfile{Purpose: snap.Purpose, Binding: snap.Binding, KeyringSync: s.bg.desktopKeyring, Unavailable: e != nil, profileItem: profileItem{
 			Name:       name,
 			Username:   p.Username,
 			Credential: p.Credential,
@@ -560,7 +582,7 @@ func (s *Server) handleProfilesList(w http.ResponseWriter, _ *http.Request) {
 			Switch:     p.Switch,
 			QRProvider: p.QRProvider,
 			IsDefault:  name == cfg.DefaultProfile,
-		})
+		}})
 	}
 	writeOKJSON(w, http.StatusOK, map[string]any{
 		"default_profile": cfg.DefaultProfile,
@@ -580,6 +602,8 @@ func (s *Server) handleProfilesUpsert(w http.ResponseWriter, r *http.Request) {
 		QRProvider config.QRProvider         `json:"qr_provider,omitempty"`
 		SetDefault bool                      `json:"set_default"`
 		CreateOnly bool                      `json:"create_only,omitempty"`
+		Purpose    string                    `json:"purpose,omitempty"`
+		Binding    string                    `json:"binding,omitempty"`
 	}
 	if err := decodeJSONBody(r, &req); err != nil {
 		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "invalid JSON request body", false)
@@ -609,7 +633,20 @@ func (s *Server) handleProfilesUpsert(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, http.StatusInternalServerError, "config", "failed to load profile configuration", false)
 		return
 	}
-	_, exists := cfg.Profiles[name]
+	before, exists := cfg.Profiles[name]
+	if req.Purpose != "" && (!validPurpose(req.Purpose) || req.Provider == config.ProviderPrompt && req.Purpose != "unknown") {
+		writeErrorJSON(w, 400, "invalid_argument", "凭据用途不适用于此配置", false)
+		return
+	}
+	previousPurpose := "unknown"
+	if req.Purpose != "" || req.Binding != "" {
+		snap, e := s.bg.snapshot(name, before)
+		previousPurpose = snap.Purpose
+		if e != nil || req.Binding != "" && snap.Binding != req.Binding {
+			writeErrorJSON(w, 409, "config", "用途记录不可用或来源已变更，请刷新后重试", false)
+			return
+		}
+	}
 	if req.CreateOnly && exists {
 		writeErrorJSON(w, http.StatusConflict, "config", "配置名已存在，请换个名称。原配置未更改。", false)
 		return
@@ -625,6 +662,9 @@ func (s *Server) handleProfilesUpsert(w http.ResponseWriter, r *http.Request) {
 		QRProvider: req.QRProvider,
 	}
 	prepare := func(existing config.Profile) (config.Profile, error) {
+		if exists && (existing.Username != before.Username || existing.Credential != before.Credential) {
+			return config.Profile{}, errAuthorizationChanged
+		}
 		next := profile
 		switch {
 		case keyringSecret && (exists || next.Credential.Reference == ""):
@@ -718,9 +758,36 @@ func (s *Server) handleProfilesUpsert(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", err.Error(), false)
 		return
 	}
-	s.pruneBillHistory()
+	result := map[string]any{"name": name, "reference": saved.Credential.Reference}
+	changed := exists && sourceID(name, before) != sourceID(name, saved)
+	if !exists || req.Purpose != "" || changed || req.Secret != "" {
+		purpose := req.Purpose
+		if purpose == "" {
+			purpose = "unknown"
+		}
+		if e := s.bg.declare(name, saved, purpose, !exists || changed || req.Secret != ""); e != nil {
+			s.profileImpact(name, before.Username, result)
+			writeErrorJSON(w, 500, "config", "配置已保存，凭据用途保存失败。请检查本机用途记录后重新确认。", false)
+			return
+		}
+	}
+	user := saved.Username
+	if exists {
+		user = before.Username
+	}
+	if !exists || changed || req.Secret != "" || saved.Network.BindIP != before.Network.BindIP ||
+		(req.Purpose != "" && req.Purpose != previousPurpose) {
+		s.profileImpact(name, user, result)
+	} else {
+		// Preferences have no effect on authorization. A change of default
+		// can still affect rules which follow it.
+		if req.SetDefault && s.keepAlive.refreshAuth() {
+			result["reconnect_paused"] = true
+		}
+		s.broker.Publish("history_changed", map[string]bool{"profiles": true})
+	}
 	s.broker.RecordActivity("profile_upsert", "ok", "", "profile saved: "+name)
-	writeOKJSON(w, http.StatusOK, map[string]any{"name": name, "reference": saved.Credential.Reference})
+	writeOKJSON(w, http.StatusOK, result)
 }
 
 func (s *Server) handleProfilesDelete(w http.ResponseWriter, r *http.Request) {
@@ -749,8 +816,12 @@ func (s *Server) handleProfilesDelete(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", err.Error(), false)
 		return
 	}
+	_ = s.bg.forget(name)
 	state := s.reconcileProfiles(account, name)
 	result := map[string]any{"deleted": name}
+	if s.keepAlive.refreshAuth() {
+		result["reconnect_paused"] = true
+	}
 	if state != "" {
 		result["history_account"] = account
 		result["history_sync"] = state
@@ -776,26 +847,32 @@ func (s *Server) handleProfilesSetDefault(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.broker.RecordActivity("profile_default", "ok", "", "default profile switched: "+name)
-	writeOKJSON(w, http.StatusOK, map[string]any{"default_profile": name})
+	result := map[string]any{"default_profile": name}
+	if s.keepAlive.refreshAuth() {
+		result["reconnect_paused"] = true
+	}
+	writeOKJSON(w, http.StatusOK, result)
 }
 
-func (s *Server) dashboardOptionsFromRequest(r *http.Request) (app.DashboardOptions, int, string, string) {
-	opts := app.DashboardOptions{
+func (s *Server) dashboardOptionsFromRequest(r *http.Request) (dashboardRequest, int, string, string) {
+	opts := dashboardRequest{automatic: r.URL.Query().Get("automatic") == "true", DashboardOptions: app.DashboardOptions{
 		RequestOptions: app.RequestOptions{
 			Profile: strings.TrimSpace(r.URL.Query().Get("profile")),
 			BindIP:  strings.TrimSpace(r.URL.Query().Get("bind_ip")),
 		},
 		Method: ipgw.AuthMethodPassword,
-	}
+	}}
 	if r.Method == http.MethodPost {
 		var req struct {
-			Profile  string `json:"profile"`
-			BindIP   string `json:"bind_ip"`
-			Password string `json:"password,omitempty"`
+			Automatic bool   `json:"automatic,omitempty"`
+			Profile   string `json:"profile"`
+			BindIP    string `json:"bind_ip"`
+			Password  string `json:"password,omitempty"`
 		}
 		if err := decodeJSONBody(r, &req); err != nil && !errors.Is(err, io.EOF) {
 			return opts, http.StatusBadRequest, "invalid_argument", "invalid JSON request body"
 		}
+		opts.automatic = opts.automatic || req.Automatic
 		if req.Password != "" && !s.isSecureTransport(r) {
 			return opts, http.StatusForbidden, "insecure_transport", "submitting credentials over plaintext non-loopback HTTP is forbidden"
 		}
@@ -821,7 +898,7 @@ func (s *Server) handleSessionsList(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, errStatus, errCode, errMsg, false)
 		return
 	}
-	dash, err := s.opts.Gateway.OpenDashboard(r.Context(), opts)
+	dash, err := s.openUIDashboard(r.Context(), opts)
 	if err != nil {
 		st, code, msg, retryable := httpStatusForError(err)
 		writeErrorJSON(w, st, code, msg, retryable)
@@ -882,7 +959,7 @@ func (s *Server) handleSessionsKick(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	dash, err := s.opts.Gateway.OpenDashboard(r.Context(), dashOpts)
+	dash, err := s.openUIDashboard(r.Context(), dashboardRequest{DashboardOptions: dashOpts})
 	if err != nil {
 		st, code, msg, retryable := httpStatusForError(err)
 		writeErrorJSON(w, st, code, msg, retryable)
@@ -912,7 +989,7 @@ func (s *Server) handleAccountSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	capture := s.prepareCapture(r, opts.Profile)
-	dash, err := s.opts.Gateway.OpenDashboard(r.Context(), opts)
+	dash, err := s.openUIDashboard(r.Context(), opts)
 	if err != nil {
 		st, code, msg, retryable := httpStatusForError(err)
 		writeErrorJSON(w, st, code, msg, retryable)

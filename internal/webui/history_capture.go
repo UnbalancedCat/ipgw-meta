@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"path/filepath"
 	"time"
 
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
@@ -26,19 +25,41 @@ var (
 	errCaptureFailed    = errors.New("read failed")
 )
 
-func (s *Server) historyDashboard(ctx context.Context, x historyAccount, req historyRequest, src config.Profile) (app.DashboardSession, error) {
+func (s *Server) historyDashboard(ctx context.Context, x historyAccount, req historyRequest, src config.Profile, check func() error) (app.DashboardSession, error) {
 	opts := app.DashboardOptions{RequestOptions: app.RequestOptions{Profile: req.Profile, BindIP: src.Network.BindIP}, ExpectedUsername: x.User, Method: ipgw.AuthMethodPassword}
 	if req.Password != "" {
 		pw := req.Password
 		opts.Credentials = ipgw.CredentialProviderFunc(func(context.Context, ipgw.CredentialRequest) (ipgw.Credential, error) {
 			return ipgw.Credential{Password: pw}, nil
 		})
-	} else {
-		_, file, _, _ := s.resolvedConfigPaths()
-		opts.Credentials = app.ManagedCredentials(src.Credential, config.ProviderOptions{BaseDir: filepath.Dir(file), Keyring: s.opts.Keyring})
+		return s.opts.Gateway.OpenDashboard(ctx, opts)
 	}
-
-	return s.opts.Gateway.OpenDashboard(ctx, opts)
+	snap, err := s.bg.snapshot(req.Profile, src)
+	if err != nil || snap.Purpose == "key" {
+		return nil, errAuthorizationChanged
+	}
+	verify := func() error {
+		if check != nil {
+			if err := check(); err != nil {
+				return err
+			}
+		} else {
+			cfg, _, err := s.opts.Store.Load()
+			if err != nil || sourceBinding(req.Profile, cfg.Profiles[req.Profile]) != sourceBinding(req.Profile, src) {
+				return errAuthorizationChanged
+			}
+		}
+		now, err := s.bg.snapshot(req.Profile, src)
+		if err != nil || now.Binding != snap.Binding {
+			return errAuthorizationChanged
+		}
+		return ctx.Err()
+	}
+	opts.Credentials = s.bg.legacyCredentials(req.Profile, src, verify)
+	dash, err := s.opts.Gateway.OpenDashboard(ctx, opts)
+	err = credentialFailure(opts.Credentials, err)
+	s.bg.recordFailure(req.Profile, src, err, snap.Binding)
+	return dash, err
 }
 
 // Capture is deliberately separate from the global status event stream. A
@@ -90,7 +111,7 @@ func (s *Server) captureHistory(r *http.Request, x historyAccount, req historyRe
 		if !req.Consent || req.Password != "" && !s.isSecureTransport(r) || src.Credential.Provider == config.ProviderPrompt && req.Password == "" {
 			return result, errParams
 		}
-		dash, e := s.historyDashboard(ctx, x, req, src)
+		dash, e := s.historyDashboard(ctx, x, req, src, nil)
 		if e != nil {
 			return result, errCaptureFailed
 		}
@@ -116,7 +137,7 @@ func (s *Server) captureHistory(r *http.Request, x historyAccount, req historyRe
 	if err != nil || ctx.Err() != nil || sourceBinding(req.Profile, cfg.Profiles[req.Profile]) != binding {
 		return result, errHistoryChanged
 	}
-	err = s.writeHistory(x.ID, req.Revision, win, []historyRow{result.Reading}, false, &result.Saved)
+	err = s.writeHistory(x.ID, req.Revision, win, []historyRow{result.Reading}, false, &result.Saved, "")
 	return result, err
 }
 

@@ -27,6 +27,7 @@ type historyRequest struct {
 	Auto     bool           `json:"auto"`
 	Hours    int            `json:"hours"`
 	Profile  string         `json:"profile"`
+	Binding  string         `json:"binding,omitempty"`
 	Consent  bool           `json:"consent"`
 	Password string         `json:"password"`
 	Full     bool           `json:"full"`
@@ -90,6 +91,11 @@ func (s *Server) historyAccounts(win string) (map[string]historyAccount, error) 
 			if x.Policy, e = getPolicy(tx, a); e != nil {
 				return e
 			}
+			if historyDue(x.Policy, time.Now()) {
+				if e = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM vault.jobs WHERE a=? AND until_ms>? AND json_extract(body,'$.automatic')=0)", a, time.Now().UnixMilli()).Scan(&x.Policy.WaitingManual); e != nil {
+					return e
+				}
+			}
 			if e = tx.QueryRow("SELECT count(*) FROM vault.records WHERE a=?", a).Scan(&x.Count); e != nil {
 				return e
 			}
@@ -108,21 +114,39 @@ func (s *Server) historyAccounts(win string) (map[string]historyAccount, error) 
 		}
 		return nil
 	})
+	if err == nil {
+		for id, x := range accounts {
+			if x.Policy.WaitingManual || !historyDue(x.Policy, time.Now()) {
+				continue
+			}
+			if release, e := s.enterHistory(id); e == nil {
+				release()
+			} else if errors.Is(e, errInProgress) {
+				x.Policy.WaitingManual = true
+				accounts[id] = x
+			}
+		}
+	}
 	return accounts, err
 }
 func sourceBinding(name string, p config.Profile) string {
 	return digest(name, p.Username, p.Network.BindIP, string(p.Credential.Provider), p.Credential.Reference)
 }
-func unattended(p config.Profile) bool {
-	return p.Credential.Provider == config.ProviderEnv || p.Credential.Provider == config.ProviderFile
-}
-
 func (s *Server) changeHistory(op, win string, x historyAccount, r historyRequest) error {
 	a := x.ID
 	if r.Revision == "" {
 		return errParams
 	}
-	return s.historyTx(true, func(tx *sql.Tx) error {
+	// Keep admission and completion ordered with policy edits. In particular,
+	// the first storage grant may turn a window-local manual task into a
+	// durable task without losing its remaining pages.
+	h := &s.history
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	task, local := h.jobs[a]
+	scheduleOnly := op == "settings" && r.Action == "schedule"
+	promote := false
+	err := s.historyTx(true, func(tx *sql.Tx) error {
 		p, err := getPolicy(tx, a)
 		if err != nil {
 			return err
@@ -150,6 +174,9 @@ func (s *Server) changeHistory(op, win string, x historyAccount, r historyReques
 					return errParams
 				}
 			}
+			if err := s.checkHistoryScope(p, r); err != nil {
+				return err
+			}
 			if r.Action == "storage" && len(r.Months) > 0 {
 				// A retention edit never grants access to a changed credential
 				// or clears an existing pause.
@@ -165,7 +192,9 @@ func (s *Server) changeHistory(op, win string, x historyAccount, r historyReques
 							if k == "bills" || k == "recharges" {
 								p.Daily = 0
 							}
-							p.Next = now.Unix()
+							if p.Pause == "" {
+								p.Next = now.Unix()
+							}
 						}
 					}
 				}
@@ -174,36 +203,15 @@ func (s *Server) changeHistory(op, win string, x historyAccount, r historyReques
 					r.Auto = false
 				}
 				if r.Auto {
-					cfg, _, e := s.opts.Store.Load()
-					if e != nil {
-						return e
+					if err := s.authorizeHistory(x, &p, r, now); err != nil {
+						return err
 					}
-					src, exists := cfg.Profiles[r.Profile]
-					if !exists || src.Username != x.User || !unattended(src) || len(r.Months) == 0 || !r.Consent {
-						return errParams
-					}
-					b := sourceBinding(r.Profile, src)
-					_, hadDaily := p.Months["daily"]
-					_, wantDaily := r.Months["daily"]
-					if !p.Auto || b != p.Binding || p.Pause != "" {
-						p.Next = now.Unix()
-						p.Daily = 0
-						p.OfficialAt = 0
-					} else if wantDaily && !hadDaily {
-						p.Next = now.Unix()
-						p.OfficialAt = 0
-					}
-					p.Profile = r.Profile
-					p.Binding = b
+					promote = len(p.Months) == 0 && local && !task.progress.Automatic &&
+						task.progress.State == "running" && win != "" && task.window != ""
 				} else {
-					p.Profile = ""
-					p.Binding = ""
-					p.Next = 0
+					p.disableSync()
 				}
 				p.Hours = r.Hours
-				p.Auto = r.Auto
-				p.Pause = ""
-				p.Failures = 0
 			}
 			if r.Action == "schedule" {
 				if _, err = tx.Exec("DELETE FROM vault.jobs WHERE a=? AND json_extract(body,'$.automatic')=1", a); err != nil {
@@ -292,25 +300,40 @@ func (s *Server) changeHistory(op, win string, x historyAccount, r historyReques
 				return errParams
 			}
 			p.Archived = false
-			p.Auto = false
-			p.Next = 0
-			p.Pause = ""
-			p.Binding = ""
-			p.Profile = ""
+			p.disableSync()
 		default:
 			return errParams
 		}
-		if _, err = tx.Exec("DELETE FROM vault.jobs WHERE a=?", a); err != nil {
-			return err
+		if promote {
+			if err = claimHistory(tx, task.progress); err != nil {
+				return err
+			}
+			p.DataRevision = p.recordsRevision()
+		} else {
+			if _, err = tx.Exec("DELETE FROM vault.jobs WHERE a=?", a); err != nil {
+				return err
+			}
+			p.DataRevision = ""
 		}
-		p.DataRevision = ""
 		p.Revision = rand.Text()
 		return savePolicy(tx, a, p)
 	})
+	if err == nil && local {
+		if promote {
+			task.window = ""
+			h.jobs[a] = task
+		} else if !scheduleOnly || task.progress.Automatic {
+			task.cancel()
+			delete(h.jobs, a)
+		}
+	}
+	return err
 }
 
 func historyError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errDesktopHistory):
+		writeErrorJSON(w, 409, "config", "此同步授权由 Windows 桌面端管理，请在该客户端调整", false)
 	case errors.Is(err, errInProgress):
 		writeErrorJSON(w, 409, "config", "该账号正在同步，请等待任务完成", false)
 	case errors.Is(err, errOfflineReading):
@@ -439,7 +462,10 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	case "settings", "clear", "delete", "link":
 		err = s.changeHistory(op, win, x, req)
 		if err == nil {
-			s.cancelHistory(x.ID, op == "settings" && req.Action == "schedule")
+			s.broker.Publish("history_changed", map[string]bool{"schedule": true})
+			if op == "settings" && req.Auto && req.Action != "storage" {
+				s.kickHistory(x.ID)
+			}
 		}
 	case "sync":
 		if req.Password != "" && !s.isSecureTransport(r) {

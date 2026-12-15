@@ -452,6 +452,9 @@ func run(args []string) int {
 
 	// Probe initial gateway status AFTER Wails finishes registering the OS tray
 	// icon so ShellNotifyIcon(NIM_MODIFY) always updates the visible icon.
+	wailsApp.Event.OnApplicationEvent(events.Common.SystemDidWake, func(_ *application.ApplicationEvent) {
+		srv.SystemDidWake()
+	})
 	wailsApp.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
 		if trayModeCtrl != nil {
 			trayModeCtrl.Run(srvCtx)

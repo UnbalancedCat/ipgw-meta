@@ -40,25 +40,35 @@ func (p policy) accepts(rev string) bool {
 }
 
 type policy struct {
-	DataRevision string            `json:"data_revision,omitempty"`
-	User         string            `json:"user,omitempty"`
-	Revision     string            `json:"revision"`
-	Months       map[string]int    `json:"months"` // missing = disabled, 0 = unlimited
-	Since        map[string]string `json:"since"`
-	Archived     bool              `json:"archived"`
-	Profile      string            `json:"profile,omitempty"`
-	Binding      string            `json:"-"`
-	Auto         bool              `json:"auto"`
-	Hours        int               `json:"hours"`
-	Next         int64             `json:"next,omitempty"`
-	OfficialAt   int64             `json:"official_at,omitempty"`
-	Daily        int64             `json:"daily,omitempty"`
-	Pause        string            `json:"pause,omitempty"`
-	Failures     int               `json:"failures,omitempty"`
+	DataRevision  string            `json:"data_revision,omitempty"`
+	User          string            `json:"user,omitempty"`
+	Revision      string            `json:"revision"`
+	Months        map[string]int    `json:"months"` // missing = disabled, 0 = unlimited
+	Since         map[string]string `json:"since"`
+	Archived      bool              `json:"archived"`
+	Profile       string            `json:"profile,omitempty"`
+	Binding       string            `json:"-"`
+	Auto          bool              `json:"auto"`
+	Hours         int               `json:"hours"`
+	Next          int64             `json:"next,omitempty"`
+	OfficialAt    int64             `json:"official_at,omitempty"`
+	Daily         int64             `json:"daily,omitempty"`
+	Pause         string            `json:"pause,omitempty"`
+	Scope         string            `json:"scope,omitempty"`
+	PauseReason   string            `json:"pause_reason,omitempty"`
+	WakeRetry     bool              `json:"wake_retry,omitempty"`
+	WaitingManual bool              `json:"waiting_manual,omitempty"`
+	authority     string
+	rejected      uint64
+	wakeUsed      bool
+	Failures      int `json:"failures,omitempty"`
 }
 type storedPolicy struct {
 	policy
 	SourceHash string `json:"source_hash,omitempty"`
+	Authority  string `json:"authority,omitempty"`
+	Rejected   uint64 `json:"rejected,omitempty"`
+	WakeUsed   bool   `json:"wake_used,omitempty"`
 }
 
 var kinds = []string{"usage", "bills", "recharges", "snapshots", "daily"}
@@ -250,10 +260,14 @@ func getPolicy(tx *sql.Tx, a string) (policy, error) {
 		return policy{}, errInvalidHistory
 	}
 	p.Binding = p.SourceHash
+	p.authority, p.rejected, p.wakeUsed = p.Authority, p.Rejected, p.WakeUsed
 	return p.policy, nil
 }
 func savePolicy(tx *sql.Tx, a string, p policy) error {
-	_, err := tx.Exec("INSERT OR REPLACE INTO vault.accounts VALUES(?,?)", a, encoded(storedPolicy{p, p.Binding}))
+	p.WaitingManual = false
+	_, err := tx.Exec("INSERT OR REPLACE INTO vault.accounts VALUES(?,?)", a, encoded(storedPolicy{
+		policy: p, SourceHash: p.Binding, Authority: p.authority, Rejected: p.rejected, WakeUsed: p.wakeUsed,
+	}))
 	return err
 }
 func cutoff(n int, now time.Time) string {
@@ -373,7 +387,21 @@ func (s *Server) reconcileHistory() { s.reconcileProfiles("", "") }
 
 // A deletion receipt identifies the affected history account even when its
 // last profile was removed and archival has already cleared the binding.
-func (s *Server) reconcileProfiles(account, deleted string) (state string) {
+func (s *Server) reconcileProfiles(account, deleted string) string {
+	return s.reconcileSources(account, deleted, false)
+}
+
+// Legacy env/file consent can cross the upgrade boundary exactly once.
+// Neither a restore nor ordinary reconciliation may mint new authority.
+func (s *Server) migrateHistoryAuthority() {
+	if s.bg == nil || !s.bg.legacy {
+		return
+	}
+	if _, err := os.Lstat(s.historyPath()); err == nil {
+		s.reconcileSources("", "", true)
+	}
+}
+func (s *Server) reconcileSources(account, deleted string, migration bool) (state string) {
 	cfg, _, err := s.opts.Store.Load()
 	if err != nil {
 		return
@@ -420,11 +448,29 @@ func (s *Server) reconcileProfiles(account, deleted string) (state string) {
 				}
 				stopped[id] = false
 				p.Archived = true
-				p.Auto = false
-				p.Pause = ""
-				p.Profile = ""
+				p.disableSync()
 				p.DataRevision = ""
-			case removed || (p.Auto && p.Pause == "" && p.Binding != sourceBinding(p.Profile, source)):
+			case removed || p.Auto && p.Binding != "":
+				authority, failure := s.historyAuthority(p, source)
+				if p.authority == "" && !migration {
+					failure = errAuthorizationChanged
+				}
+				if failure == nil && !removed {
+					if p.authority == "" && authority != "" {
+						p.authority = authority
+						if err = savePolicy(tx, id, p); err != nil {
+							return err
+						}
+					}
+					continue
+				}
+				if !removed && errors.Is(failure, errCredentialsRejected) && p.PauseReason == "credentials_rejected" {
+					continue
+				}
+				unavailable := errors.Is(failure, errAuthState) && s.historyExecutor(p) && p.Pause == ""
+				if !removed && !unavailable && !errors.Is(failure, errAuthorizationChanged) && !errors.Is(failure, errCredentialsRejected) {
+					continue
+				}
 				if removed {
 					state = "paused"
 				}
@@ -432,16 +478,21 @@ func (s *Server) reconcileProfiles(account, deleted string) (state string) {
 					return err
 				}
 				stopped[id] = true
-				p.Pause = "同步来源已变化，请重新授权"
-				if !exists {
-					p.Pause = "同步配置已删除，请重新授权"
+				if unavailable || errors.Is(failure, errCredentialsRejected) {
+					reason, message := historyAuthFailure(failure)
+					p.pauseSync(reason, message)
+				} else {
+					p.Binding = ""
+					message := "同步来源已变化，请重新授权"
+					if !exists {
+						message = "同步配置已删除，请重新授权"
+					}
+					p.pauseSync("reauthorize", message)
 				}
 				p.DataRevision = p.recordsRevision()
 			default:
 				continue
 			}
-			p.Next = 0
-			p.Binding = ""
 			p.Revision = rand.Text()
 			if err = savePolicy(tx, id, p); err != nil {
 				return err

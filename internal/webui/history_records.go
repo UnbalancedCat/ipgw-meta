@@ -198,20 +198,44 @@ func insertRow(tx *sql.Tx, a, win string, r historyRow, keep bool, ignore bool) 
 	return err
 }
 func (s *Server) saveRows(a, rev, win string, rows []historyRow, full bool) error {
-	return s.writeHistory(a, rev, win, rows, full, nil)
+	return s.writeHistory(a, rev, win, rows, full, nil, "")
 }
-func (s *Server) writeHistory(a, rev, win string, rows []historyRow, full bool, manual *bool) error {
+
+// Guard writes in the same transaction as their authorization check. A
+// cancellation or replaced lease may leave the record generation unchanged.
+func checkWriter(tx *sql.Tx, a string, p policy, job string) error {
+	if job == "" || len(p.Months) == 0 {
+		return nil
+	}
+	var owned bool
+	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM vault.jobs WHERE a=? AND owner=? AND until_ms>?)", a, job, time.Now().UnixMilli()).Scan(&owned); err != nil {
+		return err
+	}
+	if !owned {
+		return context.Canceled
+	}
+	return nil
+}
+
+func (s *Server) writeHistory(a, rev, win string, rows []historyRow, full bool, manual *bool, job string) error {
 	if len(rows) == 0 {
 		return nil
 	}
 	notify := false
+	windowOnly := s.windowHistoryTask(a, job)
 	err := s.historyTx(false, func(tx *sql.Tx) error {
 		p, err := getPolicy(tx, a)
 		if err != nil {
 			return err
 		}
-		if !p.accepts(rev) || p.Archived {
+		if !p.accepts(rev) && windowOnly && !p.Archived && len(p.Months) > 0 {
+			// Foreign storage opt-in is not consent to persist this window's pull.
+			p.Months = nil
+		} else if !p.accepts(rev) || p.Archived {
 			return errHistoryChanged
+		}
+		if err = checkWriter(tx, a, p, job); err != nil {
+			return err
 		}
 		if win != "" {
 			var closed int

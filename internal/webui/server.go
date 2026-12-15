@@ -64,6 +64,7 @@ type Options struct {
 }
 
 type Server struct {
+	bg             *backgroundAuth
 	previewClaimed atomic.Bool
 	archive        archive
 	history        historyManager
@@ -171,6 +172,10 @@ func NewServer(opts Options) (*Server, error) {
 		qr:             NewQRLoginCoordinator(opts.Gateway, broker),
 		sms:            NewSMSLoginCoordinator(opts.Gateway, broker),
 	}
+	s.bg = newBackgroundAuth(s)
+	s.migrateHistoryAuthority()
+	s.keepAlive.bg = s.bg
+	s.keepAlive.initAuthorizations()
 	s.logger.Logf(LogInfo, "webui", "server initialized (version=%s, core=%s, listen=%s)", opts.Version, opts.CoreVersion, opts.ListenAddr)
 	s.handler = s.buildHandler()
 	return s, nil
@@ -211,6 +216,16 @@ func (s *Server) StartAndServe(ctx context.Context) error {
 }
 
 func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
+	watchCtx, cancelWatch := context.WithCancel(ctx)
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		s.watchAuth(watchCtx)
+	}()
+	defer func() {
+		cancelWatch()
+		<-watchDone
+	}()
 	stopHistory := s.serveHistory(ctx)
 	defer stopHistory()
 	s.keepAlive.Start(ctx)
@@ -271,6 +286,7 @@ func (s *Server) buildHandler() http.Handler {
 	mux.Handle("POST /api/v1/logout/all", s.requireAuth(http.HandlerFunc(s.handleLogoutAll)))
 
 	mux.Handle("GET /api/v1/profiles", s.requireAuth(http.HandlerFunc(s.handleProfilesList)))
+	mux.Handle("POST /api/v1/profiles/purpose", s.requireAuth(http.HandlerFunc(s.handleProfilePurpose)))
 	mux.Handle("POST /api/v1/profiles", s.requireAuth(http.HandlerFunc(s.handleProfilesUpsert)))
 	mux.Handle("DELETE /api/v1/profiles/{name}", s.requireAuth(http.HandlerFunc(s.handleProfilesDelete)))
 	mux.Handle("POST /api/v1/profiles/{name}/default", s.requireAuth(http.HandlerFunc(s.handleProfilesSetDefault)))

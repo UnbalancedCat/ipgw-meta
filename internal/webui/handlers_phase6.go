@@ -247,6 +247,7 @@ func (s *Server) handleSystemRestore(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.pruneBillHistory()
+	s.keepAlive.refreshAuth()
 	prefs, err := s.stateStore.SetPreferences(req.Preferences)
 	if err != nil {
 		writeErrorJSON(w, http.StatusInternalServerError, "state_error", err.Error(), false)
@@ -258,7 +259,7 @@ func (s *Server) handleSystemRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(req.KeepAliveRules) > 0 {
 		for _, rule := range req.KeepAliveRules {
-			if _, err := s.keepAlive.UpsertRule(rule); err != nil {
+			if _, err := s.keepAlive.RestoreRule(rule); err != nil {
 				writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", err.Error(), false)
 				return
 			}

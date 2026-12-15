@@ -17,6 +17,7 @@ import (
 	"github.com/UnbalancedCat/ipgw-meta/internal/cas"
 	"github.com/UnbalancedCat/ipgw-meta/internal/caskey"
 	"github.com/UnbalancedCat/ipgw-meta/internal/srun"
+	"github.com/UnbalancedCat/ipgw-meta/internal/switchguard"
 	securetransport "github.com/UnbalancedCat/ipgw-meta/internal/transport"
 )
 
@@ -97,6 +98,9 @@ func (c *Client) Login(ctx context.Context, request LoginRequest) (result LoginR
 			return LoginResult{}, conflict
 		}
 		if err := validateLoginDependencies(request); err != nil {
+			return LoginResult{}, err
+		}
+		if err := switchguard.BeforeLogout(ctx, status.Username, status.OnlineIP); err != nil {
 			return LoginResult{}, err
 		}
 		if _, err := c.logoutOnline(ctx, client, status.Username); err != nil {

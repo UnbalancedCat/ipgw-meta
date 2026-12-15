@@ -174,7 +174,7 @@ func (s *Server) handleAccountUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	capture := s.prepareCapture(r, opts.Profile)
-	dash, err := s.opts.Gateway.OpenDashboard(r.Context(), opts)
+	dash, err := s.openUIDashboard(r.Context(), opts)
 	if err != nil {
 		st, code, msg, retryable := httpStatusForError(err)
 		writeErrorJSON(w, st, code, msg, retryable)
@@ -216,7 +216,7 @@ func (s *Server) handleAccountBills(w http.ResponseWriter, r *http.Request) {
 	}
 	before, loadErr := s.updateHistory(scope, nil)
 	capture := s.prepareCapture(r, opts.Profile)
-	dash, err := s.opts.Gateway.OpenDashboard(r.Context(), opts)
+	dash, err := s.openUIDashboard(r.Context(), opts)
 	if err != nil {
 		st, code, msg, retryable := httpStatusForError(err)
 		writeErrorJSON(w, st, code, msg, retryable)
@@ -266,7 +266,7 @@ func (s *Server) handleAccountRecharges(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	capture := s.prepareCapture(r, opts.Profile)
-	dash, err := s.opts.Gateway.OpenDashboard(r.Context(), opts)
+	dash, err := s.openUIDashboard(r.Context(), opts)
 	if err != nil {
 		st, code, msg, retryable := httpStatusForError(err)
 		writeErrorJSON(w, st, code, msg, retryable)
@@ -383,12 +383,20 @@ func (s *Server) syncWindowPreferences() {
 }
 
 func (s *Server) handleKeepAliveRuleUpsert(w http.ResponseWriter, r *http.Request) {
-	var rule KeepAliveRule
-	if err := decodeJSONBody(r, &rule); err != nil {
+	var req struct {
+		KeepAliveRule
+		Authorize bool   `json:"authorize,omitempty"`
+		Binding   string `json:"binding,omitempty"`
+	}
+	if err := decodeJSONBody(r, &req); err != nil {
 		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "invalid keep-alive rule JSON", false)
 		return
 	}
-	snap, err := s.keepAlive.UpsertRule(rule)
+	intent := saveRule
+	if req.Authorize {
+		intent = authorizeRule
+	}
+	snap, err := s.keepAlive.saveRule(req.KeepAliveRule, intent, req.Binding)
 	if errors.Is(err, errKeepAlivePersistence) {
 		writeErrorJSON(w, http.StatusInternalServerError, "internal", errKeepAlivePersistence.Error(), false)
 		return
