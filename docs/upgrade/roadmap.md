@@ -1,9 +1,11 @@
 ---
 plan_id: IPGW-META-1X
-revision: 2026-12-14
+revision: 2026-12-15
 ---
 
 # IPGW-Meta 1.x 完整 Roadmap
+
+当前[内部验证批次](internal-versions.md)为 CLI / SDK 1.9.1 与 UI 0.1.18-beta。公开目标依次为 `v1.9.x`、`ui-v0.2.0-beta`。
 
 本文汇总 `v1.0.0` 之后的 1.x 演进路线，结合 [功能与兼容迁移矩阵](migration-matrix.md) 及外部方案调研（[2026-11-30-ipgw-key-and-python-client-survey.md](../research/2026-11-30-ipgw-key-and-python-client-survey.md)）。
 
@@ -27,9 +29,9 @@ revision: 2026-12-14
 
 | 规划阶段 | 关联 Issue | 核心能力 | 安全与数据边界 | 状态 |
 |---|---|---|---|---|
-| **`ui-v0.1.17-beta`** | `#79` | 业务原因与恢复指引、手动检查和重连、同一 UI 的重复出口保护。与 CLI / SDK v1.9.0 联合验证跨进程互斥 | 仅可重试的网络故障和超时定时重试，暂停时保留已取得的出口，冲突等待手动接替 | 候选版，`live_unverified` |
-| **`ui-v0.1.17-beta`** | 后台凭据 | [本机用途与分项授权](../architecture/decisions/ADR-0036-ui-background-authorization.md)、Windows GUI 钥匙串同步、自动换号前核对与临时登录保存 | 独立 WebUI 可收紧桌面授权。凭据拒绝后逐项重试。实际唤醒和认证单列验收 | 候选版，`live_unverified` |
-| **`ui-v0.1.17-beta`** | `#78` / `#77` | 全年日、周、月累计热力图（官方日值优先，保留明细与快照），逐笔结算与逐月缴费，设置页的套餐及网关流量对比工具，增量与完整拉取，本地筛选分页、导入导出 | [按账号保存](../reference/webui.md#套餐与账单)，保存与定时查询均需单独开启，被动观测复用状态，手动记录只读所选出口 | 候选版，`live_unverified` |
+| **`ui-v0.2.0-beta`** | `#79` | [本机授权和存储恢复](../architecture/decisions/ADR-0037-local-state-recovery.md)、业务原因与恢复指引、手动检查和重连、同一 UI 的重复出口保护。与 CLI / SDK v1.9.x 联合验证跨进程互斥 | 仅可重试的网络故障和超时定时重试，暂停时保留已取得的出口，冲突等待手动接替 | 候选版，`live_unverified` |
+| **`ui-v0.2.0-beta`** | 后台凭据 | [本机用途与分项授权](../architecture/decisions/ADR-0036-ui-background-authorization.md)、Windows GUI 钥匙串同步、自动换号前核对与临时登录保存 | 独立 WebUI 可收紧桌面授权。凭据拒绝后逐项重试。实际唤醒和认证单列验收 | 候选版，`live_unverified` |
+| **`ui-v0.2.0-beta`** | `#78` / `#77` | 全年日、周、月累计热力图（官方日值优先，保留明细与快照），逐笔结算与逐月缴费，设置页的套餐及网关流量对比工具，增量与完整拉取，本地筛选分页、导入导出 | [按账号保存](../reference/webui.md#套餐与账单)，保存与定时查询均需单独开启，被动观测复用状态，手动记录只读所选出口 | 候选版，`live_unverified` |
 | **后续评估** | `#76` | 桌面端与 WebUI「网络网卡」页手动触发多目标只读网络深度诊断（标明探测来自客户端或 WebUI 服务所在环境） | 不主动绕过系统路由/TUN，不提交凭据，严格脱敏展示 | 评估中 |
 
 ## 后续备选（未承诺排期）

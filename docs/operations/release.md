@@ -16,15 +16,17 @@ make all             (六平台三入口交叉编译)
 native-install       (六平台原生安装与回滚覆盖：三平台完整套件 + 三平台 smoke)
 ```
 
-### v1.9.0 候选验收
+### v1.9.x 候选验收
+
+按[内部版本记录](../upgrade/internal-versions.md)区分本地验证包与公开版本。内部包不打发布标签、不推送到 GitHub Releases 或 Docker。公开标签中的 `x` 必须换成最终通过验收的补丁号。
 
 按 [v1.9 CLI 换机验收清单](v1.9-cli-verification.md)记录测试提交号、适用环境和逐项结果。
 
-发布前复查[待办池](../upgrade/backlog.md)，在 Linux SSH 环境分别验证受限文件和环境变量托管的 Key / 密码保活。核对断网退避、恢复登录、其他账号在线时退出 5、Ctrl-C 不注销，以及与新版 UI 抢占同出口时退出 2。检查导入预览无写入、重新绑定后的单次登录及网关探测失败阶段。仅记录脱敏结果，未完成的现网项保持 `live_unverified`。同一候选提交须通过 [CLI 和 UI 联合验收](v1.9-cli-verification.md#6-联合发版必验项)。完成 PR 审阅、主线 CI 与原生安装矩阵后，先发布 `v1.9.0`，再发布 `ui-v0.1.17-beta`。复核 CLI 校验和、GUI 与独立 WebUI 包、Docker 双架构镜像和内核 `v1.9.0`。旧 UI 不参与跨进程互斥。
+发布前复查[待办池](../upgrade/backlog.md)，在 Linux SSH 环境分别验证受限文件和环境变量托管的 Key / 密码保活。核对断网退避、恢复登录、其他账号在线时退出 5、Ctrl-C 不注销，以及与新版 UI 抢占同出口时退出 2。检查导入预览无写入、重新绑定后的单次登录及网关探测失败阶段。仅记录脱敏结果，未完成的现网项保持 `live_unverified`。同一候选提交须通过 [CLI 和 UI 联合验收](v1.9-cli-verification.md#6-联合发版必验项)。完成 PR 审阅、主线 CI 与原生安装矩阵后，先发布 `v1.9.x`，再发布 `ui-v0.2.0-beta`。复核 CLI 校验和、GUI 与独立 WebUI 包、Docker 双架构镜像和实际内核版本。旧 UI 不参与跨进程互斥。
 
 发布说明提醒用户，网络流量改为十进制换算，旧版约 17.23 GB 的显示值可能变为 18.50 GB，原始字节未改变。明确触发全部规则的请求体变更、默认不保存历史以及共享实例的可见范围。
 
-当前已发布 CLI [`v1.8.2`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.2) 与 UI [`ui-v0.1.16-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.16-beta)，本轮 UI 发版候选为 `ui-v0.1.17-beta`，UI 内置协议内核版本为 `v1.9.0`。两条发布线可独立或从同一已验收提交打标。
+当前已发布 CLI [`v1.8.2`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.2) 与 UI [`ui-v0.1.16-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.16-beta)，本轮 UI 公开目标为 `ui-v0.2.0-beta`，当前内部验证使用协议内核 `v1.9.1`。两条发布线可独立或从同一已验收提交打标。
 
 ## CLI / SDK 发布包
 

@@ -16,8 +16,8 @@
 | v1.7.1 安全依赖与构建环境更新 | 已发布 [`v1.7.1`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.7.1) | 升级 Go 1.27、依赖及 CI 构建环境 |
 | v1.8.0 CLI 与共享应用层 | 已发布 [`v1.8.0`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.0) | `profile edit`、`doctor [--probe]`、`logout --all`、`logo`，以及出口绑定、换号策略与凭据提交加固 |
 | v1.8.2 CLI 安装与更新 | 已发布 [`v1.8.2`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.2) | 识别并升级受管 CLI 安装、修复 Windows 旧入口不一致、保留共享目录，并按 CLI 标签生成源码构建版本 |
-| v1.9.0 CLI / SDK | 候选版，`synthetic_covered + live_unverified` | 业务拒绝帮助编号、单次网关诊断、无凭据 Profile 迁移、前台保活和出口互斥。真实校园网 SSH 断网恢复与跨客户端联合验证待完成 |
-| `ui-v*` 桌面 GUI 与无头 WebUI | 已发布至 [`ui-v0.1.16-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.16-beta) | `ui-v0.1.17-beta` 待发布（保活互斥、恢复指引、官方日统计优先的全年热力图、缴费与结算图表、快照比较、可选本地历史与定时同步），内置协议内核版本为 `v1.9.0`。应用更新检查只查询 UI 发布线 |
+| v1.9.1 CLI / SDK | 候选版，`synthetic_covered + live_unverified` | 业务拒绝帮助编号、单次网关诊断、无凭据 Profile 迁移、前台保活和出口互斥。真实校园网 SSH 断网恢复与跨客户端联合验证待完成 |
+| `ui-v*` 桌面 GUI 与无头 WebUI | 已发布至 [`ui-v0.1.16-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.16-beta) | [内部验证版 0.1.18-beta](internal-versions.md)，下一公开目标 `ui-v0.2.0-beta`（保活互斥、恢复指引、官方日统计优先的全年热力图、缴费与结算图表、快照比较、可选本地历史与定时同步），当前内置协议内核版本为 `v1.9.1`。应用更新检查只查询 UI 发布线 |
 
 完整路线图见 [1.x Roadmap](roadmap.md)，能力矩阵见 [认证能力矩阵](../compatibility/auth-capabilities.md)，历史复核步骤见 [`v1.3.0` 现网验收清单](../operations/daytime-verification-checklist.md)。
 

@@ -16,6 +16,7 @@
 - [配置迁移手册](operations/config-migration.md)
 - [离线安装规范](operations/offline-install.md)
 - [发布手册](operations/release.md)
+- [内部版本与公开发版目标](upgrade/internal-versions.md)
 - [v1.9 CLI 换机验收清单](operations/v1.9-cli-verification.md)
 - [Docker Hub 部署手册](dockerhub.md)
 - [校园网现网验收清单（`v1.3.0` 历史清单）](operations/daytime-verification-checklist.md)
