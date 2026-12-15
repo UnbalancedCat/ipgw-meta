@@ -92,7 +92,7 @@ func (s *Server) historyPath() string {
 	}
 	return filepath.Join(dir, "history", digest(filepath.Clean(file))[:16], "history.db")
 }
-func privatePath(path string, create bool) error {
+func privateHistoryDirs(path string, create bool) error {
 	for _, dir := range []string{filepath.Dir(filepath.Dir(path)), filepath.Dir(path)} {
 		if create {
 			if err := os.Mkdir(dir, 0700); err != nil && !os.IsExist(err) {
@@ -108,6 +108,13 @@ func privatePath(path string, create bool) error {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+func privatePath(path string, create bool) error {
+	if err := privateHistoryDirs(path, create); err != nil {
+		return err
 	}
 	if create {
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -371,6 +378,9 @@ func (s *Server) reconcileSourcesContext(ctx context.Context, account, deleted s
 	err = s.historyWrite(ctx, false, func(tx *sql.Tx) error {
 		state = ""
 		clear(stopped)
+		if err := prunePrivateWindows(tx, live, stopped); err != nil {
+			return err
+		}
 		rows, err := tx.Query("SELECT a FROM vault.accounts")
 		if err != nil {
 			return err
@@ -470,4 +480,50 @@ func (s *Server) reconcileSourcesContext(ctx context.Context, account, deleted s
 		s.broker.Publish("history_changed", map[string]bool{"profiles": true})
 	}
 	return state, nil
+}
+
+// Include accounts with no durable policy. When another instance cleared data
+// during an outage, compare the time of observation, not the settlement date.
+func prunePrivateWindows(tx *sql.Tx, live, stopped map[string]bool) error {
+	rs, err := tx.Query("SELECT a FROM staged UNION SELECT a FROM window_coverage")
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rs.Next() {
+		var id string
+		if err = rs.Scan(&id); err != nil {
+			rs.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err = rs.Err(); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		p, err := getPolicy(tx, id)
+		if err != nil {
+			return err
+		}
+		if !live[id] || p.Archived {
+			if _, err = tx.Exec("DELETE FROM staged WHERE a=?; DELETE FROM window_coverage WHERE a=?", id, id); err != nil {
+				return err
+			}
+			if stopped != nil {
+				stopped[id] = false
+			}
+			continue
+		}
+		for k, boundary := range p.Since {
+			t, err := time.ParseInLocation("2006-01-02 15:04:05.000000000", boundary, campusTime)
+			if err != nil {
+				continue
+			}
+			if _, err = tx.Exec("DELETE FROM staged WHERE recovered=1 AND a=? AND k=? AND json_extract(data,'$.observed')<=?", id, k, t.UnixMilli()); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

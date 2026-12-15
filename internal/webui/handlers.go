@@ -183,7 +183,10 @@ func (s *Server) handleAuthSessionCreate(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleAuthSessionDelete(w http.ResponseWriter, r *http.Request) {
-	s.releaseWindow(windowID(r))
+	if s.auth.isAuthenticated(r) {
+		// Revocation must still complete if local storage is unavailable.
+		_ = s.releaseWindow(windowID(r))
+	}
 	if c, err := r.Cookie(sessionCookieName); err == nil {
 		s.auth.deleteSession(c.Value)
 	}

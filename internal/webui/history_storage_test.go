@@ -86,6 +86,9 @@ func TestHistoryStorageTwoProcesses(t *testing.T) {
 	if line, e := bufio.NewReader(output).ReadString('\n'); e != nil || strings.TrimSpace(line) != "locked" {
 		t.Fatal("missing child lock", e)
 	}
+	if err := s.releaseWindow("private"); err != nil {
+		t.Fatalf("closing a window should not require a vault write lock: %v", err)
+	}
 	if len(activeHistory(t, s).Policy.Months) != 1 {
 		t.Fatal("independent read was blocked")
 	}
@@ -198,6 +201,12 @@ func TestHistoryStorageRecoveryProbe(t *testing.T) {
 	if e := s.historyRead(context.Background(), func(tx *sql.Tx) error {
 		var n int
 		if e := tx.QueryRow("SELECT count(*) FROM staged").Scan(&n); e != nil {
+			return e
+		}
+		if n != 1 {
+			return errors.New("recovery dropped private rows")
+		}
+		if e := tx.QueryRow("SELECT count(*) FROM staged WHERE recovered=0").Scan(&n); e != nil {
 			return e
 		}
 		if n != 0 {

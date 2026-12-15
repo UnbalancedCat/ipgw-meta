@@ -48,6 +48,13 @@ type historyAccount struct {
 
 var errParams = errors.New("invalid history action")
 
+// Match stored(): use the observation day only for retention. An unknown
+// settlement date is never evidence that a record postdates a clear.
+const retentionDaySQL = `coalesce(nullif(d,''),date(json_extract(data,'$.observed')/1000,'unixepoch','+8 hours'))`
+const promotableSQL = ` FROM staged WHERE win=? AND a=? AND k=? AND recovered=0 AND ` + retentionDaySQL + `>=?
+    AND (?='' OR (d<>'' AND stamp>?))
+    AND NOT EXISTS(SELECT 1 FROM vault.records v WHERE v.a=staged.a AND v.k=staged.k AND v.id=staged.id)`
+
 func windowID(r *http.Request) string {
 	id := r.Header.Get("X-History-Window")
 	if len(id) < 16 || len(id) > 100 {
@@ -161,7 +168,7 @@ func (s *Server) changeHistoryContext(ctx context.Context, op, win string, x his
 		if err != nil {
 			return err
 		}
-		if p.Revision != r.Revision {
+		if x.generation != s.archive.generation.Load() || p.Revision != r.Revision {
 			return errHistoryChanged
 		}
 		now := time.Now()
@@ -257,12 +264,12 @@ func (s *Server) changeHistoryContext(ctx context.Context, op, win string, x his
 					}
 				}
 				if enabled && !was && win != "" {
-					if _, err = tx.Exec(`INSERT OR IGNORE INTO vault.records SELECT a,k,id,d,stamp,value,num,ip,src,data FROM staged WHERE win=? AND a=? AND k=? AND d>=? AND stamp>?`, win, a, k, cutoff(n, now), p.incrementalSince(k)); err != nil {
+					if _, err = tx.Exec(`INSERT OR IGNORE INTO vault.records SELECT a,k,id,d,stamp,value,num,ip,src,data `+promotableSQL, win, a, k, cutoff(n, now), p.incrementalSince(k), p.incrementalSince(k)); err != nil {
 						return err
 					}
 				}
 				if enabled {
-					if _, err = tx.Exec("DELETE FROM staged WHERE win=? AND a=? AND k=? AND (d<? OR EXISTS(SELECT 1 FROM vault.records v WHERE v.a=staged.a AND v.k=staged.k AND v.id=staged.id))", win, a, k, cutoff(n, now)); err != nil {
+					if _, err = tx.Exec("DELETE FROM staged WHERE win=? AND a=? AND k=? AND recovered=0 AND ("+retentionDaySQL+"<? OR EXISTS(SELECT 1 FROM vault.records v WHERE v.a=staged.a AND v.k=staged.k AND v.id=staged.id))", win, a, k, cutoff(n, now)); err != nil {
 						return err
 					}
 					if !was && win != "" {
@@ -356,6 +363,8 @@ func historyError(w http.ResponseWriter, err error) {
 		writeErrorJSON(w, 503, "state_error", historyWarning(err), true)
 	case errors.Is(err, errDesktopHistory):
 		writeErrorJSON(w, 409, "config", "此同步授权由 Windows 桌面端管理，请在该客户端调整", false)
+	case errors.Is(err, errHistoryLockUnavailable):
+		writeErrorJSON(w, 503, "state_error", "无法取得账号同步锁，请检查本机目录权限和文件锁支持", false)
 	case errors.Is(err, errInProgress):
 		writeErrorJSON(w, 409, "config", "该账号正在同步，请等待任务完成", false)
 	case errors.Is(err, errOfflineReading):
@@ -381,8 +390,9 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	op := strings.TrimPrefix(r.URL.Path, historyPrefix)
 	win := windowID(r)
 	if op == "release" && r.Method == "POST" {
-		if win != "" {
-			s.releaseWindow(win)
+		if err := s.releaseWindow(win); err != nil {
+			historyError(w, err)
+			return
 		}
 		writeOKJSON(w, 200, true)
 		return
@@ -429,7 +439,10 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		}
 		if s.archive.temporary.Load() {
 			storage = "temporary"
-			warning += "。当前仅支持临时查询，修复后请重试存储。"
+			if warning != "" {
+				warning += "。"
+			}
+			warning += "当前仅支持临时查询和导出，修复后请重试存储。"
 		}
 		var size int64
 		if st, e := os.Stat(s.historyPath()); e == nil {
@@ -460,6 +473,10 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		historyError(w, errParams)
 		return
 	}
+	if (op == "sync" || op == "capture") && req.Password != "" && !s.isSecureTransport(r) {
+		writeErrorJSON(w, http.StatusForbidden, "insecure_transport", "请通过本机回环地址或 HTTPS 提交密码", false)
+		return
+	}
 	accounts, err := s.historyAccountsContext(r.Context(), win)
 	if err != nil {
 		historyError(w, err)
@@ -482,7 +499,7 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 					return errParams
 				}
 				var count int
-				if e := tx.QueryRow("SELECT count(*) FROM staged WHERE win=? AND a=? AND k=? AND d>=? AND stamp>?", win, x.ID, k, cutoff(n, time.Now()), x.Policy.incrementalSince(k)).Scan(&count); e != nil {
+				if e := tx.QueryRow("SELECT count(*)"+promotableSQL, win, x.ID, k, cutoff(n, time.Now()), x.Policy.incrementalSince(k), x.Policy.incrementalSince(k)).Scan(&count); e != nil {
 					return e
 				}
 				counts[k] = count
@@ -520,10 +537,6 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	case "sync":
-		if req.Password != "" && !s.isSecureTransport(r) {
-			historyError(w, errParams)
-			return
-		}
 		data, err = s.startHistory(x, req, win, false)
 	case "export":
 		s.exportHistory(w, x, win, req)
@@ -565,13 +578,34 @@ func compareRows(tx *sql.Tx, a, win, first, second string) (any, error) {
 	return d, nil
 }
 
-func (s *Server) releaseWindow(win string) {
+func (s *Server) releaseWindow(win string) error {
 	if win == "" {
-		return
+		return nil
 	}
 	s.stopWindow(win)
-	_ = s.historyTx(false, func(tx *sql.Tx) error {
-		_, err := tx.Exec("DELETE FROM staged WHERE win=?; DELETE FROM window_coverage WHERE win=?; INSERT OR REPLACE INTO closed_windows VALUES(?,?)", win, win, win, time.Now().Add(24*time.Hour).Unix())
+	// Never attach (or take a write lock on) the persistent database just
+	// to close a window. A broken vault must not prevent local cleanup.
+	ctx := context.Background()
+	a := &s.archive
+	if err := a.lock(ctx); err != nil {
 		return err
-	})
+	}
+	defer a.unlock()
+	if a.closed {
+		return nil
+	}
+	c, err := a.memory(ctx)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	tx, err := c.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.Exec("DELETE FROM staged WHERE win=?; DELETE FROM window_coverage WHERE win=?; INSERT OR REPLACE INTO closed_windows VALUES(?,?)", win, win, win, time.Now().Add(24*time.Hour).Unix()); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

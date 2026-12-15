@@ -189,7 +189,8 @@ func stored(p policy, r historyRow, full bool) bool {
 	if date == "" {
 		date = localDay(time.UnixMilli(r.Observed))
 	}
-	return date >= cutoff(n, time.Now()) && (full || r.At > p.incrementalSince(r.Kind))
+	since := p.incrementalSince(r.Kind)
+	return date >= cutoff(n, time.Now()) && (full || since == "" || r.Date != "" && r.At > since)
 }
 
 func insertRow(tx *sql.Tx, a, win string, r historyRow, keep bool, ignore bool) error {
@@ -202,7 +203,7 @@ func insertRow(tx *sql.Tx, a, win string, r historyRow, keep bool, ignore bool) 
 		if win == "" {
 			return nil
 		}
-		sqlText = "INSERT OR REPLACE INTO staged VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
+		sqlText = "INSERT OR REPLACE INTO staged VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0)"
 		args = append(args, win, time.Now().Add(24*time.Hour).Unix())
 	}
 	_, err := tx.Exec(sqlText, args...)
@@ -326,6 +327,18 @@ type historyFilter struct {
 
 func queryRows(a, win string, f historyFilter) (string, []any) {
 	query := " FROM (SELECT d,stamp,num,ip,value,id,src,data FROM vault.records WHERE a=? AND k=? UNION ALL SELECT d,stamp,num,ip,value,id,src,data FROM staged t WHERE win=? AND a=? AND k=? AND NOT EXISTS(SELECT 1 FROM vault.records r WHERE r.a=t.a AND r.k=t.k AND r.id=t.id)) WHERE 1=1"
+	// Official daily totals may be corrected. Resolve the overlap before
+	// applying filters, so charts, details and both export formats agree.
+	if f.Kind == "daily" {
+		query = ` FROM (
+            SELECT *, row_number() OVER (PARTITION BY id ORDER BY json_extract(data,'$.observed') DESC, persisted DESC) AS priority
+            FROM (
+                SELECT d,stamp,num,ip,value,id,src,data,1 AS persisted FROM vault.records WHERE a=? AND k=?
+                UNION ALL
+                SELECT d,stamp,num,ip,value,id,src,data,0 FROM staged WHERE win=? AND a=? AND k=?
+            )
+        ) WHERE priority=1`
+	}
 	args := []any{a, f.Kind, win, a, f.Kind}
 	for _, x := range []struct{ stmt, field string }{{"d>=?", f.From}, {"d<=?", f.To}, {"src=?", f.Source}, {"instr(ip||num,?)>0", f.Search}} {
 		if x.field != "" {

@@ -172,6 +172,9 @@ func (s *Server) importHistory(w http.ResponseWriter, r *http.Request, win strin
 		historyError(w, err)
 		return
 	}
+	if params.Get("apply") != "" && report.Added > 0 {
+		s.broker.Publish("history_changed", map[string]bool{"import": true})
+	}
 	writeOKJSON(w, 200, report)
 }
 func (s *Server) readArchive(req *http.Request, x historyAccount, data []byte, apply string) (importReport, error) {
@@ -215,7 +218,7 @@ func (s *Server) readArchive(req *http.Request, x historyAccount, data []byte, a
 		if e != nil {
 			return e
 		}
-		if p.Revision != x.Policy.Revision {
+		if x.generation != s.archive.generation.Load() || p.Revision != x.Policy.Revision {
 			return errHistoryChanged
 		}
 		if _, e = tx.Exec("CREATE TEMP TABLE incoming (k TEXT,id TEXT,PRIMARY KEY(k,id)) WITHOUT ROWID"); e != nil {

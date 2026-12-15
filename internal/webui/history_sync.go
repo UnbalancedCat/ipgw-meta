@@ -100,8 +100,15 @@ func (s *Server) serveHistory(parent context.Context) func() {
 }
 func (s *Server) observeHistory(a string, r historyRow) {
 	var p policy
-	if s.historyRead(context.Background(), func(tx *sql.Tx) error { var e error; p, e = getPolicy(tx, a); return e }) == nil && !p.Archived && stored(p, r, false) {
-		_ = s.saveRows(a, p.Revision, "", []historyRow{r}, false)
+	ctx := context.Background()
+	var generation uint64
+	if s.historyRead(ctx, func(tx *sql.Tx) error {
+		generation = s.archive.generation.Load()
+		var e error
+		p, e = getPolicy(tx, a)
+		return e
+	}) == nil && !p.Archived && stored(p, r, false) {
+		_ = s.writeHistory(ctx, a, p.Revision, "", []historyRow{r}, false, nil, "", generation)
 	}
 }
 func (s *Server) prepareCapture(r *http.Request, profile string) func(any, app.DashboardSession) {
@@ -174,14 +181,75 @@ func (s *Server) kickHistory(account string) {
 			continue
 		}
 		if account == "" || id == account {
-			if _, e := s.startHistory(x, historyRequest{Account: id, Revision: p.Revision, Profile: p.Profile, Consent: true}, "", true); errors.Is(e, errInProgress) {
+			_, e := s.startHistory(x, historyRequest{Account: id, Revision: p.Revision, Profile: p.Profile, Consent: true}, "", true)
+			switch {
+			case errors.Is(e, errInProgress):
 				waiting = true
+			case e != nil && !errors.Is(e, context.Canceled) && !errors.Is(e, errHistoryChanged):
+				s.historyStartFailure(x, e)
 			}
 		}
 	}
 	s.history.mu.Lock()
 	s.history.waiting = waiting
 	s.history.mu.Unlock()
+}
+
+// A failure before claiming the lease cannot use finishHistory. Only update
+// a still-due grant, never a replacement policy or another client's task.
+func (s *Server) historyStartFailure(x historyAccount, cause error) {
+	h := &s.history
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.jobs[x.ID].progress.State == "running" || h.parent != nil && h.parent.Err() != nil {
+		return
+	}
+	err := s.historyWrite(context.Background(), false, func(tx *sql.Tx) error {
+		if x.generation != s.archive.generation.Load() || s.archive.temporary.Load() {
+			return errHistoryChanged
+		}
+		q, err := getPolicy(tx, x.ID)
+		if err != nil {
+			return err
+		}
+		now := time.Now()
+		if q.Revision != x.Policy.Revision || !s.historyExecutor(q) || !historyDue(q, now) {
+			return errHistoryChanged
+		}
+		var leased bool
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM vault.jobs WHERE a=? AND until_ms>?)", x.ID, now.UnixMilli()).Scan(&leased); err != nil {
+			return err
+		}
+		if leased {
+			return errInProgress
+		}
+		if errors.Is(cause, errHistoryBusy) {
+			q.deferHistory(now)
+		} else {
+			reason, message := historyAuthFailure(cause)
+			switch {
+			case errors.Is(cause, errHistoryLockUnavailable):
+				reason, message = "lock_unavailable", "无法取得账号同步锁，请检查本机目录权限和文件锁支持后重试"
+			case errors.Is(cause, errParams):
+				reason, message = "reauthorize", "同步来源已变化，请重新授权"
+			case reason == "":
+				reason, message = "start_failed", "无法启动同步，请检查账号配置与本机存储后重试"
+			}
+			q.pauseSync(reason, message)
+			q.DataRevision = q.recordsRevision()
+			q.Revision = rand.Text()
+		}
+		return savePolicy(tx, x.ID, q)
+	})
+	// A storage fault is reported by the account read, not as a saved pause.
+	if !errors.Is(err, errHistoryChanged) && !errors.Is(err, errInProgress) || s.archive.temporary.Load() {
+		s.broker.Publish("history_changed", map[string]bool{"schedule": true})
+	}
+}
+
+func (p *policy) deferHistory(now time.Time) {
+	p.Failures++
+	p.Next = now.Add(min(6*time.Hour, time.Minute*(5<<min(p.Failures-1, 7)))).Unix()
 }
 
 func claimHistory(tx *sql.Tx, p historyProgress) error {
@@ -251,6 +319,7 @@ func (s *Server) cancelHistory(a string, autoOnly bool) {
 }
 
 var errInProgress = errors.New("history task already in progress")
+var errHistoryLockUnavailable = errors.New("history admission lock unavailable")
 
 // A window-only pull has no persistent job row. Bridge its lifetime to
 // the first durable lease without creating a history database or publishing
@@ -265,7 +334,10 @@ func (s *Server) enterHistory(id string) (func(), error) {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return nil, errInProgress
 	}
-	return release, err
+	if err != nil {
+		return nil, errHistoryLockUnavailable
+	}
+	return release, nil
 }
 
 func (s *Server) windowHistoryTask(a, job string) bool {
@@ -282,6 +354,9 @@ func (s *Server) startHistory(x historyAccount, req historyRequest, win string, 
 	h := &s.history
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if x.generation != s.archive.generation.Load() {
+		return nil, errHistoryChanged
+	}
 	if h.jobs == nil {
 		h.jobs = map[string]historyTask{}
 	}
@@ -368,6 +443,9 @@ func (s *Server) startHistory(x historyAccount, req historyRequest, win string, 
 	// Recheck under the admission lock. A stale window request must not
 	// overtake a policy grant whose first durable job has already started.
 	err = s.historyTransaction(ctx, historyMode{write: durable}, func(tx *sql.Tx) error {
+		if x.generation != s.archive.generation.Load() {
+			return errHistoryChanged
+		}
 		current, e := getPolicy(tx, x.ID)
 		if e != nil {
 			return e
@@ -400,6 +478,9 @@ func (s *Server) startHistory(x historyAccount, req historyRequest, win string, 
 			var limited interface{ RetryAfter() time.Duration }
 			if errors.As(err, &limited) && s.windowHistoryTask(x.ID, p.ID) {
 				_ = s.historyTx(false, func(tx *sql.Tx) error {
+					if x.generation != s.archive.generation.Load() {
+						return errHistoryChanged
+					}
 					q, e := getPolicy(tx, x.ID)
 					if e != nil || q.Binding != binding || !historyDue(q, time.Now()) {
 						return e
@@ -446,6 +527,9 @@ func (s *Server) checkHistory(ctx context.Context, x historyAccount, name, bindi
 	}
 	windowOnly := !p.Automatic && s.windowHistoryTask(x.ID, p.ID)
 	return s.historyWrite(ctx, false, func(tx *sql.Tx) error {
+		if x.generation != s.archive.generation.Load() {
+			return errHistoryChanged
+		}
 		current, err := getPolicy(tx, x.ID)
 		if err != nil {
 			return err
@@ -521,6 +605,11 @@ func (s *Server) finishHistory(x historyAccount, p historyProgress, err error) {
 	}
 	h := &s.history
 	h.mu.Lock()
+	// Recovery also holds h.mu across switching the database generation.
+	if x.generation != s.archive.generation.Load() {
+		h.mu.Unlock()
+		return
+	}
 	task, current := h.jobs[x.ID]
 	current = current && task.progress.ID == p.ID
 	durable := len(x.Policy.Months) > 0 || current && task.window == ""
@@ -569,11 +658,11 @@ func (s *Server) finishHistory(x historyAccount, p historyProgress, err error) {
 			case reason != "":
 				q.pauseSync(reason, p.Message)
 			case throttled || keepalive.Retryable(err) || errors.Is(err, errHistoryBusy):
-				q.Failures++
 				if throttled {
+					q.Failures++
 					q.Next = now.Add(max(limited.RetryAfter(), time.Minute)).Unix()
 				} else {
-					q.Next = now.Add(min(6*time.Hour, time.Minute*(5<<min(q.Failures-1, 7)))).Unix()
+					q.deferHistory(now)
 				}
 			default:
 				q.pauseSync("", p.Message)
@@ -826,6 +915,9 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 			if (persist || win != "") && !resume && (p.Full || !prev.Complete && cursor.Page >= prev.Page || cursor.Complete) {
 				windowOnly := !p.Automatic && s.windowHistoryTask(x.ID, p.ID)
 				err = s.historyWrite(ctx, false, func(tx *sql.Tx) error {
+					if x.generation != s.archive.generation.Load() {
+						return errHistoryChanged
+					}
 					current, e := historyWriter(tx, x.ID, writeRev, p.ID, windowOnly)
 					if e != nil {
 						return e
@@ -871,9 +963,15 @@ func pageHash(rows []historyRow) string {
 func (s *Server) allKnown(ctx context.Context, a, win string, rows []historyRow) (bool, error) {
 	known := true
 	err := s.historyRead(ctx, func(tx *sql.Tx) error {
+		policy, err := getPolicy(tx, a)
+		if err != nil {
+			return err
+		}
 		for _, r := range rows {
+			// Window-only rows cannot establish a durable checkpoint.
+			_, saved := policy.Months[r.Kind]
 			var n int
-			if e := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM vault.records WHERE a=? AND k=? AND id=? UNION ALL SELECT 1 FROM staged WHERE win=? AND a=? AND k=? AND id=?)", a, r.Kind, r.Key, win, a, r.Kind, r.Key).Scan(&n); e != nil {
+			if e := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM vault.records WHERE a=? AND k=? AND id=? UNION ALL SELECT 1 FROM staged WHERE win=? AND a=? AND k=? AND id=? AND recovered=0 AND NOT ?)", a, r.Kind, r.Key, win, a, r.Kind, r.Key, saved).Scan(&n); e != nil {
 				return e
 			}
 			if n == 0 {

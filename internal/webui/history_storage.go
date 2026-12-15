@@ -158,7 +158,7 @@ func (a *archive) memory(ctx context.Context) (*sql.Conn, error) {
 		}
 		db.SetMaxOpenConns(1)
 		_, e = db.ExecContext(ctx, `PRAGMA temp_store=MEMORY; PRAGMA busy_timeout=90;
-    CREATE TABLE staged(`+columns+`,win TEXT,expires INTEGER,PRIMARY KEY(win,a,k,id)) WITHOUT ROWID;
+    CREATE TABLE staged(`+columns+`,win TEXT,expires INTEGER,recovered INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(win,a,k,id)) WITHOUT ROWID;
     CREATE INDEX expiry ON staged(expires);
     CREATE TABLE window_coverage(win TEXT,a TEXT,k TEXT,body TEXT,expires INTEGER,PRIMARY KEY(win,a,k));
     CREATE TABLE closed_windows(win TEXT PRIMARY KEY,expires INTEGER);`)
@@ -332,16 +332,10 @@ func createHistorySchema(ctx context.Context, c *sql.Conn) error {
 }
 
 func probeHistoryDirectory(path string) error {
-	dir := filepath.Dir(path)
-	for _, item := range []string{filepath.Dir(dir), dir} {
-		if err := os.Mkdir(item, 0700); err != nil && !os.IsExist(err) {
-			return err
-		}
-		st, e := os.Lstat(item)
-		if e != nil || !st.IsDir() {
-			return errHistoryAccess
-		}
+	if err := privateHistoryDirs(path, true); err != nil {
+		return err
 	}
+	dir := filepath.Dir(path)
 	f, e := os.CreateTemp(dir, ".history-check-*")
 	if e != nil {
 		return e
@@ -354,14 +348,24 @@ func probeHistoryDirectory(path string) error {
 
 func (s *Server) retryHistoryStorage(ctx context.Context) error {
 	// Hold admission across recovery. A temporary task must not be able to
-	// promote its staged rows after a successful probe.
+	// promote its staged rows after a successful probe. Freeze the visible
+	// rows in-place without extending their expiry. Their coverage cannot
+	// serve as a checkpoint for any future durable pull.
 	h := &s.history
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if !s.archive.temporary.Load() {
 		return nil
 	}
-	err := s.historyTransaction(ctx, historyMode{write: true, probe: true}, func(tx *sql.Tx) error {
+	cfg, _, err := s.opts.Store.Load()
+	if err != nil {
+		return err
+	}
+	live := map[string]bool{}
+	for _, p := range cfg.Profiles {
+		live[accountKey(p.Username)] = true
+	}
+	err = s.historyTransaction(ctx, historyMode{write: true, probe: true}, func(tx *sql.Tx) error {
 		var result string
 		if e := tx.QueryRow("PRAGMA vault.quick_check(1)").Scan(&result); e != nil {
 			return e
@@ -379,8 +383,24 @@ func (s *Server) retryHistoryStorage(ctx context.Context) error {
 		_, e := tx.Exec(`SAVEPOINT check_permissions;
             INSERT INTO vault.migrations VALUES(hex(randomblob(16)));
             ROLLBACK TO check_permissions; RELEASE check_permissions;
-            DELETE FROM staged; DELETE FROM window_coverage;`)
-		return e
+            UPDATE staged SET recovered=1 WHERE recovered=0;
+            DELETE FROM window_coverage;`)
+		if e != nil {
+			return e
+		}
+		if e = prunePrivateWindows(tx, live, nil); e != nil {
+			return e
+		}
+		// Release only this service's claims. A different process may already
+		// hold a replacement lease for the same account.
+		for id, job := range h.jobs {
+			if job.window == "" && job.progress.ID != "" {
+				if _, e = tx.Exec("DELETE FROM vault.jobs WHERE a=? AND owner=?", id, job.progress.ID); e != nil {
+					return e
+				}
+			}
+		}
+		return nil
 	})
 	if err == nil {
 		for id, job := range h.jobs {
