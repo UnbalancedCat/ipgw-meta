@@ -1,81 +1,100 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { annualCalendar, heatScale, type CalendarMode } from "../lib/trends";
+import { annualCalendar, calendarMonths, weekHeight, heatScale, type CalendarMode } from "../lib/trends";
 import { campusDay } from "../lib/history";
 import type { Point } from "../lib/vault";
 import { formatBytes } from "../lib/utils";
-const weekdays = ["一", "二", "三", "四", "五", "六", "日"];
-const sources: Record<string, string> = {
+import { Float } from "./Overlays";
+
+const names: Record<string, string> = {
   official: "官方统计",
   usage: "明细小计",
   gateway: "网关估算",
   package: "套餐估算",
 };
+const valueText = (v?: number) => (v == null ? "无记录" : formatBytes(v));
+const dayText = (date: string) => Number(date.slice(5, 7)) + "月" + Number(date.slice(8)) + "日";
+
 type Props = {
   points: Point[];
-  alternatives: Point[];
   year: number;
   mode: CalendarMode;
   onChoose: (from: string, to: string) => void;
+  scroll: { left?: number };
 };
-export function TrafficHeatmap({ points, alternatives, year, mode, onChoose }: Props) {
-  const cells = useMemo(() => annualCalendar(year, points, mode), [year, points, mode]);
-  const scale = useMemo(() => heatScale(cells.map((c) => c.value ?? 0)), [cells]);
-  const max = Math.max(1, ...cells.map((c) => c.value ?? 0));
+type Target = { el: HTMLButtonElement; index: number; fixed: boolean };
+export function TrafficHeatmap({ points, year, mode, onChoose, scroll }: Props) {
   const today = campusDay(new Date());
-  const fallback =
-    points
-      .filter((v) => v.date.startsWith(String(year)) && v.date <= today)
-      .map((v) => v.date)
-      .sort()
-      .pop() ?? (today.startsWith(String(year)) ? today : year + "-01-01");
-  const [date, setDate] = useState("");
-  const [hover, setHover] = useState("");
-  const active = cells.find((c) => c.date === (hover || date || fallback)) ?? cells.find((c) => c.inside)!;
-  const container = useRef<HTMLDivElement>(null);
+  const cells = useMemo(() => annualCalendar(year, points, mode, today), [year, points, mode, today]);
+  const months = useMemo(() => calendarMonths(cells), [cells]);
+  const scale = useMemo(() => heatScale(cells.map((c) => c.value ?? 0)), [cells]);
+  const peak = Math.max(0, ...cells.map((c) => c.value ?? 0));
   const first = cells.findIndex((c) => c.inside);
   const last = cells.length - 1 - [...cells].reverse().findIndex((c) => c.inside);
-  const week = mode === "week";
+  const fallback =
+    points
+      .filter((p) => p.date.startsWith(String(year)) && p.date <= today)
+      .map((p) => p.date)
+      .sort()
+      .pop() ?? (today.startsWith(String(year)) ? today : year + "-01-01");
+  const [target, set] = useState<Target | null>(null);
+  const [date, remember] = useState("");
+  const selected = Math.max(
+    first,
+    cells.findIndex((c) => c.date === (date || fallback)),
+  );
+  const active = cells[target?.index ?? selected];
+  const month = months.get(active.date.slice(0, 7));
+  const container = useRef<HTMLDivElement>(null);
+  const week = mode === "week",
+    cumulative = mode === "cumulative";
+  const weekText = (c: typeof active) => dayText(c.from) + " – " + dayText(c.to);
   useLayoutEffect(() => {
     const el = container.current;
-    if (!el || date) return;
-    const i = cells.findIndex((c) => c.date === fallback);
-    el.scrollLeft = Math.max(0, Math.floor(i / 7) * 17 - el.clientWidth * 0.75);
-  }, [year, fallback, date]);
-  const alternative = alternatives.filter(
-    (p) => p.date === active.date && p.source !== active.sample?.source,
-  );
-  const label = (c: typeof active) => (c.from === c.to ? c.date : c.from + " – " + c.to.slice(5));
+    if (el) el.scrollLeft = scroll.left ?? Math.max(0, Math.floor(selected / 7) * 17 - el.clientWidth * 0.75);
+  }, [scroll, year]);
+  const pick = (el: HTMLButtonElement, i: number, fixed = false) => {
+    set((old) => (old?.fixed && !fixed ? old : old?.fixed && old.el === el ? null : { el, index: i, fixed }));
+    if (fixed) remember(cells[i].date);
+  };
+  const leave = () => set((t) => (t?.fixed ? t : null));
+  const amount = cumulative ? month?.value : active.value;
   return (
     <div className="annual">
-      <div className="flex items-center gap-2 whitespace-nowrap overflow-x-auto mb-3 tabular-nums text-xs text-muted-foreground h-8">
-        <b className="text-lg text-foreground">{active.value == null ? "—" : formatBytes(active.value)}</b>
-        <span>{label(active)}</span>
+      <div className="chart-reading">
+        <strong>{amount == null ? "—" : formatBytes(amount)}</strong>
         <span>
-          {week || mode === "cumulative"
-            ? active.count + " / " + active.expected + " 天" + (active.mixed ? " · 含小计或估算" : "")
-            : active.sample
-              ? sources[active.sample.source ?? "usage"] +
-                (active.sample.source === "usage" ? " · " + active.sample.count + " 笔" : "")
-              : active.date > today
-                ? ""
-                : "无记录"}
+          {cumulative
+            ? Number(active.date.slice(5, 7)) +
+              " 月累计" +
+              (month ? " · 截至 " + dayText(month.date) : " · 数据不全")
+            : week
+              ? weekText(active) + " · " + active.count + "/" + active.expected + " 天"
+              : dayText(active.date)}
         </span>
-        {mode === "day" &&
-          alternative.map((p) => (
-            <span key={p.source}>
-              {sources[p.source!]} {formatBytes(p.value)}
-            </span>
-          ))}
+        <span>
+          {(week ? active.mixed : cumulative ? month?.mixed : false)
+            ? "含小计或估算"
+            : !week && !cumulative && active.sample
+              ? names[active.sample.source ?? "usage"]
+              : ""}
+        </span>
       </div>
       <div className="flex gap-1 min-w-0 text-[10px] text-muted-foreground">
-        <div className="flex flex-col shrink-0 pt-[22px]">
-          {weekdays.map((d) => (
-            <span key={d} className="h-[17px] leading-[14px] pr-1">
-              {d}
+        <div className="flex flex-col shrink-0 pt-[22px] w-4">
+          {Array.from("一二三四五六日", (d) => (
+            <span key={d} className="h-[17px] leading-[14px]">
+              {week ? "" : d}
             </span>
           ))}
         </div>
-        <div ref={container} className="overflow-x-auto overscroll-x-contain min-w-0 pb-1">
+        <div
+          ref={container}
+          onScroll={(e) => {
+            scroll.left = e.currentTarget.scrollLeft;
+            leave();
+          }}
+          className="overflow-x-auto overscroll-x-contain min-w-0 pb-1"
+        >
           <div className="relative pt-[22px] w-max">
             {cells.map(
               (c, i) =>
@@ -90,32 +109,30 @@ export function TrafficHeatmap({ points, alternatives, year, mode, onChoose }: P
               className="calendar-cells"
               role="group"
               aria-label={year + " 年上网流量"}
-              onMouseLeave={() => setHover("")}
+              onMouseLeave={leave}
             >
               {cells.map((c, i) => {
-                if (!c.inside) return <span key={c.date} />;
-                const lit = !week || i % 7 >= 7 - Math.ceil((7 * (c.value ?? 0)) / max);
-                const level = lit ? scale(c.value ?? 0) : 0;
-                const selected = week ? active.from === c.from : active.date === c.date;
+                const v = week ? c.value : c.sample?.value;
+                const level = week ? (i % 7 >= 7 - weekHeight(v ?? 0, peak) ? 3 : 0) : scale(c.value ?? 0);
+                if (!c.inside) return <span key={c.date} data-level={week ? level : undefined} />;
                 return (
                   <button
-                    type="button"
                     key={c.date}
+                    type="button"
                     data-date={c.date}
                     data-level={level}
-                    tabIndex={c.date === (date || fallback) ? 0 : -1}
-                    aria-label={label(c) + "，" + (c.value == null ? "无记录" : formatBytes(c.value))}
-                    aria-pressed={selected}
-                    onMouseEnter={() => setHover(c.date)}
-                    onFocus={() => {
-                      setDate(c.date);
-                      setHover("");
+                    tabIndex={i === selected ? 0 : -1}
+                    aria-label={(week ? weekText(c) : c.date) + "，" + valueText(v)}
+                    aria-pressed={Boolean(target?.fixed && target.index === i)}
+                    onMouseEnter={(e) => pick(e.currentTarget, i)}
+                    onFocus={(e) => {
+                      if (e.currentTarget.matches(":focus-visible")) {
+                        remember(c.date);
+                        pick(e.currentTarget, i);
+                      }
                     }}
-                    onClick={() => {
-                      setDate(c.date);
-                      setHover("");
-                      onChoose(c.from, c.to);
-                    }}
+                    onBlur={leave}
+                    onClick={(e) => pick(e.currentTarget, i, true)}
                     onKeyDown={(e) => {
                       const delta: Record<string, number> = {
                         ArrowDown: 1,
@@ -125,8 +142,11 @@ export function TrafficHeatmap({ points, alternatives, year, mode, onChoose }: P
                       };
                       if (!(e.key in delta)) return;
                       e.preventDefault();
-                      const index = Math.max(first, Math.min(last, i + delta[e.key]));
-                      (e.currentTarget.parentElement!.children[index] as HTMLElement).focus();
+                      set(null);
+                      const n = Math.max(first, Math.min(last, i + delta[e.key]));
+                      const el = e.currentTarget.parentElement!.children[n] as HTMLButtonElement;
+                      el.focus({ preventScroll: true });
+                      el.scrollIntoView({ block: "nearest", inline: "nearest" });
                     }}
                   />
                 );
@@ -135,12 +155,43 @@ export function TrafficHeatmap({ points, alternatives, year, mode, onChoose }: P
           </div>
         </div>
       </div>
+      {target && (
+        <Float anchor={target.el} close={() => set(null)} soft={!target.fixed} focus={target.fixed}>
+          <div className={target.fixed ? "p-3" : ""}>
+            <div>{week ? weekText(active) : dayText(active.date)}</div>
+            <strong>{valueText(week ? active.value : active.sample?.value)}</strong>
+            {week && active.count < active.expected && (
+              <div className="text-xs text-muted-foreground">
+                已统计 {active.count}/{active.expected} 天
+              </div>
+            )}
+            {target.fixed && (
+              <button
+                type="button"
+                className="block mt-2 text-xs underline underline-offset-4 cursor-pointer"
+                onClick={() => {
+                  set(null);
+                  onChoose(week ? active.from : active.date, week ? active.to : active.date);
+                }}
+              >
+                {week ? "查看当周明细" : "查看当日明细"}
+              </button>
+            )}
+          </div>
+        </Float>
+      )}
       <div className="flex items-center gap-1 justify-end text-[10px] text-muted-foreground mt-2">
-        少
-        {[0, 1, 2, 3, 4].map((n) => (
-          <i key={n} data-level={n} />
-        ))}
-        多
+        {week ? (
+          <>最高周 {formatBytes(peak)}</>
+        ) : (
+          <>
+            少
+            {[0, 1, 2, 3, 4].map((n) => (
+              <i key={n} data-level={n} />
+            ))}
+            多
+          </>
+        )}
       </div>
     </div>
   );

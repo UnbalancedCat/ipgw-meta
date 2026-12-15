@@ -237,3 +237,23 @@ test("daily totals preserve reported zeroes and mark mixed weeks and monthly pro
   assert.equal(month[31].value, 5);
   assert.equal(month[31].mixed, false);
 });
+
+import { calendarMonths, weekHeight } from "../src/lib/trends.ts";
+test("full seven levels and last continuous monthly reading", () => {
+  assert.deepEqual(
+    [0, 1, 10, 20, 70].map((n) => weekHeight(n, 70)),
+    [0, 1, 1, 2, 7],
+  );
+  assert.equal(weekHeight(0, 0), 0);
+  const m = calendarMonths(
+    annualCalendar(
+      2026,
+      [sample("2026-01-01", 1), sample("2026-01-02", 2), sample("2026-01-04", 10), sample("2026-02-01", 0)],
+      "cumulative",
+      "2026-03-01",
+    ),
+  );
+  assert.deepEqual(m.get("2026-01"), { value: 3, date: "2026-01-02", mixed: false });
+  assert.equal(m.get("2026-02").value, 0);
+  assert.equal(m.has("2026-03"), false);
+});

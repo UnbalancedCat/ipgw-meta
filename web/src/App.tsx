@@ -1,6 +1,6 @@
 import { Help } from "./components/Overlays";
 import { HistorySettings } from "./components/HistorySettings";
-import { HistoryCenter, SyncIndicator, initialView } from "./components/HistoryCenter";
+import { HistoryCenter, SyncIndicator, initialView, type Memory } from "./components/HistoryCenter";
 import { renewHistoryWindow } from "./lib/api";
 import { discardOrphan, useVault } from "./lib/vault";
 import { campusTime } from "./lib/history";
@@ -494,6 +494,10 @@ export default function App() {
   const {account, setAccount, busy: accountLoading} = history;
   const vault = useVault(Boolean(auth?.authenticated) && !isTrayRoute, profiles);
   const [historyView, setHistoryView] = useState(initialView);
+  const activeHistory = vault.list.find(a => a.user === currentProfile?.username);
+  const historyIdentity = JSON.stringify([auth?.authenticated, currentProfile?.name, activeHistory?.id, activeHistory?.policy.revision]);
+  const historyMemory = useMemo<Memory>(() => ({}), [historyIdentity]);
+  useLayoutEffect(() => setHistoryView(initialView), [historyIdentity]);
   const recent = vault.list.find(a => a.user === currentProfile?.username && !a.policy.archived)?.recent;
   const summary = recent && (!account || recent.observed > Date.parse(account.observed_at)) ? {
     identity: {username:currentProfile?.username,name:""},
@@ -1853,7 +1857,7 @@ export default function App() {
 
   return (
     <div className={`h-[100dvh] w-screen overflow-hidden flex relative ${isMobileLayout ? "flex-col" : "flex-row"}`}>
-      <SyncIndicator vault={vault} />
+      <SyncIndicator notify={notify} vault={vault} />
       {/* Native 8-directional resize handles for frameless desktop window */}
       {auth.desktop_mode && (
         <>
@@ -2791,7 +2795,7 @@ export default function App() {
             </Card>
 
             <Card className="min-w-0 p-3 sm:p-5">
-              <HistoryCenter vault={vault} profile={currentProfile} prompt={runWithPromptIfNeeded} view={historyView} change={setHistoryView} />
+              <HistoryCenter memory={historyMemory} vault={vault} profile={currentProfile} prompt={runWithPromptIfNeeded} view={historyView} change={setHistoryView} />
             </Card>
           </div>
         )}

@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, Download, Info, RefreshCw, History, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronUp, Download, RefreshCw, History, RotateCcw, Clock3, X } from "lucide-react";
 import {
   categories,
-  historyKinds,
-  historyLabels,
   kinds,
+  historyLabels,
   postHistory,
   download,
   type Account,
@@ -17,42 +16,50 @@ import {
 } from "../lib/vault";
 import type { ProfileItem } from "../lib/api";
 import { campusDay, campusTime } from "../lib/history";
-import { formatBytes, formatMoney, formatDuration } from "../lib/utils";
+import { formatMoney, formatBytes, formatDuration } from "../lib/utils";
 import { paymentMonths, type CalendarMode } from "../lib/trends";
 import { TrafficHeatmap } from "./TrafficHeatmap";
 import { SeriesChart } from "./SeriesChart";
+import { Button, Select } from "./ui";
+import { Help, Menu, Sheet } from "./Overlays";
+import { DatePicker } from "./DatePicker";
 import "./history.css";
-
-const titles = { usage: "上网流量", bills: "结算流量", recharges: "每月缴费", snapshots: "流量快照" };
-const sourceNames: Record<string, string> = { package: "套餐", gateway: "网关" };
+const titles = { usage: "上网流量", bills: "结算流量", recharges: "每月缴费" };
 const amount = (n?: number) => (n == null ? "—" : formatMoney({ currency: "CNY", minor_units: n }));
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "操作失败，请重试");
 const shortTime = (s?: string) => s?.split(".")[0].replace("T", " ") ?? "—";
 const header = "flex flex-wrap items-center gap-2";
+type Details = { records: HistoryRow[]; total: number };
+type PageMemory = {
+  filter: Filter;
+  search: string;
+  year: number;
+  source: string;
+  stats?: Stats;
+  details?: Details;
+  scroll: { left?: number };
+};
+export type Memory = Partial<Record<Kind, PageMemory>>;
 export type ViewState = {
   kind: Kind;
   mode: CalendarMode;
   line: Partial<Record<Kind, boolean>>;
   collapsed: Partial<Record<Kind, boolean>>;
 };
-export const initialView: ViewState = {
-  kind: "usage",
-  mode: "day",
-  line: { snapshots: true },
-  collapsed: {},
-};
+export const initialView: ViewState = { kind: "usage", mode: "day", line: {}, collapsed: {} };
 type Props = {
   vault: Vault;
   profile: ProfileItem | null;
   prompt: (purpose: string, cb: (pw?: string) => Promise<void>) => void;
   view: ViewState;
   change: (v: ViewState) => void;
+  memory: Memory;
 };
 export function HistoryCenter({ vault, profile, ...rest }: Props) {
   const x = vault.list.find((a) => a.user === profile?.username);
   if (vault.warning && !x)
     return (
-      <div role="alert" className="text-sm">
+      <div role="alert">
         {vault.warning} <button onClick={vault.reload}>重试</button>
       </div>
     );
@@ -72,11 +79,10 @@ export function HistoryCenter({ vault, profile, ...rest }: Props) {
       vault={vault}
       profile={profile}
       x={x}
-      key={x.id + profile.name + x.policy.revision}
+      key={JSON.stringify([x.id, profile.name, x.policy.revision])}
     />
   );
 }
-
 function AccountHistory({
   x,
   profile,
@@ -84,26 +90,31 @@ function AccountHistory({
   prompt,
   view,
   change,
+  memory,
 }: Props & { x: Account; profile: ProfileItem }) {
   const [action, setAction] = useState<"full" | "refresh" | null>(null);
-  const [scope, setScope] = useState("");
+  const [scope, setScope] = useState("all");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const job = vault.jobs[x.id];
   const running = job?.state === "running";
   const kind = view.kind;
-  async function run(password?: string) {
+  function open(full: boolean) {
     setError("");
+    setScope(full ? "all" : kind);
+    setAction(full ? "full" : "refresh");
+  }
+  async function run(password?: string) {
     setBusy(true);
+    setError("");
     try {
       await vault.sync(x, {
-        filter: { kind: scope },
+        filter: { kind: scope === "all" ? "" : scope },
         profile: profile.name,
         consent: true,
         password,
         full: action === "full",
       });
-      setAction(null);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -116,53 +127,60 @@ function AccountHistory({
       <div className={header}>
         <div className="v-switch mr-auto" aria-label="历史类别">
           {kinds.map((k) => (
-            <button
-              key={k}
-              aria-pressed={kind === k}
-              onClick={() => {
-                change({ ...view, kind: k });
-                setAction(null);
-              }}
-            >
+            <button key={k} aria-pressed={kind === k} onClick={() => change({ ...view, kind: k })}>
               {categories[k]}
             </button>
           ))}
         </div>
-        <button
-          className="v-btn"
-          disabled={running}
-          onClick={() => {
-            setScope(kind);
-            setAction("refresh");
-          }}
-        >
-          <RefreshCw size={14} />
-          刷新最新
-        </button>
-        <button
-          className="v-btn primary"
-          disabled={running}
-          onClick={() => {
-            setScope("");
-            setAction("full");
-          }}
-        >
-          <History size={14} />
-          拉取全部历史
-        </button>
+        <div className="flex gap-2 items-center">
+          <Menu label="最近同步" button={<Clock3 size={15} />}>
+            {(close) => (
+              <div className="p-3 max-w-64 space-y-2">
+                <strong>最近同步</strong>
+                <p>{job ? (running ? "同步中" : job.message) + " · " + job.count + " 条" : "尚无同步记录"}</p>
+                {job && (
+                  <p className="text-xs text-muted-foreground">{campusTime(new Date(job.updated * 1000))}</p>
+                )}
+                {job && !running && job.state !== "done" && (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      close();
+                      open(job.full);
+                    }}
+                  >
+                    重新选择范围并重试
+                  </Button>
+                )}
+              </div>
+            )}
+          </Menu>
+          <button className="v-btn" disabled={busy || running} onClick={() => open(false)}>
+            <RefreshCw size={14} />
+            刷新最新
+          </button>
+          <button className="v-btn primary" disabled={busy || running} onClick={() => open(true)}>
+            <History size={14} />
+            拉取全部历史
+          </button>
+        </div>
       </div>
       {action && (
-        <div className="v-panel space-y-3">
+        <Sheet title={action === "full" ? "拉取全部历史" : "刷新最新"} close={() => setAction(null)}>
           <div className={header}>
-            <strong>{action === "full" ? "拉取全部历史" : "刷新最新"}</strong>
-            <select aria-label="同步范围" value={scope} onChange={(e) => setScope(e.target.value)}>
-              <option value="">全部类别</option>
-              {historyKinds.map((k) => (
-                <option key={k} value={k}>
-                  {k === "usage" ? "上网明细与每日流量" : historyLabels[k]}
-                </option>
-              ))}
-            </select>
+            同步范围
+            <Select
+              ariaLabel="同步范围"
+              value={scope}
+              onValueChange={setScope}
+              options={[
+                { value: "all", label: "全部类别" },
+                ...[...kinds, "daily" as const].map((k) => ({
+                  value: k,
+                  label: k === "usage" ? "上网明细与每日流量" : historyLabels[k],
+                })),
+              ]}
+            />
           </div>
           <p>
             使用 {profile.name} 的{profile.credential.provider === "prompt" ? "本次输入" : "已配置凭据"}作为
@@ -172,86 +190,117 @@ function AccountHistory({
             {action === "full"
               ? "获取官网仍可见的记录，可能重新获取清空过的数据。"
               : "合并最近的记录，保留已加载历史。"}
-            {(!scope || scope === "daily" || scope === "usage") && "每日流量以官网提供的日期为限。"}
             未开启保存的类别仅在当前窗口可见。
           </p>
-          <div className={header}>
-            <button
-              className="v-btn primary"
+          <div className={header + " justify-end"}>
+            <Button variant="ghost" onClick={() => setAction(null)}>
+              取消
+            </Button>
+            <Button
               disabled={busy || running}
-              onClick={() => prompt("同步自助服务历史", run)}
+              onClick={() => {
+                setAction(null);
+                prompt("同步自助服务历史", run);
+              }}
             >
               确认查询
-            </button>
-            <button className="v-btn" onClick={() => setAction(null)}>
-              取消
-            </button>
+            </Button>
           </div>
-        </div>
+        </Sheet>
       )}
-      {error && <p role="alert">{error}</p>}
-      {job && !running && (
-        <p role="status" className="text-muted-foreground">
-          {job.message} · {job.count} 条 · {campusTime(new Date(job.updated * 1000))}
-        </p>
+      {error && (
+        <Sheet title="未能启动同步" close={() => setError("")}>
+          <p role="alert">{error}</p>
+          <Button onClick={() => open(false)}>重试</Button>
+        </Sheet>
       )}
-      <HistoryView key={kind} x={x} vault={vault} view={view} change={change} />
+      <HistoryView key={kind} x={x} vault={vault} view={view} change={change} memory={memory} />
     </section>
   );
 }
-
+export function ExportCSV({ x, filter }: { x: Account; filter: Filter }) {
+  const [error, setError] = useState("");
+  return (
+    <>
+      <Menu
+        label="导出 CSV"
+        button={
+          <>
+            <Download size={14} />
+            <span className="csv-label">CSV</span>
+          </>
+        }
+      >
+        {(close) => (
+          <>
+            {["redacted", "csv"].map((a) => (
+              <button
+                key={a}
+                onClick={() => {
+                  close();
+                  void download(x, a, filter).catch((e) => setError(errorText(e)));
+                }}
+              >
+                {a === "redacted" ? "隐藏 IP 和编号" : "含完整信息"}
+              </button>
+            ))}
+          </>
+        )}
+      </Menu>
+      {error && (
+        <Sheet title="导出失败" close={() => setError("")}>
+          {error}
+        </Sheet>
+      )}
+    </>
+  );
+}
 export function HistoryView({
   x,
   vault,
   view,
   change,
-}: Pick<Props, "vault" | "view" | "change"> & { x: Account }) {
+  memory,
+}: Pick<Props, "vault" | "view" | "change"> & { x: Account; memory?: Memory }) {
   const { kind, mode } = view;
   const usage = kind === "usage",
     money = kind === "recharges",
-    snap = kind === "snapshots";
+    displayYear = usage || money;
   const currentYear = Number(campusDay(new Date()).slice(0, 4));
-  const [year, setYear] = useState(currentYear);
-  const [month, setMonth] = useState(campusDay(new Date()).slice(0, 7));
-  const [source, setSource] = useState(usage ? "combined" : snap ? "package" : "");
-  const [stats, setStats] = useState<Stats>();
-  const official = usage && stats?.sources ? stats.sources.filter((v) => v.source === "official") : [];
-  const [filter, set] = useState<Filter>({ kind, page: 1, size: 10, source: snap ? source : "" });
-  const [details, setDetails] = useState<{ records: HistoryRow[]; total: number }>();
+  const cached = memory?.[kind];
+  const [year, setYear] = useState(cached?.year ?? currentYear);
+  const [source, setSource] = useState(cached?.source ?? (usage ? "combined" : ""));
+  const [stats, setStats] = useState<Stats | undefined>(cached?.stats);
+  const [filter, set] = useState<Filter>(cached?.filter ?? { kind, page: 1, size: 10 });
+  const [details, setDetails] = useState<Details | undefined>(cached?.details);
   const [error, setError] = useState("");
   const [chartError, setChartError] = useState("");
-  const [compare, setCompare] = useState<HistoryRow[]>([]);
-  const [delta, setDelta] = useState("");
-  const [info, showInfo] = useState(false);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(cached?.search ?? "");
+  const [scroll, setScroll] = useState<{ left?: number }>(cached?.scroll ?? {});
   const collapsed = view.collapsed[kind],
     line = Boolean(view.line[kind]);
   const update = (f: Partial<Filter>) => {
     set((prev) => ({ ...prev, page: 1, ...f }));
     setError("");
   };
-  const choose = (from: string, to: string) => {
-    if (filter.from === from && filter.to === to) update({ from: "", to: "" });
-    else update({ from, to });
-  };
-  const displayYear = usage || money;
+  useLayoutEffect(() => {
+    if (memory) memory[kind] = { year, source, stats, filter, search, details, scroll };
+  }, [memory, kind, year, source, stats, filter, search, details, scroll]);
   useEffect(() => {
     if (collapsed) return;
     let live = true;
     setChartError("");
     postHistory<Stats>("statistics", x, {
-      filter: {
-        kind,
-        source,
-        ...(displayYear
-          ? { from: year + "-01-01", to: year + "-12-31" }
-          : snap
-            ? { from: month + "-01", to: month + "-31" }
-            : {}),
-      },
+      filter: { kind, source, ...(displayYear ? { from: year + "-01-01", to: year + "-12-31" } : {}) },
     })
       .then((data) => {
-        if (live) setStats(data);
+        if (!live) return;
+        if (source === "estimates" && !data.points.length) {
+          setSource("combined");
+          setStats(undefined);
+          return;
+        }
+        setStats(data);
       })
       .catch((e) => {
         if (live) setChartError(errorText(e));
@@ -259,146 +308,123 @@ export function HistoryView({
     return () => {
       live = false;
     };
-  }, [x.id, kind, source, year, vault.epoch, collapsed, displayYear, snap, month]);
+  }, [x.id, kind, source, year, vault.epoch, collapsed, displayYear]);
   useEffect(() => {
     let live = true;
     setError("");
-    const timer = window.setTimeout(() => {
-      postHistory<{ records: HistoryRow[]; total: number }>("records", x, { filter })
-        .then((data) => {
-          if (live) {
+    const timer = window.setTimeout(
+      () => {
+        postHistory<Details>("records", x, { filter })
+          .then((data) => {
+            if (!live) return;
             if (!data.records.length && (filter.page ?? 1) > 1) {
               update({ page: 1 });
               return;
             }
             setDetails(data);
-          }
-        })
-        .catch((e) => {
-          if (live) setError(errorText(e));
-        });
-    }, 40);
+          })
+          .catch((e) => {
+            if (live) setError(errorText(e));
+          });
+      },
+      filter.search ? 120 : 0,
+    );
     return () => {
       live = false;
-      clearTimeout(timer);
+      window.clearTimeout(timer);
     };
   }, [x.id, filter, vault.epoch]);
-  useEffect(() => {
-    setDelta("");
-    if (compare.length !== 2) return;
-    let live = true;
-    const [a, b] = [...compare].sort((a, b) => a.at.localeCompare(b.at));
-    postHistory<{ increase_bytes: number }>("snapshots", x, { filter: { kind }, first: a.key, second: b.key })
-      .then((d) => {
-        if (live) setDelta("约增加 " + formatBytes(d.increase_bytes));
-      })
-      .catch(() => {
-        if (live) setDelta("请选择同一来源、同一自然月且计数连续的两个快照");
-      });
-    return () => {
-      live = false;
-    };
-  }, [compare, kind, x.id]);
-  const points = useMemo(() => {
-    if (!stats) return [];
-    if (money) return paymentMonths(year, stats.points, stats.coverage);
-    return [...stats.points].sort((a, b) => a.date.localeCompare(b.date));
-  }, [stats, year, money]);
+  const points = useMemo(
+    () =>
+      !stats
+        ? []
+        : money
+          ? paymentMonths(year, stats.points, stats.coverage)
+          : [...stats.points].sort((a, b) => a.date.localeCompare(b.date)),
+    [stats, year, money],
+  );
   const page = filter.page ?? 1,
     pages = Math.max(1, Math.ceil((details?.total ?? 0) / (filter.size ?? 10)));
-  const [csv, setCSV] = useState(false);
   const pickPoint = (p: Point) => {
-    if (money)
-      choose(
-        p.date + "-01",
-        new Date(Date.UTC(year, Number(p.date.slice(-2)), 0)).toISOString().slice(0, 10),
-      );
-    else {
-      const d = p.date.length === 7 ? p.date + "-01" : p.date.slice(0, 10);
-      choose(d, d);
-    }
+    const d = p.date.length === 7 ? p.date + "-01" : p.date.slice(0, 10);
+    update({
+      from: d,
+      to: money ? new Date(Date.UTC(year, Number(p.date.slice(-2)), 0)).toISOString().slice(0, 10) : d,
+    });
+  };
+  const official = stats?.sources?.filter((v) => v.source === "official") ?? [];
+  const estimates = stats?.sources?.some((v) => v.source === "package" || v.source === "gateway");
+  const options = [
+    { value: "combined", label: "综合" },
+    { value: "official", label: "官方统计" },
+    { value: "usage", label: "明细小计" },
+  ];
+  if (estimates || source === "estimates") options.push({ value: "estimates", label: "快照估算" });
+  const clear = () => {
+    setSearch("");
+    update({ from: "", to: "", search: "" });
   };
   return (
     <>
-      <div className="v-panel min-w-0 space-y-3" data-no-tab-swipe="" aria-label={titles[kind]}>
-        <div className={header}>
-          <button
-            className="inline-flex items-center gap-1 font-semibold text-sm"
-            aria-expanded={!collapsed}
-            onClick={() => change({ ...view, collapsed: { ...view.collapsed, [kind]: !collapsed } })}
-          >
-            {collapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
-            {titles[kind]}
-          </button>
-          {(usage || snap) && (
-            <select
-              aria-label="数据来源"
-              value={source}
-              onChange={(e) => {
-                const value = e.target.value;
-                setSource(value);
-                if (snap) {
-                  setStats(undefined);
-                  setCompare([]);
-                  update({ source: value, from: "", to: "" });
-                }
-              }}
+      <div className="v-panel min-w-0" data-no-tab-swipe="" aria-label={titles[kind]}>
+        <div className="chart-head" data-collapsed={!!collapsed}>
+          <div className="flex items-center gap-2">
+            <button
+              className="inline-flex items-center gap-1 font-semibold text-sm"
+              aria-expanded={!collapsed}
+              onClick={() => change({ ...view, collapsed: { ...view.collapsed, [kind]: !collapsed } })}
             >
-              {usage ? (
-                <>
-                  <option value="combined">综合</option>
-                  <option value="official">官方统计</option>
-                  <option value="usage">明细小计</option>
-                  <option value="estimates">快照估算</option>
-                </>
-              ) : (
-                <>
-                  <option value="package">套餐</option>
-                  <option value="gateway">网关</option>
-                </>
+              {collapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+              {titles[kind]}
+            </button>
+            {usage && (
+              <Select
+                ariaLabel="数据来源"
+                className="w-28"
+                value={source}
+                onValueChange={setSource}
+                options={options}
+              />
+            )}
+            <Help info label="图表说明">
+              {usage
+                ? "每天优先采用官方统计，缺日时依次取下线日明细、套餐和网关估算。月累计每月 1 日重置，缺日后留空。"
+                : money
+                  ? "按校园自然月汇总，保留金额正负号。未覆盖的月份留空。"
+                  : "每笔按结算日期展示，同月可有多笔。"}
+              {official.length > 0 && (
+                <div>
+                  官方统计 {official[0].date} 至 {official.at(-1)?.date} · {official.length} 天
+                </div>
               )}
-            </select>
-          )}
-          <button
-            className="text-muted-foreground"
-            aria-label="图表说明"
-            aria-expanded={info}
-            onClick={() => showInfo(!info)}
-          >
-            <Info size={15} />
-          </button>
+              {usage && !estimates && <div>同日同来源至少两次有效采样才可估算。</div>}
+              {stats?.coverage && (
+                <div>
+                  最近同步 {campusTime(new Date(stats.coverage.updated * 1000))} ·{" "}
+                  {stats.coverage.complete ? "已到官网末页" : "部分记录"}
+                </div>
+              )}
+              {Boolean(stats?.skipped) && <div>{stats?.skipped} 笔未纳入</div>}
+            </Help>
+          </div>
           {!collapsed && (
-            <div className={header + " ml-auto"}>
-              {snap && (
-                <input
-                  aria-label="快照月份"
-                  className="w-36"
-                  type="month"
-                  value={month}
-                  onChange={(e) => {
-                    if (e.target.value) {
-                      setMonth(e.target.value);
-                      setStats(undefined);
-                    }
-                  }}
-                />
-              )}
+            <div className="flex gap-2 items-center justify-between">
               {displayYear && (
-                <select
-                  aria-label="年份"
-                  value={year}
-                  onChange={(e) => {
-                    setYear(Number(e.target.value));
+                <Select
+                  ariaLabel="年份"
+                  value={String(year)}
+                  onValueChange={(v) => {
+                    setYear(+v);
                     setStats(undefined);
+                    setScroll({});
+                    setSource(usage ? "combined" : "");
                     update({ from: "", to: "" });
                   }}
-                >
-                  {Array.from({ length: currentYear - 1999 }, (_, i) => currentYear - i).map((n) => (
-                    <option key={n} value={n}>
-                      {n} 年
-                    </option>
-                  ))}
-                </select>
+                  options={Array.from({ length: currentYear - 1999 }, (_, i) => ({
+                    value: String(currentYear - i),
+                    label: currentYear - i + " 年",
+                  }))}
+                />
               )}
               <div className="v-switch">
                 {usage
@@ -420,61 +446,50 @@ export function HistoryView({
             </div>
           )}
         </div>
-        {info && (
-          <div className="text-muted-foreground leading-relaxed">
-            {usage
-              ? "综合模式每天只取一项，依次为官方统计、按下线日汇总的明细、套餐估算、网关估算。月累计每月 1 日重置，缺日后留空。"
-              : snap
-                ? "每月 1 日重新计量。不同来源、跨月或计数回退时不连线。"
-                : money
-                  ? "按校园自然月汇总，保留金额正负号。未覆盖的月份显示空位。"
-                  : "每笔按结算日期展示，同月可有多笔。"}
-            {official.length > 0 && (
-              <div>
-                官方统计 {official[0].date} 至 {official[official.length - 1].date} · {official.length} 天
+        {!collapsed && (
+          <div className="chart-slot" aria-busy={!stats && !chartError}>
+            {chartError && (
+              <div role="alert" className="chart-alert">
+                {chartError} <button onClick={vault.reload}>重试</button>
               </div>
             )}
-            {stats?.coverage && (
-              <>
-                {" "}
-                {usage ? "明细同步" : "最近同步"} {campusTime(new Date(stats.coverage.updated * 1000))} ·{" "}
-                {stats.coverage.complete ? "已到官网末页" : "部分记录"}
-              </>
+            {!stats ? (
+              !chartError && <div className="chart-skeleton" role="status" aria-label="正在读取图表" />
+            ) : usage ? (
+              <TrafficHeatmap
+                key={year + mode}
+                points={stats.points}
+                year={year}
+                mode={mode}
+                scroll={scroll}
+                onChoose={(from, to) => update({ from, to })}
+              />
+            ) : points.length ? (
+              <SeriesChart
+                key={year}
+                points={points}
+                money={money}
+                line={line}
+                onPick={pickPoint}
+                scroll={scroll}
+              />
+            ) : (
+              <div className="m-auto text-muted-foreground">暂无记录</div>
             )}
-            {Boolean(stats?.skipped) && <> · {stats!.skipped} 笔未纳入</>}
           </div>
         )}
-        {!collapsed &&
-          (chartError ? (
-            <p role="alert">
-              {chartError} <button onClick={vault.reload}>重试</button>
-            </p>
-          ) : !stats ? (
-            <p>读取中…</p>
-          ) : usage ? (
-            <TrafficHeatmap
-              key={year}
-              points={stats.points}
-              alternatives={source === "combined" ? stats.sources : []}
-              year={year}
-              mode={mode}
-              onChoose={choose}
-            />
-          ) : points.length ? (
-            <SeriesChart points={points} money={money} line={line} snapshots={snap} onPick={pickPoint} />
-          ) : (
-            <p className="text-center text-muted-foreground py-6">暂无记录</p>
-          ))}
       </div>
-      <div className={header}>
-        <strong className="mr-auto">
+      <div className="history-tools">
+        <strong>
           {categories[kind]}{" "}
-          <span className="font-normal text-muted-foreground">{details?.total ?? 0} 条</span>
+          <span className="font-normal text-muted-foreground tabular-nums">
+            {details ? details.total + " 条" : "—"}
+          </span>
         </strong>
-        {!snap && (
+        <div className="history-search">
           <input
-            type="search"
-            className="w-32"
+            type="text"
+            aria-label={usage ? "查找 IP" : "查找编号"}
             placeholder={usage ? "查找 IP" : "查找编号"}
             value={search}
             onChange={(e) => {
@@ -482,84 +497,44 @@ export function HistoryView({
               update({ search: e.target.value.trim() });
             }}
           />
-        )}
-        <input
-          type="date"
-          aria-label="起始日期"
-          value={filter.from ?? ""}
-          onChange={(e) => update({ from: e.target.value })}
-        />
-        <input
-          type="date"
-          aria-label="结束日期"
-          value={filter.to ?? ""}
-          onChange={(e) => update({ to: e.target.value })}
-        />
-        {(filter.from || filter.to || search) && (
-          <button
-            className="v-btn"
-            onClick={() => {
-              setSearch("");
-              update({ from: "", to: "", search: "" });
-            }}
-          >
-            清除筛选
-          </button>
-        )}
-        <button className="v-btn" onClick={() => setCSV(!csv)}>
-          <Download size={14} />
-          CSV
+          {search && (
+            <button
+              aria-label="清空搜索"
+              onClick={() => {
+                setSearch("");
+                update({ search: "" });
+              }}
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+        <DatePicker from={filter.from} to={filter.to} apply={(from, to) => update({ from, to })} />
+        <button
+          className="v-btn"
+          aria-label="重置筛选"
+          disabled={!filter.from && !filter.to && !search}
+          onClick={clear}
+        >
+          <RotateCcw size={15} />
         </button>
+        <ExportCSV x={x} filter={filter} />
       </div>
-      {csv && (
-        <div className={header}>
-          导出所有符合筛选条件的行
-          <button
-            className="v-btn"
-            onClick={() => void download(x, "redacted", filter).catch((e) => setError(errorText(e)))}
-          >
-            隐藏 IP 和编号
-          </button>
-          <button
-            className="v-btn"
-            onClick={() => void download(x, "csv", filter).catch((e) => setError(errorText(e)))}
-          >
-            含完整信息
-          </button>
-        </div>
-      )}
-      {snap && (
-        <div className={header}>
-          {compare.length === 0
-            ? "勾选两条记录比较流量"
-            : compare.map((r) => (
-                <button
-                  className="v-btn"
-                  key={r.key}
-                  onClick={() => setCompare(compare.filter((c) => c.key !== r.key))}
-                >
-                  {shortTime(r.at)} <X size={12} />
-                </button>
-              ))}
-          <strong>{delta}</strong>
-        </div>
-      )}
       {error && (
-        <p role="alert">
+        <div role="alert">
           {error} <button onClick={vault.reload}>重试</button>
-        </p>
+        </div>
       )}
       <div className="sm:hidden space-y-2">
-        <select
-          aria-label="排序"
+        <Select
+          ariaLabel="排序"
           value={(filter.sort ?? "stamp") + (filter.asc ? "+" : "-")}
-          onChange={(e) => update({ sort: e.target.value.slice(0, -1), asc: e.target.value.endsWith("+") })}
-        >
-          <option value="stamp-">时间从新到旧</option>
-          <option value="stamp+">时间从旧到新</option>
-          <option value="value-">数值从高到低</option>
-          <option value="value+">数值从低到高</option>
-        </select>
+          onValueChange={(v) => update({ sort: v.slice(0, -1), asc: v.endsWith("+") })}
+          options={["时间从新到旧", "时间从旧到新", "数值从高到低", "数值从低到高"].map((label, i) => ({
+            label,
+            value: ["stamp-", "stamp+", "value-", "value+"][i],
+          }))}
+        />
         {details?.records.map((r) => (
           <article className="border-b border-border py-2 space-y-1 tabular-nums" key={r.key}>
             <div className={header + " justify-between"}>
@@ -572,30 +547,12 @@ export function HistoryView({
                   <span>{r.ip}</span>
                   <span>{formatDuration(r.seconds ?? 0)}</span>
                 </>
-              ) : snap ? (
-                <label className={header}>
-                  <input
-                    type="checkbox"
-                    checked={compare.some((c) => c.key === r.key)}
-                    onChange={(e) =>
-                      setCompare(
-                        e.target.checked ? [...compare.slice(-1), r] : compare.filter((c) => c.key !== r.key),
-                      )
-                    }
-                  />
-                  {sourceNames[r.source!]} · 选择比较
-                </label>
               ) : (
                 <span className="break-all">{r.number}</span>
               )}
               {kind === "bills" && (
                 <span>
                   {amount(r.cost)} · {formatDuration(r.seconds ?? 0)}
-                </span>
-              )}
-              {snap && r.source === "package" && (
-                <span>
-                  {amount(r.balance)} · {r.devices ?? 0} 台
                 </span>
               )}
             </div>
@@ -607,15 +564,14 @@ export function HistoryView({
         <table className="w-full text-left whitespace-nowrap tabular-nums">
           <thead>
             <tr>
-              {snap && <th>比较</th>}
-              <th>{usage ? "上线时间" : snap ? "来源" : "编号"}</th>
+              <th>{usage ? "上线时间" : "编号"}</th>
               <th>
                 <button
                   onClick={() =>
                     update({ sort: "stamp", asc: filter.sort === "value" ? false : !filter.asc })
                   }
                 >
-                  {usage ? "下线时间" : snap ? "采集时间" : money ? "缴费时间" : "结算日期"}{" "}
+                  {usage ? "下线时间" : money ? "缴费时间" : "结算日期"}{" "}
                   {filter.sort !== "value" ? (filter.asc ? "↑" : "↓") : "↕"}
                 </button>
               </th>
@@ -631,35 +587,13 @@ export function HistoryView({
               </th>
               {!money && <th>时长</th>}
               {kind === "bills" && <th>费用</th>}
-              {snap && (
-                <>
-                  <th>余额</th>
-                  <th>设备</th>
-                </>
-              )}
             </tr>
           </thead>
           <tbody>
             {details?.records.map((r) => (
               <tr key={r.key}>
-                {snap && (
-                  <td>
-                    <input
-                      type="checkbox"
-                      aria-label={"比较 " + shortTime(r.at)}
-                      checked={compare.some((c) => c.key === r.key)}
-                      onChange={(e) =>
-                        setCompare(
-                          e.target.checked
-                            ? [...compare.slice(-1), r]
-                            : compare.filter((c) => c.key !== r.key),
-                        )
-                      }
-                    />
-                  </td>
-                )}
                 <td>
-                  {usage ? shortTime(r.start) : snap ? sourceNames[r.source!] : r.number}
+                  {usage ? shortTime(r.start) : r.number}
                   {r.imported && " · 导入"}
                 </td>
                 <td>{shortTime(r.at)}</td>
@@ -667,12 +601,6 @@ export function HistoryView({
                 <td>{money ? amount(r.value) : formatBytes(r.value)}</td>
                 {!money && <td>{r.source === "gateway" ? "—" : formatDuration(r.seconds ?? 0)}</td>}
                 {kind === "bills" && <td>{amount(r.cost)}</td>}
-                {snap && (
-                  <>
-                    <td>{amount(r.balance)}</td>
-                    <td>{r.source === "gateway" ? "—" : (r.devices ?? 0)}</td>
-                  </>
-                )}
               </tr>
             ))}
           </tbody>
@@ -688,18 +616,13 @@ export function HistoryView({
         </p>
       )}
       <div className={header + " justify-end"}>
-        <select
-          aria-label="每页显示"
+        <Select
           className="mr-auto"
-          value={filter.size}
-          onChange={(e) => update({ size: Number(e.target.value) })}
-        >
-          {[10, 20, 50, 100].map((n) => (
-            <option key={n} value={n}>
-              {n} 条 / 页
-            </option>
-          ))}
-        </select>
+          ariaLabel="每页显示"
+          value={String(filter.size)}
+          onValueChange={(v) => update({ size: +v })}
+          options={[10, 20, 50, 100].map((v) => ({ value: String(v), label: v + " 条 / 页" }))}
+        />
         <button className="v-btn" disabled={page <= 1} onClick={() => update({ page: page - 1 })}>
           上一页
         </button>
@@ -713,10 +636,25 @@ export function HistoryView({
     </>
   );
 }
-export function SyncIndicator({ vault }: { vault: Vault }) {
+export function SyncIndicator({
+  vault,
+  notify,
+}: {
+  vault: Vault;
+  notify: (tone: "info" | "error", text: string) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const active = Object.values(vault.jobs).filter((j) => j.state === "running" && vault.accounts[j.account]);
+  const seen = useRef(new Set<string>());
+  useEffect(() => {
+    for (const j of Object.values(vault.jobs)) {
+      if (j.state === "running" || seen.current.has(j.id)) continue;
+      seen.current.add(j.id);
+      if (Date.now() - j.updated * 1000 < 20000 && j.state === "done")
+        notify("info", j.message + " · " + j.count + " 条");
+    }
+  }, [vault.jobs, notify]);
   if (!active.length) return null;
   return (
     <div className="vault fixed right-5 bottom-24 sm:bottom-6 z-30 rounded-xl border border-border bg-card shadow-lg max-w-[90vw] p-3 space-y-2">

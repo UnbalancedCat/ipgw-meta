@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { adjacentMonths, paymentAxis } from "../lib/trends";
 import { chartScale } from "../lib/history";
 import { formatBytes, formatMoney } from "../lib/utils";
@@ -9,13 +9,13 @@ export function SeriesChart({
   points,
   money,
   line,
-  snapshots,
+  scroll,
   onPick,
 }: {
   points: Point[];
   money: boolean;
   line: boolean;
-  snapshots?: boolean;
+  scroll: { left?: number };
   onPick: (p: Point) => void;
 }) {
   const [key, setKey] = useState("");
@@ -44,24 +44,24 @@ export function SeriesChart({
   const bar = Math.min(44, step * 0.58);
   const every = Math.ceil(64 / step);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = viewport.current;
     if (!el) return;
-    const resize = new ResizeObserver(() => setWidth(el.clientWidth));
+    const measure = () => {
+      if (el.clientWidth) setWidth(el.clientWidth);
+    };
+    measure();
+    const resize = new ResizeObserver(measure);
     resize.observe(el);
     return () => resize.disconnect();
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = viewport.current;
-    if (el && !key) el.scrollLeft = el.scrollWidth;
-  }, [width, points.length, key]);
-
+    if (el) el.scrollLeft = scroll.left ?? el.scrollWidth;
+  }, [width, points.length, scroll]);
   return (
     <>
-      <div
-        className="flex flex-wrap items-baseline gap-x-2 text-xs tabular-nums text-muted-foreground"
-        aria-live="polite"
-      >
+      <div className="chart-reading" aria-live="polite">
         <strong className="text-lg text-foreground">{display(active)}</strong>
         <span>{active.date.split(".")[0]}</span>
         {money && !active.unknown && <span>· {active.count} 笔</span>}
@@ -77,12 +77,18 @@ export function SeriesChart({
             </text>
           ))}
         </svg>
-        <div ref={viewport} className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain">
+        <div
+          ref={viewport}
+          onScroll={(e) => {
+            scroll.left = e.currentTarget.scrollLeft;
+          }}
+          className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain"
+        >
           <svg
             width={plot}
             height={198}
             role="group"
-            aria-label={money ? "每月缴费金额" : snapshots ? "累计流量快照" : "每笔结算流量"}
+            aria-label={money ? "每月缴费金额" : "每笔结算流量"}
             className="block"
           >
             {ticks.map((t) => (
@@ -153,7 +159,6 @@ export function SeriesChart({
                     }
                   }}
                 >
-                  <title>{name}</title>
                   <rect
                     x={x(i) - step / 2}
                     width={step}
@@ -189,11 +194,7 @@ export function SeriesChart({
                       fill="currentColor"
                       stroke="none"
                     >
-                      {money
-                        ? Number(p.date.slice(5, 7)) + "月"
-                        : snapshots
-                          ? p.date.slice(5, 10)
-                          : p.date.slice(2, 7)}
+                      {money ? Number(p.date.slice(5, 7)) + "月" : p.date.slice(2, 7)}
                     </text>
                   )}
                 </g>

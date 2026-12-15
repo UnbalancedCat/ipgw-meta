@@ -5,11 +5,10 @@ export const categories = {
   usage: "上网明细",
   bills: "结算账单",
   recharges: "缴费记录",
-  snapshots: "流量快照",
 };
 export type Kind = keyof typeof categories;
 export const kinds = Object.keys(categories) as Kind[];
-export const historyLabels = { ...categories, daily: "每日流量" };
+export const historyLabels = { ...categories, snapshots: "流量快照", daily: "每日流量" };
 export type HistoryKind = keyof typeof historyLabels;
 export const historyKinds = Object.keys(historyLabels) as HistoryKind[];
 export type Retention = Partial<Record<HistoryKind, number>>;
@@ -24,7 +23,7 @@ export type Policy = {
   profile?: string;
 };
 export type HistoryRow = {
-  kind: Kind;
+  kind: HistoryKind;
   key: string;
   date: string;
   at: string;
@@ -82,7 +81,7 @@ export type Stats = {
   coverage?: { complete: boolean; from: string; to: string; updated: number };
 };
 export type Filter = {
-  kind: Kind;
+  kind: HistoryKind;
   from?: string;
   to?: string;
   search?: string;

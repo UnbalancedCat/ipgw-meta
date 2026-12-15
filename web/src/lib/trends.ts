@@ -238,3 +238,14 @@ export function paymentMonths(
     return actual ?? { date, key: date, value: 0, count: 0, unknown: !covered };
   });
 }
+
+export function weekHeight(value: number, peak: number) {
+  return value <= 0 || peak <= 0 ? 0 : Math.min(7, Math.ceil((7 * value) / peak));
+}
+export function calendarMonths(cells: ReturnType<typeof annualCalendar>) {
+  const months = new Map<string, { value: number; date: string; mixed: boolean }>();
+  for (const c of cells)
+    if (c.inside && c.value != null && c.count === c.expected)
+      months.set(c.date.slice(0, 7), { value: c.value, date: c.date, mixed: c.mixed });
+  return months;
+}

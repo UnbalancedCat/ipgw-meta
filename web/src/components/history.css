@@ -121,10 +121,6 @@
 .dark .annual [data-level="4"] {
   background: #79e8d5;
 }
-.calendar-cells [aria-pressed="true"] {
-  outline: 1px solid var(--foreground);
-  outline-offset: 1px;
-}
 @media (max-width: 560px) {
   .vault .v-panel {
     padding: 0.75rem;
@@ -133,7 +129,144 @@
     font-size: 12px;
     padding: 0.34rem 0.4rem;
   }
-  .vault input[type="date"] {
-    width: 8.5rem;
+}
+
+.vault {
+  container-type: inline-size;
+}
+.chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 2.25rem;
+}
+.chart-slot {
+  height: 16rem;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  margin-top: 0.8rem;
+  min-width: 0;
+}
+.chart-slot .annual {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.chart-reading {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  height: 2.6rem;
+  flex: none;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: auto;
+}
+.chart-reading strong {
+  font-size: 1.1rem;
+  color: var(--foreground);
+}
+.chart-skeleton {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: 1.4rem 1fr;
+  gap: 1rem;
+  padding: 0.35rem 0;
+}
+.chart-skeleton:before,
+.chart-skeleton:after {
+  content: "";
+  border-radius: 0.5rem;
+  background: var(--muted);
+  opacity: 0.55;
+}
+.chart-skeleton:before {
+  width: 8rem;
+}
+.chart-alert {
+  position: absolute;
+  z-index: 1;
+  top: 20%;
+  align-self: center;
+  padding: 0.6rem;
+  border-radius: 0.5rem;
+  background: var(--popover);
+  box-shadow: 0 2px 8px #0001;
+}
+.history-tools {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) 9rem 11.5rem 2.25rem 4.6rem;
+  align-items: center;
+  gap: 0.5rem;
+}
+.history-tools strong {
+  white-space: nowrap;
+  font-size: 0.875rem;
+}
+.history-search {
+  position: relative;
+  min-width: 0;
+}
+.history-search input[type="text"] {
+  width: 100%;
+  padding-right: 1.6rem;
+}
+.history-search button {
+  position: absolute;
+  right: 0.4rem;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.history-tools .v-btn,
+.history-search input {
+  height: 2.25rem;
+}
+.history-tools .date-choice {
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.history-tools .date-choice svg {
+  flex-shrink: 0;
+}
+@container (max-width:39rem) {
+  .chart-head[data-collapsed="false"] {
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-template-rows: 2.25rem 2.25rem;
+  }
+  .chart-head .v-switch {
+    margin-left: auto;
+  }
+  .history-tools {
+    grid-template-columns: minmax(0, 1fr) 2.25rem 4.6rem;
+    grid-template-rows: 2.25rem 2.25rem;
+  }
+  .history-search {
+    grid-column: 2/4;
+  }
+}
+@container (max-width:20rem) {
+  .history-tools {
+    grid-template-columns: minmax(0, 1fr) 2.25rem 2.25rem;
+  }
+  .history-tools .csv-label {
+    display: none;
+  }
+  .history-tools .date-choice {
+    padding: 0 0.2rem;
+    font-size: 0.7rem;
+  }
+  .chart-head > div {
+    gap: 0.25rem;
+  }
+  .chart-head [role="combobox"] {
+    padding: 0 0.4rem;
+    gap: 0.3rem;
   }
 }
