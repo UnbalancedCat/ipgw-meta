@@ -50,7 +50,18 @@ export function TrafficHeatmap({ points, year, mode, onChoose, scroll }: Props) 
   const weekText = (c: typeof active) => dayText(c.from) + " – " + dayText(c.to);
   useLayoutEffect(() => {
     const el = container.current;
-    if (el) el.scrollLeft = scroll.left ?? Math.max(0, Math.floor(selected / 7) * 17 - el.clientWidth * 0.75);
+    if (!el) return;
+    const position = () => Math.max(0, Math.floor(selected / 7) * 17 - el.clientWidth * 0.75);
+    el.scrollLeft = scroll.left ?? position();
+    let width = el.clientWidth;
+    const resize = new ResizeObserver(() => {
+      if (width !== el.clientWidth) {
+        width = el.clientWidth;
+        el.scrollLeft = position();
+      }
+    });
+    resize.observe(el);
+    return () => resize.disconnect();
   }, [scroll, year]);
   const pick = (el: HTMLButtonElement, i: number, fixed = false) => {
     set((old) => (old?.fixed && !fixed ? old : old?.fixed && old.el === el ? null : { el, index: i, fixed }));

@@ -19,7 +19,7 @@ func TestHistoryManualReadings(t *testing.T) {
 	capture := func() (captureResult, error) {
 		return s.captureHistory(httptest.NewRequest("POST", "/", nil), x, req, "test")
 	}
-	if _, e := capture(); e != errNoReading {
+	if _, e := capture(); e != errOfflineReading {
 		t.Fatal("offline", e)
 	}
 	g.status = ipgw.Status{Username: "other", Session: ipgw.SessionOnline, ObservedAt: time.Now(), Summary: &ipgw.OnlineSummary{TrafficBytes: 1200}}
@@ -27,6 +27,11 @@ func TestHistoryManualReadings(t *testing.T) {
 		t.Fatal("other account", e)
 	}
 	g.status.Username = x.User
+	g.status.Summary = nil
+	if _, e := capture(); e != errNoGatewayReading {
+		t.Fatal("online without summary", e)
+	}
+	g.status.Summary = &ipgw.OnlineSummary{TrafficBytes: 1200}
 	a, e := capture()
 	if e != nil || a.Saved || a.Reading.Value != 1200 {
 		t.Fatal("window", e)

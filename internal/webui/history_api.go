@@ -311,8 +311,12 @@ func historyError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errInProgress):
 		writeErrorJSON(w, 409, "config", "该账号正在同步，请等待任务完成", false)
+	case errors.Is(err, errOfflineReading):
+		writeErrorJSON(w, 409, "config", "所选出口未在线，未记录用量", false)
+	case errors.Is(err, errNoGatewayReading):
+		writeErrorJSON(w, 409, "config", "账号已在线，但网关未提供流量读数。可切换到「套餐」记录用量。", false)
 	case errors.Is(err, errNoReading):
-		writeErrorJSON(w, 409, "config", "未取得有效用量，请确认当前出口在线且提供流量读数", false)
+		writeErrorJSON(w, 409, "config", "自助服务未提供有效的套餐用量，未记录", false)
 	case errors.Is(err, errOtherAccount):
 		writeErrorJSON(w, 409, "session_conflict", "在线账号与所选账号不同，未记录", false)
 	case errors.Is(err, errCaptureFailed):

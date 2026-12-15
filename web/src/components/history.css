@@ -131,7 +131,7 @@
   }
 }
 
-.vault {
+section.vault {
   container-type: inline-size;
 }
 .chart-head {

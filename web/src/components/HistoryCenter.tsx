@@ -661,8 +661,10 @@ export function SyncIndicator({
     for (const j of Object.values(vault.jobs)) {
       if (j.state === "running" || seen.current.has(j.id)) continue;
       seen.current.add(j.id);
-      if (Date.now() - j.updated * 1000 < 20000 && j.state === "done")
-        notify("info", j.message + (j.kind === "snapshots" ? "" : " · " + j.count + " 条"));
+      if (Date.now() - j.updated * 1000 >= 20000) continue;
+      if (j.state !== "done" && j.state !== "canceled") {
+        notify("error", j.message + "，可从「最近同步」重试");
+      } else notify("info", j.message + (j.kind === "snapshots" ? "" : " · " + j.count + " 条"));
     }
   }, [vault.jobs, notify]);
   if (!active.length) return null;

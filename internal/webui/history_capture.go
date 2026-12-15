@@ -19,9 +19,11 @@ type captureResult struct {
 }
 
 var (
-	errNoReading     = errors.New("no usage reading")
-	errOtherAccount  = errors.New("unexpected account")
-	errCaptureFailed = errors.New("read failed")
+	errOfflineReading   = errors.New("no online session")
+	errNoGatewayReading = errors.New("online without gateway usage")
+	errNoReading        = errors.New("no usage reading")
+	errOtherAccount     = errors.New("unexpected account")
+	errCaptureFailed    = errors.New("read failed")
 )
 
 func (s *Server) historyDashboard(ctx context.Context, x historyAccount, req historyRequest, src config.Profile) (app.DashboardSession, error) {
@@ -72,12 +74,15 @@ func (s *Server) captureHistory(r *http.Request, x historyAccount, req historyRe
 		if e != nil {
 			return result, errCaptureFailed
 		}
-		if st.Session == ipgw.SessionOnline && st.Username != "" && st.Username != x.User {
+		if st.Session != ipgw.SessionOnline {
+			return result, errOfflineReading
+		}
+		if st.Username != x.User {
 			return result, errOtherAccount
 		}
 		v, ok := st.TrafficSnapshot()
 		if !ok || v.Account != x.ID {
-			return result, errNoReading
+			return result, errNoGatewayReading
 		}
 		result.Reading = historyRow{Kind: "snapshots", Source: "gateway", At: stamp(v.ObservedAt), Date: localDay(v.ObservedAt), Value: v.Bytes, Observed: v.ObservedAt.UnixMilli()}
 		result.Reading.Key = result.Reading.identity()
