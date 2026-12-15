@@ -14,6 +14,7 @@ export const historyKinds = Object.keys(historyLabels) as HistoryKind[];
 export type Retention = Partial<Record<HistoryKind, number>>;
 export type Policy = {
   revision: string;
+  data_revision?: string;
   months: Retention;
   archived: boolean;
   auto: boolean;

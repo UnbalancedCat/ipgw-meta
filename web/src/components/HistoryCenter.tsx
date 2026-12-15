@@ -79,7 +79,7 @@ export function HistoryCenter({ vault, profile, ...rest }: Props) {
       vault={vault}
       profile={profile}
       x={x}
-      key={JSON.stringify([x.id, profile.name, x.policy.revision])}
+      key={JSON.stringify([x.id, profile.name, x.policy.data_revision ?? x.policy.revision])}
     />
   );
 }

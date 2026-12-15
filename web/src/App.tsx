@@ -488,7 +488,7 @@ export default function App() {
   const vault = useVault(Boolean(auth?.authenticated) && !isTrayRoute, profiles);
   const [historyView, setHistoryView] = useState(initialView);
   const activeHistory = vault.list.find(a => a.user === currentProfile?.username);
-  const historyIdentity = JSON.stringify([auth?.authenticated, currentProfile?.name, activeHistory?.id, activeHistory?.policy.revision]);
+  const historyIdentity = JSON.stringify([auth?.authenticated, currentProfile?.name, activeHistory?.id, activeHistory?.policy.data_revision ?? activeHistory?.policy.revision]);
   const historyMemory = useMemo<Memory>(() => ({}), [historyIdentity]);
   useLayoutEffect(() => setHistoryView(initialView), [historyIdentity]);
   const recent = vault.list.find(a => a.user === currentProfile?.username && !a.policy.archived)?.recent;

@@ -190,7 +190,9 @@ export function annualCalendar(
           ? Number(date.slice(-2))
           : 1;
       const count = week ? available.length : cumulative ? known : sample ? 1 : 0;
-      const value = !inside
+      // A week occupies all seven rows, including the padding at either end
+      // of a year. Only samples from the requested year contribute to it.
+      const value = !inside && !week
         ? undefined
         : week
           ? count

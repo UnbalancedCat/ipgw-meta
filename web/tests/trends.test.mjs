@@ -257,3 +257,19 @@ test("full seven levels and last continuous monthly reading", () => {
   assert.equal(m.get("2026-02").value, 0);
   assert.equal(m.has("2026-03"), false);
 });
+
+test("the first and last partial weeks fill a complete column without borrowing adjacent years", () => {
+  const points = [
+    sample("2025-12-31", 999), sample("2026-01-01", 7),
+    sample("2026-12-31", 1), sample("2027-01-01", 999),
+  ];
+  const weeks = annualCalendar(2026, points, "week", "2027-01-01");
+  const heights = weeks.map((c, i) => i % 7 >= 7 - weekHeight(c.value ?? 0, 7));
+  assert.equal(heights.slice(0, 7).filter(Boolean).length, 7);
+  assert.deepEqual(heights.slice(-7), [false, false, false, false, false, false, true]);
+  assert.equal(weeks[0].from, "2026-01-01");
+  assert.equal(weeks.at(-1).to, "2026-12-31");
+  assert.equal(weeks.at(-1).count, 1);
+  assert.equal(weeks.at(-1).value, 1);
+  assert.equal(annualCalendar(2026, points, "day", "2027-01-01")[0].value, undefined);
+});
