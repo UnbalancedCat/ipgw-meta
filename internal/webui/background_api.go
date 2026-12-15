@@ -2,6 +2,7 @@ package webui
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -72,20 +73,18 @@ func (s *Server) checkLoginPurpose(opts *app.LoginOptions) (*storedLogin, error)
 	if err != nil {
 		return nil, badSource("无法读取账号配置")
 	}
-	name := opts.Profile
-	if name == "" && opts.ExpectedUsername != "" && cfg.Profiles[cfg.DefaultProfile].Username != opts.ExpectedUsername {
-		for n, p := range cfg.Profiles {
-			if p.Username == opts.ExpectedUsername {
-				if name != "" {
-					return nil, badSource("同一账号存在多个配置，请选择具体配置")
-				}
-				name = n
-			}
-		}
-	}
-	p, name, err := cfg.Profile(name)
+	p, name, err := app.ResolveConfiguredLoginProfile(cfg, opts.Profile, opts.ExpectedUsername)
 	if err != nil {
-		return nil, badSource("请选择可用的账号配置")
+		switch {
+		case errors.Is(err, app.ErrLoginUsernameMismatch):
+			return nil, badSource("所选配置与指定账号不符，请重新选择")
+		case errors.Is(err, app.ErrLoginUsernameMissing):
+			return nil, badSource("没有匹配指定账号的配置，请选择其他配置或使用本次输入")
+		case errors.Is(err, app.ErrLoginUsernameAmbiguous):
+			return nil, badSource("同一账号存在多个配置，请选择具体配置")
+		default:
+			return nil, badSource("请选择可用的账号配置")
+		}
 	}
 	a, err := s.bg.snapshot(name, p)
 	if err != nil {

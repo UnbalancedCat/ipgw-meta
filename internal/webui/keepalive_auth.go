@@ -96,7 +96,8 @@ func (m *KeepAliveManager) ruleAccess(r KeepAliveRule, intent ruleIntent, proof 
 			grant.Pause = "reauthorize"
 		case previous.Pause == "reauthorize":
 			// A binding which changed and then changed back still needs consent.
-		case intent == retryRule:
+		case intent == retryRule && (previous.Pause == "credentials_rejected" || previous.Rejected == t.auth.Rejected):
+			// An unreported rejection takes precedence over an unrelated retry.
 			grant.Pause = ""
 			grant.WakeUsed = false
 			grant.Rejected = t.auth.Rejected
@@ -184,20 +185,49 @@ func (m *KeepAliveManager) refreshAuth() bool {
 	return changed
 }
 
+// Persist the retry before publishing a wake. Otherwise refreshAuth can
+// restore the old pause while the signal is still queued. configMu protects
+// the worker and rule across I/O without holding the snapshot lock.
+func (m *KeepAliveManager) resumeCredentialLocked(w *ruleWorker, intent ruleIntent) bool {
+	r := w.rule
+	m.mu.Unlock()
+	_, grant, err := m.ruleAccess(r, intent, "")
+	m.mu.Lock()
+	if err != nil {
+		return false
+	}
+	if grant.Pause != "" {
+		w.pauseCredential(grant)
+		return false
+	}
+	return true
+}
+
 func (m *KeepAliveManager) wakeCredentials() {
 	if m.bg == nil || !m.bg.desktopKeyring {
 		return
 	}
+	m.configMu.Lock()
+	defer m.configMu.Unlock()
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	publish := false
 	for _, w := range m.workers {
 		if w.active && !w.lockBlocked && w.pauseReason == "keyring_temporary" && w.wakeRetry {
-			w.intent = wakeRule
+			// The persisted state may already have a stronger pause. In
+			// that case there will be no worker event to refresh the UI.
+			publish = true
+			if !m.resumeCredentialLocked(w, wakeRule) {
+				continue
+			}
 			w.clearFailure()
 			w.state = KeepAliveReconnecting
 			w.lastMsg = "系统已恢复，正在重新检查钥匙串"
 			signalWake(w.wakeCh)
 		}
+	}
+	if publish {
+		m.broker.Publish(EventKeepAlive, m.snapshotLocked())
 	}
 }
 

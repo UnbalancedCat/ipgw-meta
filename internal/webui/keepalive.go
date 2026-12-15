@@ -145,7 +145,6 @@ type ruleWorker struct {
 
 	pauseReason   string
 	wakeRetry     bool
-	intent        ruleIntent
 	attemptCancel context.CancelFunc
 	wakeCh        chan struct{}
 	stopCh        chan struct{}
@@ -442,7 +441,6 @@ func (m *KeepAliveManager) stopWorkerLocked(w *ruleWorker) chan struct{} {
 		return nil
 	}
 	w.cancel()
-	w.intent = inspectRule
 	close(w.stopCh)
 	w.active = false
 	return w.doneCh
@@ -891,7 +889,9 @@ func (m *KeepAliveManager) triggerNow(ruleID string) (KeepAliveSnapshot, bool) {
 				if ruleID == "" || w.pauseReason == "reauthorize" {
 					continue
 				}
-				w.intent = retryRule
+				if !m.resumeCredentialLocked(w, retryRule) {
+					continue
+				}
 			}
 			w.clearFailure()
 			if w.state != KeepAliveOnline {
@@ -985,8 +985,6 @@ func (m *KeepAliveManager) runRuleOnce(ctx context.Context, w *ruleWorker, rule 
 	checkCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	m.mu.Lock()
 	w.attemptCancel = cancel
-	intent := w.intent
-	w.intent = inspectRule
 	m.mu.Unlock()
 	defer func() {
 		cancel()
@@ -996,7 +994,7 @@ func (m *KeepAliveManager) runRuleOnce(ctx context.Context, w *ruleWorker, rule 
 	}()
 
 	now := time.Now().UTC()
-	target, grant, err := m.ruleAccess(rule, intent, "")
+	target, grant, err := m.ruleAccess(rule, inspectRule, "")
 	if err != nil {
 		grant.Pause = "reauthorize"
 	}

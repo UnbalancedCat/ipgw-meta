@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -228,7 +229,7 @@ func resolveLoginTarget(cfg *config.Config, options LoginOptions) (resolvedLogin
 		return resolvedLoginTarget{}, fmt.Errorf("login profile configuration is required")
 	}
 
-	profile, name, err := resolveConfiguredLoginProfile(*cfg, options.Profile, options.ExpectedUsername)
+	profile, name, err := ResolveConfiguredLoginProfile(*cfg, options.Profile, options.ExpectedUsername)
 	if err != nil {
 		return resolvedLoginTarget{}, err
 	}
@@ -238,7 +239,16 @@ func resolveLoginTarget(cfg *config.Config, options LoginOptions) (resolvedLogin
 	return resolvedLoginTarget{ProfileName: name, Profile: profile, Credentials: options.Credentials}, nil
 }
 
-func resolveConfiguredLoginProfile(cfg config.Config, explicitProfile, expectedUsername string) (config.Profile, string, error) {
+var (
+	ErrLoginUsernameMismatch  = errors.New("not the explicitly requested username")
+	ErrLoginUsernameMissing   = errors.New("no profile has username")
+	ErrLoginUsernameAmbiguous = errors.New("matches multiple profiles")
+)
+
+// ResolveConfiguredLoginProfile lets the UI check the same source the service
+// would select before invoking a provider. The UI uses errors.Is to present
+// a sanitized reason instead of displaying these detailed errors.
+func ResolveConfiguredLoginProfile(cfg config.Config, explicitProfile, expectedUsername string) (config.Profile, string, error) {
 	if explicitProfile != "" {
 		profile, name, err := cfg.Profile(explicitProfile)
 		if err != nil {
@@ -246,8 +256,8 @@ func resolveConfiguredLoginProfile(cfg config.Config, explicitProfile, expectedU
 		}
 		if expectedUsername != "" && profile.Username != expectedUsername {
 			return config.Profile{}, "", fmt.Errorf(
-				"profile %q has username %q, not the explicitly requested username %q",
-				name, profile.Username, expectedUsername,
+				"profile %q has username %q, %w %q",
+				name, profile.Username, ErrLoginUsernameMismatch, expectedUsername,
 			)
 		}
 		return profile, name, nil
@@ -276,14 +286,14 @@ func resolveConfiguredLoginProfile(cfg config.Config, explicitProfile, expectedU
 	sort.Strings(matches)
 	switch len(matches) {
 	case 0:
-		return config.Profile{}, "", fmt.Errorf("no profile has username %q", expectedUsername)
+		return config.Profile{}, "", fmt.Errorf("%w %q", ErrLoginUsernameMissing, expectedUsername)
 	case 1:
 		name := matches[0]
 		return cfg.Profiles[name], name, nil
 	default:
 		return config.Profile{}, "", fmt.Errorf(
-			"username %q matches multiple profiles: %s; select one explicitly",
-			expectedUsername, strings.Join(matches, ", "),
+			"username %q %w: %s; select one explicitly",
+			expectedUsername, ErrLoginUsernameAmbiguous, strings.Join(matches, ", "),
 		)
 	}
 }

@@ -328,3 +328,88 @@ func TestKeepAliveRejectedSourceRequiresIndividualRetry(t *testing.T) {
 		t.Fatal("single retry did not remain isolated")
 	}
 }
+
+// Hold the worker back until refreshAuth has inspected the queued retry, so
+// this ordering is deterministic even under the race detector.
+func TestKeepAliveRefreshBetweenSignalAndAttempt(t *testing.T) {
+	for _, tc := range []string{"wake", "manual", "revoked", "rejected", "rejected-before-retry", "rejected-before-wake"} {
+		t.Run(tc, func(t *testing.T) {
+			store := reconnectKeyringStore()
+			k := &reconnectKeyring{err: errors.New("temporary")}
+			gw := &fakeGateway{status: ipgw.Status{Session: ipgw.SessionOnline, Username: "other", OnlineIP: netip.MustParseAddr("192.0.2.10")}}
+			m := reconnectFixture(t, t.TempDir(), store, gw, k).keepAlive
+			src := store.cfg.Profiles["campus"]
+			if err := m.bg.declare("campus", src, "password", false); err != nil {
+				t.Fatal(err)
+			}
+			r := KeepAliveRule{ID: "default", Profile: "campus", Enabled: true, AutoSwitch: true}
+			if _, err := m.UpsertRule(r); err != nil {
+				t.Fatal(err)
+			}
+			w := m.workers[r.ID]
+			m.runRuleOnce(t.Context(), w, w.rule)
+			if !w.wakeRetry || k.calls.Load() != 1 {
+				t.Fatal("missing initial credential pause")
+			}
+			// No goroutine consumes wakeCh in this fixture.
+			w.active = true
+			reject := func() {
+				m.bg.recordFailure("campus", src, &ipgw.Error{Code: ipgw.CodeAuthentication, Details: ipgw.ErrorDetails{HelpID: ipgw.HelpIDCASCredentials}})
+			}
+			if tc == "rejected-before-wake" {
+				events, unsubscribe := m.broker.Subscribe()
+				defer unsubscribe()
+				reject()
+				m.wakeCredentials()
+				select {
+				case ev := <-events:
+					if ev.Type != EventKeepAlive || w.pauseReason != "credentials_rejected" || len(w.wakeCh) != 0 {
+						t.Fatal("wake failed to publish a stronger pause")
+					}
+				case <-time.After(time.Second):
+					t.Fatal("no wake notification")
+				}
+				return
+			}
+			if tc == "rejected-before-retry" {
+				reject()
+				m.TriggerNow(r.ID)
+				if w.pauseReason != "credentials_rejected" || len(w.wakeCh) != 0 {
+					t.Fatal("unrelated retry cleared a new rejection")
+				}
+				return
+			}
+			if tc == "manual" {
+				m.TriggerNow(r.ID)
+			} else {
+				m.wakeCredentials()
+			}
+			if len(w.wakeCh) != 1 {
+				t.Fatal("no retry signal")
+			}
+			switch tc {
+			case "revoked":
+				if err := m.bg.declare("campus", src, "key", true); err != nil {
+					t.Fatal(err)
+				}
+			case "rejected":
+				reject()
+			}
+			m.refreshAuth()
+			<-w.wakeCh
+			if !isPausedState(w.state) {
+				m.runRuleOnce(t.Context(), w, w.rule)
+			}
+			switch tc {
+			case "revoked", "rejected":
+				if k.calls.Load() != 1 || w.pauseReason == "" {
+					t.Fatal("stale retry overrode a newer pause")
+				}
+			default:
+				if k.calls.Load() != 2 || w.pauseReason != "keyring_temporary" || w.wakeRetry != (tc == "manual") {
+					t.Fatal("refresh discarded a queued retry or reset its wake allowance")
+				}
+			}
+		})
+	}
+}
