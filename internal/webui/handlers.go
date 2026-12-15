@@ -2,6 +2,7 @@ package webui
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -578,6 +579,7 @@ func (s *Server) handleProfilesUpsert(w http.ResponseWriter, r *http.Request) {
 		Switch     config.SwitchPolicy       `json:"switch"`
 		QRProvider config.QRProvider         `json:"qr_provider,omitempty"`
 		SetDefault bool                      `json:"set_default"`
+		CreateOnly bool                      `json:"create_only,omitempty"`
 	}
 	if err := decodeJSONBody(r, &req); err != nil {
 		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "invalid JSON request body", false)
@@ -608,6 +610,10 @@ func (s *Server) handleProfilesUpsert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, exists := cfg.Profiles[name]
+	if req.CreateOnly && exists {
+		writeErrorJSON(w, http.StatusConflict, "config", "配置名已存在，请换个名称。原配置未更改。", false)
+		return
+	}
 	profile := config.Profile{
 		Username: strings.TrimSpace(req.Username),
 		Credential: config.CredentialRef{
@@ -629,6 +635,9 @@ func (s *Server) handleProfilesUpsert(w http.ResponseWriter, r *http.Request) {
 			next.Credential.Reference = ref
 		case exists && req.Provider == config.ProviderKeyring && next.Credential.Reference == "":
 			next.Credential.Reference = existing.Credential.Reference
+		case req.CreateOnly && fileSecret:
+			// A new sync profile must not overwrite another profile's file.
+			next.Credential.Reference = filepath.Join("secrets", rand.Text()+".secret")
 		case fileSecret && next.Credential.Reference == "":
 			next.Credential.Reference = filepath.Join("secrets", name+".secret")
 		}
@@ -681,7 +690,7 @@ func (s *Server) handleProfilesUpsert(w http.ResponseWriter, r *http.Request) {
 				candidate.Profiles = make(map[string]config.Profile)
 			}
 			candidate.Profiles[name] = next
-			if req.SetDefault || (!exists && candidate.DefaultProfile == "") {
+			if req.SetDefault || (!exists && candidate.DefaultProfile == "" && (!req.CreateOnly || len(cfg.Profiles) == 0)) {
 				candidate.DefaultProfile = name
 			}
 			if err := candidate.Validate(); err != nil {
@@ -720,10 +729,13 @@ func (s *Server) handleProfilesDelete(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "profile name is required", false)
 		return
 	}
+	var account string
 	if err := s.opts.Store.Update(func(cfg *config.Config) error {
-		if _, ok := cfg.Profiles[name]; !ok {
+		profile, ok := cfg.Profiles[name]
+		if !ok {
 			return fmt.Errorf("profile %q does not exist", name)
 		}
+		account = accountKey(profile.Username)
 		delete(cfg.Profiles, name)
 		if cfg.DefaultProfile == name {
 			cfg.DefaultProfile = ""
@@ -737,9 +749,14 @@ func (s *Server) handleProfilesDelete(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", err.Error(), false)
 		return
 	}
-	s.pruneBillHistory()
+	state := s.reconcileProfiles(account, name)
+	result := map[string]any{"deleted": name}
+	if state != "" {
+		result["history_account"] = account
+		result["history_sync"] = state
+	}
 	s.broker.RecordActivity("profile_delete", "ok", "", "profile removed: "+name)
-	writeOKJSON(w, http.StatusOK, map[string]any{"deleted": name})
+	writeOKJSON(w, http.StatusOK, result)
 }
 
 func (s *Server) handleProfilesSetDefault(w http.ResponseWriter, r *http.Request) {

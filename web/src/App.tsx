@@ -88,6 +88,7 @@ import {
   Select,
   Switch,
   ToastBanner,
+  type ToastMessage,
 } from "./components/ui";
 import { KeepAliveRuleDialog } from "./components/KeepAliveRuleDialog";
 import { MobileBottomDock, MobileTopBar } from "./components/MobileNav";
@@ -224,7 +225,11 @@ export default function App() {
   const [loggingOutBindIP, setLoggingOutBindIP] = useState<string | null>(null);
   const keepAliveEvents = useRef(0);
   const [triggeringRule, setTriggeringRule] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ tone: "info" | "error"; text: string } | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [historyTarget, setHistoryTarget] = useState("");
+  useEffect(() => {
+    if (tab !== "settings" || !auth?.authenticated) setHistoryTarget("");
+  }, [tab, auth?.authenticated]);
   // Dialogs
   const [qrOpen, setQrOpen] = useState(false);
   const [qrMode, setQrMode] = useState<"login" | "dashboard">("login");
@@ -249,7 +254,7 @@ export default function App() {
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
 
   // Modal states (Profile add/edit, KeepAlive rule add/edit, What's New changelog)
-  const [profileDialog, setProfileDialog] = useState<{ open: boolean; editing: ProfileItem | null }>({
+  const [profileDialog, setProfileDialog] = useState<{ open: boolean; editing: ProfileItem | null; syncUser?: string; suggestedName?: string }>({
     open: false,
     editing: null,
   });
@@ -290,10 +295,21 @@ export default function App() {
     [profiles]
   );
 
-  const notify = useCallback((tone: "info" | "error", text: string) => {
-    setToast({ tone, text });
-    window.setTimeout(() => setToast((cur) => (cur?.text === text ? null : cur)), 5500);
+  const notify = useCallback((tone: "info" | "error", text: string, action?: ToastMessage["action"]) => {
+    const next = { tone, text, action };
+    setToast(next);
+    window.setTimeout(() => setToast((cur) => (cur === next ? null : cur)), action ? 12000 : 5500);
   }, []);
+
+  function openHistorySettings(account = "") {
+    setHistoryTarget(account);
+    selectTab("settings");
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const section = document.getElementById("history-settings");
+      section?.focus({ preventScroll: true });
+      section?.scrollIntoView({ block: "start" });
+    }));
+  }
 
   const checkUIUpdate = useCallback(() => {
     if (!updateRequestRef.current) {
@@ -1094,9 +1110,17 @@ export default function App() {
     setBusy(true);
     try {
       const isEdit = Boolean(profileDialog.editing);
-      await api.upsertProfile(payload);
+      const syncUser = profileDialog.syncUser;
+      await api.upsertProfile(syncUser
+        ? { ...payload, username: syncUser, create_only: true, set_default: false }
+        : payload);
       setProfileDialog({ open: false, editing: null });
       await loadCoreData();
+      if (isEdit) await vault.reload();
+      if (syncUser) {
+        notify("info", "已添加同步配置，请回到「账单与历史」确认授权。");
+        return;
+      }
       notify("info", isEdit ? `已更新配置 ${payload.name}` : payload.secret ? "Profile 与凭据已安全保存" : `已保存配置 ${payload.name}`);
     } catch (err) {
       notify("error", err instanceof Error ? err.message : "保存配置失败");
@@ -1590,6 +1614,8 @@ export default function App() {
         <ProfileEditDialog
         open={profileDialog.open}
         profile={profileDialog.editing}
+        syncUser={profileDialog.syncUser}
+        suggestedName={profileDialog.suggestedName}
         interfaces={interfaces}
         runtimeMode={systemInfo?.runtime_mode}
         secureTransport={Boolean(auth.secure_credential_transport)}
@@ -2593,20 +2619,38 @@ export default function App() {
                         size="sm"
                         variant="ghost"
                         disabled={busy}
+                        title="删除配置"
+                        aria-label={"删除配置 " + p.name}
                         onClick={() =>
                           setPendingConfirm({
                             title: `删除配置 ${p.name}？`,
-                            description: "仅移除配置引用。最后一个关联配置移除时，历史默认归档，自动同步停止。可在设置与安全中删除归档。",
+                            description: vault.list.some(a => a.user === p.username && a.policy.auto && a.policy.profile === p.name)
+                              ? profiles.some(other => other.username === p.username && other.name !== p.name)
+                                ? "此配置正用于自动同步。删除后保留历史并暂停同步，需要在「账单与历史」重新授权。"
+                                : "这是该账号最后一个配置。删除后自动同步关闭，历史默认归档。恢复时需添加同账号配置并重新关联。"
+                              : "仅移除配置引用。最后一个关联配置移除时，历史默认归档，自动同步停止。可在设置与安全中删除归档。",
                             confirmLabel: "确认删除",
                             destructive: true,
                             dontAskAgainLabel: vault.list.some(a=>a.user===p.username && !a.policy.archived && a.profiles?.length===1 && Object.keys(a.policy.months).length>0) ? "同时永久删除该账号的本机历史" : undefined,
                             run: async (removeHistory) => {
                               setBusy(true);
                               try {
-                                await api.deleteProfile(p.name);
+                                const result = await api.deleteProfile(p.name);
                                 await loadCoreData();
-                                if(removeHistory){await discardOrphan(p.username);await vault.reload();}
-                                notify("info", `已删除 ${p.name}`);
+                                if (removeHistory) {
+                                  await discardOrphan(p.username);
+                                  await vault.reload();
+                                  notify("info", result.history_sync ? "配置和本机历史已删除，自动同步已关闭。" : "配置和本机历史已删除。");
+                                } else if (result.history_sync) {
+                                  notify("error", result.history_sync === "archived"
+                                    ? "最后一个配置已删除，自动同步已关闭，历史已归档。"
+                                    : "同步配置已删除，自动同步已暂停。请重新授权。", {
+                                    label: "前往设置",
+                                    run: () => openHistorySettings(result.history_account),
+                                  });
+                                } else {
+                                  notify("info", `已删除 ${p.name}`);
+                                }
                               } catch (err) {
                                 notify("error", err instanceof Error ? err.message : "删除失败");
                               } finally {
@@ -3344,7 +3388,20 @@ export default function App() {
               </div>
             </Card>
 
-            <HistorySettings secure={!!auth.secure_credential_transport} profiles={profiles} current={currentProfile} vault={vault} />
+            <HistorySettings
+              secure={!!auth.secure_credential_transport}
+              profiles={profiles}
+              current={currentProfile}
+              vault={vault}
+              id={historyTarget}
+              choose={setHistoryTarget}
+              addSource={(syncUser) => {
+                const names = new Set(profiles.map(p => p.name));
+                let suggestedName = "history-sync";
+                for (let suffix = 2; names.has(suggestedName); suffix++) suggestedName = "history-sync-" + suffix;
+                setProfileDialog({ open: true, editing: null, syncUser, suggestedName });
+              }}
+            />
 
             {isDev && (
               <Card className="p-5 space-y-3">
@@ -3737,6 +3794,8 @@ export default function App() {
       <ProfileEditDialog
         open={profileDialog.open}
         profile={profileDialog.editing}
+        syncUser={profileDialog.syncUser}
+        suggestedName={profileDialog.suggestedName}
         interfaces={interfaces}
         runtimeMode={systemInfo?.runtime_mode}
         secureTransport={Boolean(auth.secure_credential_transport)}
@@ -3761,12 +3820,7 @@ export default function App() {
         intro={intro}
         onSettings={() => {
           handleCloseWhatsNew();
-          selectTab("settings");
-          requestAnimationFrame(() => requestAnimationFrame(() => {
-            const section = document.getElementById("history-settings");
-            section?.focus({ preventScroll: true });
-            section?.scrollIntoView({ block: "start" });
-          }));
+          openHistorySettings();
         }}
         loading={changelogLoading}
         changelog={changelog}

@@ -33,6 +33,8 @@ export function providerHelpText(
 export function ProfileEditDialog({
   open,
   profile,
+  syncUser,
+  suggestedName,
   interfaces,
   runtimeMode,
   secureTransport,
@@ -42,6 +44,8 @@ export function ProfileEditDialog({
 }: {
   open: boolean;
   profile: ProfileItem | null;
+  syncUser?: string;
+  suggestedName?: string;
   interfaces: NetworkInterface[];
   runtimeMode?: "desktop" | "docker" | "local_web";
   secureTransport: boolean;
@@ -77,15 +81,15 @@ export function ProfileEditDialog({
       setBindIP(profile.bind_ip || "");
       setIsDefault(profile.is_default);
     } else {
-      setName("");
-      setUsername("");
-      setProvider(runtimeMode === "docker" ? "file" : "keyring");
+      setName(suggestedName ?? "");
+      setUsername(syncUser ?? "");
+      setProvider(syncUser || runtimeMode === "docker" ? "file" : "keyring");
       setReference("");
       setNewSecret("");
       setBindIP("");
-      setIsDefault(true);
+      setIsDefault(!syncUser);
     }
-  }, [open, profile, runtimeMode]);
+  }, [open, profile, runtimeMode, syncUser, suggestedName]);
 
   if (!open) return null;
 
@@ -111,7 +115,7 @@ export function ProfileEditDialog({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-semibold">
             {isEdit ? <Pencil className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-            <span>{isEdit ? `编辑账号配置 · ${profile.name}` : "新增账号配置"}</span>
+            <span>{isEdit ? `编辑账号配置 · ${profile.name}` : syncUser ? "添加同步配置" : "新增账号配置"}</span>
           </div>
           <Button variant="ghost" size="icon" onClick={onCancel} title="关闭">
             <X className="h-4 w-4" />
@@ -119,6 +123,11 @@ export function ProfileEditDialog({
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3 text-xs">
+          {syncUser && (
+            <p className="text-muted-foreground leading-relaxed">
+              新增同账号配置，原配置保持不变。请使用 CAS 密码，网关 Key 不适用。保存后仍需单独授权自动同步。
+            </p>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className="text-[11px] font-medium text-muted-foreground">
@@ -138,6 +147,7 @@ export function ProfileEditDialog({
               <Input
                 placeholder="如 20260001"
                 value={username}
+                readOnly={!!syncUser}
                 onChange={(e) => setUsername(e.target.value)}
                 required
               />
@@ -147,7 +157,13 @@ export function ProfileEditDialog({
               <label className="text-[11px] font-medium text-muted-foreground">凭据托管方式</label>
               <Select
                 value={provider}
-                onValueChange={(v) => setProvider(v as EditableProvider)}
+                onValueChange={(v) => {
+                  setProvider(v as EditableProvider);
+                  if (syncUser) {
+                    setReference("");
+                    setNewSecret("");
+                  }
+                }}
                 options={[
                   {
                     value: "keyring",
@@ -169,7 +185,7 @@ export function ProfileEditDialog({
                     label: "prompt（每次临时输入）",
                     description: "不保存密码",
                   },
-                ]}
+                ].filter((opt) => !syncUser || opt.value === "file" || opt.value === "env")}
                 className="w-full"
               />
             </div>
@@ -192,6 +208,7 @@ export function ProfileEditDialog({
                       : "如 secrets/campus.secret"
                   }
                   value={reference}
+                  disabled={!!syncUser && !!newSecret}
                   onChange={(e) => setReference(e.target.value)}
                   required={provider === "env" || !newSecret}
                 />
@@ -214,7 +231,7 @@ export function ProfileEditDialog({
                   }
                   value={newSecret}
                   onChange={(e) => setNewSecret(e.target.value)}
-                  disabled={!secureTransport}
+                  disabled={!secureTransport || (!!syncUser && !!reference)}
                 />
               </div>
             )}
@@ -226,11 +243,13 @@ export function ProfileEditDialog({
           </div>
 
           <div className="rounded-lg bg-muted/50 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
-            {providerHelpText(provider, runtimeMode, secureTransport)}
+            {syncUser && provider === "file" && secureTransport
+              ? "填写现有受限文件路径，或只输入 CAS 密码并创建新的私有文件。文件保存在服务端配置目录的 secrets 下，内容未加密。"
+              : providerHelpText(provider, runtimeMode, secureTransport)}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <label className="inline-flex items-center gap-2 text-xs"><Switch ariaLabel="设为默认 Profile" checked={isDefault} onCheckedChange={setIsDefault} />设为默认 Profile</label>
+            {!syncUser && <label className="inline-flex items-center gap-2 text-xs"><Switch ariaLabel="设为默认 Profile" checked={isDefault} onCheckedChange={setIsDefault} />设为默认 Profile</label>}
             <div className="flex items-center gap-2">
               <Button type="button" variant="outline" size="sm" onClick={onCancel} disabled={busy}>
                 取消

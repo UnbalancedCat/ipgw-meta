@@ -293,6 +293,8 @@ func (s *Server) changeHistory(op, win string, x historyAccount, r historyReques
 			}
 			p.Archived = false
 			p.Auto = false
+			p.Next = 0
+			p.Pause = ""
 			p.Binding = ""
 			p.Profile = ""
 		default:

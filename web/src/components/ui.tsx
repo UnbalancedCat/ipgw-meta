@@ -281,11 +281,17 @@ export function Input({ className, ...props }: React.InputHTMLAttributes<HTMLInp
   );
 }
 
+export type ToastMessage = {
+  tone: "info" | "error";
+  text: string;
+  action?: { label: string; run: () => void };
+};
+
 export function ToastBanner({
   toast,
   onClose,
 }: {
-  toast: { tone: "info" | "error"; text: string } | null;
+  toast: ToastMessage | null;
   onClose: () => void;
 }) {
   if (!toast) return null;
@@ -305,7 +311,13 @@ export function ToastBanner({
         ) : (
           <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
         )}
-        <span className="flex-1 leading-relaxed break-words">{toast.text}</span>
+        <span role={isError ? "alert" : "status"} className="flex-1 leading-relaxed break-words">{toast.text}</span>
+        {toast.action && (
+          <button type="button" className="shrink-0 font-medium text-foreground underline underline-offset-4 cursor-pointer"
+            onClick={() => { onClose(); toast.action?.run(); }}>
+            {toast.action.label}
+          </button>
+        )}
         <button
           type="button"
           onClick={onClose}

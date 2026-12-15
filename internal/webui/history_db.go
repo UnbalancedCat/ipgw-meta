@@ -369,7 +369,11 @@ func (s *Server) updateHistory(scope billScope, edit func(*billHistory) error) (
 	return h, err
 }
 func (s *Server) pruneBillHistory() { s.reconcileHistory() }
-func (s *Server) reconcileHistory() {
+func (s *Server) reconcileHistory() { s.reconcileProfiles("", "") }
+
+// A deletion receipt identifies the affected history account even when its
+// last profile was removed and archival has already cleared the binding.
+func (s *Server) reconcileProfiles(account, deleted string) (state string) {
 	cfg, _, err := s.opts.Store.Load()
 	if err != nil {
 		return
@@ -378,7 +382,8 @@ func (s *Server) reconcileHistory() {
 	for _, p := range cfg.Profiles {
 		live[accountKey(p.Username)] = true
 	}
-	_ = s.historyTx(false, func(tx *sql.Tx) error {
+	stopped := make(map[string]bool)
+	err = s.historyTx(false, func(tx *sql.Tx) error {
 		rows, err := tx.Query("SELECT a FROM vault.accounts")
 		if err != nil {
 			return err
@@ -403,29 +408,56 @@ func (s *Server) reconcileHistory() {
 					return err
 				}
 			}
-			if p.Auto && p.Pause == "" && p.Binding != sourceBinding(p.Profile, cfg.Profiles[p.Profile]) {
-				p.Pause = "同步来源已变化，请重新授权"
-				p.DataRevision = ""
-				p.Revision = rand.Text()
-				if err = savePolicy(tx, id, p); err != nil {
-					return err
-				}
-			}
-			if !live[id] && !p.Archived && p.User != "" {
+			source, exists := cfg.Profiles[p.Profile]
+			removed := id == account && p.Auto && p.Profile == deleted && !exists
+			switch {
+			case !live[id] && !p.Archived && p.User != "":
 				if _, err = tx.Exec("DELETE FROM staged WHERE a=?; DELETE FROM window_coverage WHERE a=?; DELETE FROM vault.jobs WHERE a=?", id, id, id); err != nil {
 					return err
 				}
+				if removed {
+					state = "archived"
+				}
+				stopped[id] = false
 				p.Archived = true
 				p.Auto = false
-				p.Binding = ""
+				p.Pause = ""
 				p.Profile = ""
 				p.DataRevision = ""
-				p.Revision = rand.Text()
-				if err = savePolicy(tx, id, p); err != nil {
+			case removed || (p.Auto && p.Pause == "" && p.Binding != sourceBinding(p.Profile, source)):
+				if removed {
+					state = "paused"
+				}
+				if _, err = tx.Exec("DELETE FROM vault.jobs WHERE a=? AND json_extract(body,'$.automatic')=1", id); err != nil {
 					return err
 				}
+				stopped[id] = true
+				p.Pause = "同步来源已变化，请重新授权"
+				if !exists {
+					p.Pause = "同步配置已删除，请重新授权"
+				}
+				p.DataRevision = p.recordsRevision()
+			default:
+				continue
+			}
+			p.Next = 0
+			p.Binding = ""
+			p.Revision = rand.Text()
+			if err = savePolicy(tx, id, p); err != nil {
+				return err
 			}
 		}
 		return nil
 	})
+	if err != nil {
+		return ""
+	}
+	// Cancel after committing the revision change and releasing the DB lock.
+	for id, autoOnly := range stopped {
+		s.cancelHistory(id, autoOnly)
+	}
+	if len(stopped) > 0 {
+		s.broker.Publish("history_changed", map[string]bool{"profiles": true})
+	}
+	return state
 }

@@ -479,6 +479,7 @@ export const api = {
 
   listProfiles: () => request<ProfilesResponse>("/api/v1/profiles"),
   upsertProfile: (payload: {
+    create_only?: boolean;
     name: string;
     username: string;
     provider: "keyring" | "env" | "file" | "prompt";
@@ -494,7 +495,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   deleteProfile: (name: string) =>
-    request<{ deleted: string }>(`/api/v1/profiles/${encodeURIComponent(name)}`, {
+    request<{ deleted: string; history_sync?: "paused" | "archived"; history_account?: string }>(`/api/v1/profiles/${encodeURIComponent(name)}`, {
       method: "DELETE",
     }),
   setDefaultProfile: (name: string) =>
