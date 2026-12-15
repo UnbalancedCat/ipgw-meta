@@ -213,7 +213,7 @@ export function NumberStepper({
       >
         <Minus className="h-3.5 w-3.5" />
       </button>
-      <div className="flex flex-1 items-center justify-center gap-1 px-2">
+      <div className="flex min-w-0 flex-1 items-center justify-center gap-1 px-2">
         <input
           type="number"
           min={min}
@@ -224,9 +224,9 @@ export function NumberStepper({
             if (!Number.isNaN(parsed)) onChange(parsed);
           }}
           onBlur={() => onChange(clamp(value))}
-          className="w-16 bg-transparent text-center font-mono text-sm font-medium text-foreground focus:outline-none"
+          className="w-16 min-w-0 bg-transparent text-center font-mono text-sm font-medium text-foreground focus:outline-none"
         />
-        {unit && <span className="text-xs text-muted-foreground select-none">{unit}</span>}
+        {unit && <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground select-none">{unit}</span>}
       </div>
       <button
         type="button"

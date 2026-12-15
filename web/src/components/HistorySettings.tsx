@@ -253,16 +253,19 @@ function Editor({
               <div className={row}>
                 <Select
                   ariaLabel="同步配置"
+                  className="max-w-full [&>span:first-child]:truncate"
                   value={profile}
                   onValueChange={select}
                   options={sources.map((v) => ({
                     value: v.name,
-                    label: v.name + " · " + v.credential.provider,
+                    label: v.name === v.credential.provider ? v.name : v.name + " · " + v.credential.provider,
                   }))}
                 />
-                每{" "}
-                <div className="w-36">
-                  <NumberStepper value={hours} onChange={setHours} min={1} max={168} step={1} unit="小时" />
+                <div className="flex items-center gap-2 whitespace-nowrap">
+                  每
+                  <div className="flex w-40">
+                    <NumberStepper value={hours} onChange={setHours} min={1} max={168} step={1} unit="小时" />
+                  </div>
                 </div>
                 {p.auto && (
                   <button

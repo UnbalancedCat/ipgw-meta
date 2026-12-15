@@ -2,7 +2,7 @@
   font-size: 0.8rem;
   line-height: 1.5;
 }
-.vault :is(.v-btn, select, input:not([type="checkbox"], [type="file"])) {
+.vault :is(.v-btn, select, input[type="text"], input[type="password"]) {
   border: 1px solid var(--border);
   border-radius: 0.5rem;
   min-height: 2rem;

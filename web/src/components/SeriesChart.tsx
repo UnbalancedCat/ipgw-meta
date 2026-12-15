@@ -167,7 +167,7 @@ export function SeriesChart({
                     rx={5}
                     className={selected ? "fill-teal-500/10" : "fill-transparent"}
                   />
-                  {p.unknown ? null : line || p.value === 0 ? (
+                  {p.unknown || (!line && p.value === 0) ? null : line ? (
                     <circle
                       cx={x(i)}
                       cy={y(p.value)}
