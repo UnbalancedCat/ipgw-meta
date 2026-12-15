@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -99,7 +100,7 @@ func (s *Server) serveHistory(parent context.Context) func() {
 }
 func (s *Server) observeHistory(a string, r historyRow) {
 	var p policy
-	if s.historyTx(false, func(tx *sql.Tx) error { var e error; p, e = getPolicy(tx, a); return e }) == nil && !p.Archived && stored(p, r, false) {
+	if s.historyRead(context.Background(), func(tx *sql.Tx) error { var e error; p, e = getPolicy(tx, a); return e }) == nil && !p.Archived && stored(p, r, false) {
 		_ = s.saveRows(a, p.Revision, "", []historyRow{r}, false)
 	}
 }
@@ -112,7 +113,13 @@ func (s *Server) prepareCapture(r *http.Request, profile string) func(any, app.D
 	}
 	a := accountKey(scope.user)
 	var p policy
-	if s.historyTx(false, func(tx *sql.Tx) error { var err error; p, err = getPolicy(tx, a); return err }) != nil || p.Archived {
+	var generation uint64
+	if s.historyRead(r.Context(), func(tx *sql.Tx) error {
+		generation = s.archive.generation.Load()
+		var err error
+		p, err = getPolicy(tx, a)
+		return err
+	}) != nil || p.Archived {
 		return ignore
 	}
 	return func(data any, d app.DashboardSession) {
@@ -127,7 +134,7 @@ func (s *Server) prepareCapture(r *http.Request, profile string) func(any, app.D
 			}
 			rows = []historyRow{packageRow(r.Context(), d, v)}
 		}
-		_ = s.saveRows(a, p.Revision, win, rows, false)
+		_ = s.writeHistory(r.Context(), a, p.Revision, win, rows, false, nil, "", generation)
 	}
 }
 func officialDue(p policy, now time.Time) bool {
@@ -191,6 +198,10 @@ func claimHistory(tx *sql.Tx, p historyProgress) error {
 }
 
 func (s *Server) historyJobs(win string) map[string]historyProgress {
+	jobs, _ := s.historyJobsContext(context.Background(), win)
+	return jobs
+}
+func (s *Server) historyJobsContext(ctx context.Context, win string) (map[string]historyProgress, error) {
 	h := &s.history
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -200,7 +211,7 @@ func (s *Server) historyJobs(win string) map[string]historyProgress {
 			out[id] = t.progress
 		}
 	}
-	_ = s.historyTx(false, func(tx *sql.Tx) error {
+	err := s.historyRead(ctx, func(tx *sql.Tx) error {
 		rows, e := tx.Query("SELECT body FROM vault.jobs WHERE until_ms>?", time.Now().UnixMilli())
 		if e != nil {
 			return e
@@ -215,7 +226,7 @@ func (s *Server) historyJobs(win string) map[string]historyProgress {
 		}
 		return rows.Err()
 	})
-	return out
+	return out, err
 }
 func (s *Server) stopWindow(win string) {
 	h := &s.history
@@ -356,7 +367,7 @@ func (s *Server) startHistory(x historyAccount, req historyRequest, win string, 
 	}
 	// Recheck under the admission lock. A stale window request must not
 	// overtake a policy grant whose first durable job has already started.
-	err = s.historyTx(durable, func(tx *sql.Tx) error {
+	err = s.historyTransaction(ctx, historyMode{write: durable}, func(tx *sql.Tx) error {
 		current, e := getPolicy(tx, x.ID)
 		if e != nil {
 			return e
@@ -434,7 +445,7 @@ func (s *Server) checkHistory(ctx context.Context, x historyAccount, name, bindi
 		}
 	}
 	windowOnly := !p.Automatic && s.windowHistoryTask(x.ID, p.ID)
-	return s.historyTx(false, func(tx *sql.Tx) error {
+	return s.historyWrite(ctx, false, func(tx *sql.Tx) error {
 		current, err := getPolicy(tx, x.ID)
 		if err != nil {
 			return err
@@ -495,6 +506,9 @@ func (s *Server) finishHistory(x historyAccount, p historyProgress, err error) {
 	case throttled:
 		p.State = "partial"
 		p.Message = "自助服务暂时限流，进度已保留。建议 " + time.Now().Add(limited.RetryAfter()).In(campusTime).Format("01-02 15:04:05") + " 后继续"
+	case errors.Is(err, errHistoryBusy):
+		p.State = "partial"
+		p.Message = "历史存储繁忙，请稍后重试"
 	case keepalive.Retryable(err):
 		p.State = "partial"
 		p.Message = "网络暂不可用，已保留进度"
@@ -510,9 +524,12 @@ func (s *Server) finishHistory(x historyAccount, p historyProgress, err error) {
 	task, current := h.jobs[x.ID]
 	current = current && task.progress.ID == p.ID
 	durable := len(x.Policy.Months) > 0 || current && task.window == ""
-	kick := false
+	// A private job in a different tab may have held the admission
+	// lock while this instance authorized synchronization.
+	kick := current && !durable && h.waiting && err == nil
 	if durable {
-		e := s.historyTx(false, func(tx *sql.Tx) error {
+		e := s.historyWrite(context.Background(), false, func(tx *sql.Tx) error {
+			kick = false
 			result, e := tx.Exec("DELETE FROM vault.jobs WHERE a=? AND owner=?", x.ID, p.ID)
 			if e != nil {
 				return e
@@ -551,7 +568,7 @@ func (s *Server) finishHistory(x historyAccount, p historyProgress, err error) {
 				q.resetPause()
 			case reason != "":
 				q.pauseSync(reason, p.Message)
-			case throttled || keepalive.Retryable(err):
+			case throttled || keepalive.Retryable(err) || errors.Is(err, errHistoryBusy):
 				q.Failures++
 				if throttled {
 					q.Next = now.Add(max(limited.RetryAfter(), time.Minute)).Unix()
@@ -634,7 +651,7 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 		writeRev = "manual:" + x.Policy.recordsRevision()
 	}
 	save := func(rows []historyRow, full bool) error {
-		return s.writeHistory(x.ID, writeRev, win, rows, full, nil, p.ID)
+		return s.writeHistory(ctx, x.ID, writeRev, win, rows, full, nil, p.ID, x.generation)
 	}
 	if err = save([]historyRow{packageRow(ctx, dash, summary)}, false); err != nil {
 		return err
@@ -704,7 +721,7 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 		p.Page = 0
 		var prev coverageInfo
 		if persist {
-			err = s.historyTx(false, func(tx *sql.Tx) error {
+			err = s.historyRead(ctx, func(tx *sql.Tx) error {
 				var raw string
 				e := tx.QueryRow("SELECT body FROM vault.coverage WHERE a=? AND k=?", x.ID, kind).Scan(&raw)
 				if errors.Is(e, sql.ErrNoRows) {
@@ -782,7 +799,7 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 			}
 			rows = seq.merge(rows)
 			if !p.Full && count == 10 && descending {
-				all, err := s.allKnown(x.ID, win, rows)
+				all, err := s.allKnown(ctx, x.ID, win, rows)
 				if err != nil {
 					return err
 				}
@@ -806,29 +823,27 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 			cursor.Last = fingerprint
 			cursor.Updated = p.Updated
 			cursor.Complete = count < 10 || repeated
-			if persist && cursor.From != "" {
-				cursor.From = max(cursor.From, cutoff(x.Policy.Months[kind], time.Now()))
-			}
 			if (persist || win != "") && !resume && (p.Full || !prev.Complete && cursor.Page >= prev.Page || cursor.Complete) {
-				err = s.historyTx(false, func(tx *sql.Tx) error {
-					current, e := getPolicy(tx, x.ID)
+				windowOnly := !p.Automatic && s.windowHistoryTask(x.ID, p.ID)
+				err = s.historyWrite(ctx, false, func(tx *sql.Tx) error {
+					current, e := historyWriter(tx, x.ID, writeRev, p.ID, windowOnly)
 					if e != nil {
-						return e
-					}
-					if !current.accepts(writeRev) {
-						if len(x.Policy.Months) == 0 && !p.Automatic {
-							return nil
-						}
-						return errHistoryChanged
-					}
-					if e = checkWriter(tx, x.ID, current, p.ID); e != nil {
 						return e
 					}
 					if _, saved := current.Months[kind]; !saved {
 						_, e = tx.Exec("INSERT OR REPLACE INTO window_coverage SELECT ?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM closed_windows WHERE win=?)", win, x.ID, kind, encoded(cursor), time.Now().Add(24*time.Hour).Unix(), win)
 						return e
 					}
-					_, e = tx.Exec("INSERT OR REPLACE INTO vault.coverage VALUES(?,?,?)", x.ID, kind, encoded(cursor))
+					// A first storage grant can arrive between pages. Use
+					// its current retention, never the initial request's.
+					info := cursor
+					floor := cutoff(current.Months[kind], time.Now())
+					if !p.Full {
+						since, _, _ := strings.Cut(current.Since[kind], " ")
+						floor = max(floor, since)
+					}
+					info.clip(floor)
+					_, e = tx.Exec("INSERT OR REPLACE INTO vault.coverage VALUES(?,?,?)", x.ID, kind, encoded(info))
 					return e
 				})
 				if err != nil {
@@ -853,9 +868,9 @@ func pageHash(rows []historyRow) string {
 	}
 	return digest(values...)
 }
-func (s *Server) allKnown(a, win string, rows []historyRow) (bool, error) {
+func (s *Server) allKnown(ctx context.Context, a, win string, rows []historyRow) (bool, error) {
 	known := true
-	err := s.historyTx(false, func(tx *sql.Tx) error {
+	err := s.historyRead(ctx, func(tx *sql.Tx) error {
 		for _, r := range rows {
 			var n int
 			if e := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM vault.records WHERE a=? AND k=? AND id=? UNION ALL SELECT 1 FROM staged WHERE win=? AND a=? AND k=? AND id=?)", a, r.Kind, r.Key, win, a, r.Kind, r.Key).Scan(&n); e != nil {

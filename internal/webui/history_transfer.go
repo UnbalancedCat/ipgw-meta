@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/csv"
@@ -70,7 +71,7 @@ func (s *Server) exportHistory(w http.ResponseWriter, x historyAccount, win stri
 		sheet = csv.NewWriter(&out)
 		_ = sheet.Write([]string{"类型", "日期", "开始时间", "记录时间", "编号", "IP", "字节", "缴费(分)", "时长(秒)", "费用(分)", "余额(分)", "设备数", "来源"})
 	}
-	err := s.historyTx(false, func(tx *sql.Tx) error {
+	err := s.historyRead(context.Background(), func(tx *sql.Tx) error {
 		for _, kind := range kinds {
 			if req.Filter.Kind != "" && req.Filter.Kind != kind {
 				continue
@@ -209,7 +210,7 @@ func (s *Server) readArchive(req *http.Request, x historyAccount, data []byte, a
 	h := sha256.New()
 	input := bufio.NewScanner(io.TeeReader(io.LimitReader(body, maxHistoryData+1), h))
 	count := 0
-	err = s.historyTx(apply != "", func(tx *sql.Tx) error {
+	err = s.historyTransaction(req.Context(), historyMode{write: apply != "", once: true}, func(tx *sql.Tx) error {
 		p, e := getPolicy(tx, x.ID)
 		if e != nil {
 			return e

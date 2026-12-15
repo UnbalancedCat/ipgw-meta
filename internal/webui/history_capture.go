@@ -137,7 +137,7 @@ func (s *Server) captureHistory(r *http.Request, x historyAccount, req historyRe
 	if err != nil || ctx.Err() != nil || sourceBinding(req.Profile, cfg.Profiles[req.Profile]) != binding {
 		return result, errHistoryChanged
 	}
-	err = s.writeHistory(x.ID, req.Revision, win, []historyRow{result.Reading}, false, &result.Saved, "")
+	err = s.writeHistory(ctx, x.ID, req.Revision, win, []historyRow{result.Reading}, false, &result.Saved, "", x.generation)
 	return result, err
 }
 

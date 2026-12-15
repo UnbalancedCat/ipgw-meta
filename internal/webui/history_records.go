@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
@@ -169,6 +170,16 @@ func (r historyRow) reading(a string) ipgw.TrafficSnapshot {
 	t, _ := time.ParseInLocation("2006-01-02 15:04:05.000000000", r.At, campusTime)
 	return ipgw.TrafficSnapshot{Account: a, Source: r.Source, ObservedAt: t.UTC(), Bytes: r.Value, Period: ipgw.BillingMonth(t), DisplayUnit: r.Unit, DisplayDecimals: r.Decimals}
 }
+
+// Official traffic is keyed by campus day, with no intraday precision.
+// After a clear only the next day can be restored by an incremental query.
+func (p policy) incrementalSince(kind string) string {
+	since := p.Since[kind]
+	if kind == "daily" {
+		since, _, _ = strings.Cut(since, " ")
+	}
+	return since
+}
 func stored(p policy, r historyRow, full bool) bool {
 	n, ok := p.Months[r.Kind]
 	if !ok {
@@ -178,7 +189,7 @@ func stored(p policy, r historyRow, full bool) bool {
 	if date == "" {
 		date = localDay(time.UnixMilli(r.Observed))
 	}
-	return date >= cutoff(n, time.Now()) && (full || r.At > p.Since[r.Kind])
+	return date >= cutoff(n, time.Now()) && (full || r.At > p.incrementalSince(r.Kind))
 }
 
 func insertRow(tx *sql.Tx, a, win string, r historyRow, keep bool, ignore bool) error {
@@ -198,7 +209,7 @@ func insertRow(tx *sql.Tx, a, win string, r historyRow, keep bool, ignore bool) 
 	return err
 }
 func (s *Server) saveRows(a, rev, win string, rows []historyRow, full bool) error {
-	return s.writeHistory(a, rev, win, rows, full, nil, "")
+	return s.writeHistory(context.Background(), a, rev, win, rows, full, nil, "", s.archive.generation.Load())
 }
 
 // Guard writes in the same transaction as their authorization check. A
@@ -217,24 +228,36 @@ func checkWriter(tx *sql.Tx, a string, p policy, job string) error {
 	return nil
 }
 
-func (s *Server) writeHistory(a, rev, win string, rows []historyRow, full bool, manual *bool, job string) error {
+// Rows and coverage must use exactly the same generation and lease check.
+func historyWriter(tx *sql.Tx, a, rev, job string, windowOnly bool) (policy, error) {
+	p, err := getPolicy(tx, a)
+	if err != nil {
+		return policy{}, err
+	}
+	if !p.accepts(rev) && windowOnly && !p.Archived && len(p.Months) > 0 {
+		// A grant from another window cannot adopt this private job.
+		p.Months = nil
+	} else if !p.accepts(rev) || p.Archived {
+		return policy{}, errHistoryChanged
+	}
+	return p, checkWriter(tx, a, p, job)
+}
+
+func (s *Server) writeHistory(ctx context.Context, a, rev, win string, rows []historyRow, full bool, manual *bool, job string, generation uint64) error {
 	if len(rows) == 0 {
 		return nil
 	}
 	notify := false
 	windowOnly := s.windowHistoryTask(a, job)
-	err := s.historyTx(false, func(tx *sql.Tx) error {
-		p, err := getPolicy(tx, a)
-		if err != nil {
-			return err
-		}
-		if !p.accepts(rev) && windowOnly && !p.Archived && len(p.Months) > 0 {
-			// Foreign storage opt-in is not consent to persist this window's pull.
-			p.Months = nil
-		} else if !p.accepts(rev) || p.Archived {
+	err := s.historyWrite(ctx, false, func(tx *sql.Tx) error {
+		// A request begun in temporary mode can finish after recovery,
+		// even for an account with no persistent policy yet.
+		if generation != s.archive.generation.Load() {
 			return errHistoryChanged
 		}
-		if err = checkWriter(tx, a, p, job); err != nil {
+		notify = false
+		p, err := historyWriter(tx, a, rev, job, windowOnly)
+		if err != nil {
 			return err
 		}
 		if win != "" {
@@ -504,9 +527,19 @@ func statistics(tx *sql.Tx, a, win string, f historyFilter) (any, error) {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	var coverage any
+	var coverage *coverageInfo
 	if info != "" {
-		_ = json.Unmarshal([]byte(info), &coverage)
+		var item coverageInfo
+		if json.Unmarshal([]byte(info), &item) != nil {
+			return nil, errInvalidHistory
+		}
+		p, e := getPolicy(tx, a)
+		if e != nil {
+			return nil, e
+		}
+		if item.clip(cutoff(p.Months[f.Kind], time.Now())) {
+			coverage = &item
+		}
 	}
 	return map[string]any{"points": points, "sources": alternatives, "skipped": skipped, "coverage": coverage}, nil
 }

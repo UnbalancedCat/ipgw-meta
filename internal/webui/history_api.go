@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
@@ -35,13 +36,14 @@ type historyRequest struct {
 	Second   string         `json:"second"`
 }
 type historyAccount struct {
-	ID       string      `json:"id"`
-	User     string      `json:"user"`
-	Profiles []string    `json:"profiles"`
-	Policy   policy      `json:"policy"`
-	Count    int         `json:"count"`
-	Reduced  int         `json:"reduced"`
-	Recent   *historyRow `json:"recent,omitempty"`
+	generation uint64
+	ID         string      `json:"id"`
+	User       string      `json:"user"`
+	Profiles   []string    `json:"profiles"`
+	Policy     policy      `json:"policy"`
+	Count      int         `json:"count"`
+	Reduced    int         `json:"reduced"`
+	Recent     *historyRow `json:"recent,omitempty"`
 }
 
 var errParams = errors.New("invalid history action")
@@ -54,6 +56,9 @@ func windowID(r *http.Request) string {
 	return digest("window", id)
 }
 func (s *Server) historyAccounts(win string) (map[string]historyAccount, error) {
+	return s.historyAccountsContext(context.Background(), win)
+}
+func (s *Server) historyAccountsContext(ctx context.Context, win string) (map[string]historyAccount, error) {
 	cfg, _, err := s.opts.Store.Load()
 	if err != nil {
 		return nil, err
@@ -68,7 +73,7 @@ func (s *Server) historyAccounts(win string) (map[string]historyAccount, error) 
 		sort.Strings(x.Profiles)
 		accounts[a] = x
 	}
-	err = s.historyTx(false, func(tx *sql.Tx) error {
+	err = s.historyRead(ctx, func(tx *sql.Tx) error {
 		rows, e := tx.Query("SELECT a,json_extract(body,'$.user') FROM vault.accounts WHERE json_extract(body,'$.user') IS NOT NULL")
 		if e != nil {
 			return e
@@ -88,6 +93,7 @@ func (s *Server) historyAccounts(win string) (map[string]historyAccount, error) 
 			return e
 		}
 		for a, x := range accounts {
+			x.generation = s.archive.generation.Load()
 			if x.Policy, e = getPolicy(tx, a); e != nil {
 				return e
 			}
@@ -133,6 +139,9 @@ func sourceBinding(name string, p config.Profile) string {
 	return digest(name, p.Username, p.Network.BindIP, string(p.Credential.Provider), p.Credential.Reference)
 }
 func (s *Server) changeHistory(op, win string, x historyAccount, r historyRequest) error {
+	return s.changeHistoryContext(context.Background(), op, win, x, r)
+}
+func (s *Server) changeHistoryContext(ctx context.Context, op, win string, x historyAccount, r historyRequest) error {
 	a := x.ID
 	if r.Revision == "" {
 		return errParams
@@ -145,8 +154,9 @@ func (s *Server) changeHistory(op, win string, x historyAccount, r historyReques
 	defer h.mu.Unlock()
 	task, local := h.jobs[a]
 	scheduleOnly := op == "settings" && r.Action == "schedule"
-	promote := false
-	err := s.historyTx(true, func(tx *sql.Tx) error {
+	promote, private := false, false
+	err := s.historyWrite(ctx, true, func(tx *sql.Tx) error {
+		promote, private = false, false
 		p, err := getPolicy(tx, a)
 		if err != nil {
 			return err
@@ -206,8 +216,6 @@ func (s *Server) changeHistory(op, win string, x historyAccount, r historyReques
 					if err := s.authorizeHistory(x, &p, r, now); err != nil {
 						return err
 					}
-					promote = len(p.Months) == 0 && local && !task.progress.Automatic &&
-						task.progress.State == "running" && win != "" && task.window != ""
 				} else {
 					p.disableSync()
 				}
@@ -220,6 +228,13 @@ func (s *Server) changeHistory(op, win string, x historyAccount, r historyReques
 				p.DataRevision = p.recordsRevision()
 				p.Revision = rand.Text()
 				return savePolicy(tx, a, p)
+			}
+			// First opt-in applies to the confirming window only, regardless
+			// of whether scheduling is also enabled. Other windows keep their
+			// private generation and never acquire the new persistent lease.
+			if len(p.Months) == 0 && len(r.Months) > 0 && local && task.window != "" && !task.progress.Automatic && task.progress.State == "running" {
+				promote = win == task.window
+				private = !promote
 			}
 			for _, k := range kinds {
 				_, was := p.Months[k]
@@ -242,16 +257,19 @@ func (s *Server) changeHistory(op, win string, x historyAccount, r historyReques
 					}
 				}
 				if enabled && !was && win != "" {
-					if _, err = tx.Exec(`INSERT OR IGNORE INTO vault.records SELECT a,k,id,d,stamp,value,num,ip,src,data FROM staged WHERE win=? AND a=? AND k=? AND d>=? AND stamp>?`, win, a, k, cutoff(n, now), p.Since[k]); err != nil {
+					if _, err = tx.Exec(`INSERT OR IGNORE INTO vault.records SELECT a,k,id,d,stamp,value,num,ip,src,data FROM staged WHERE win=? AND a=? AND k=? AND d>=? AND stamp>?`, win, a, k, cutoff(n, now), p.incrementalSince(k)); err != nil {
 						return err
 					}
 				}
 				if enabled {
-					if _, err = tx.Exec("DELETE FROM staged WHERE a=? AND k=? AND (d<? OR EXISTS(SELECT 1 FROM vault.records v WHERE v.a=staged.a AND v.k=staged.k AND v.id=staged.id))", a, k, cutoff(n, now)); err != nil {
+					if _, err = tx.Exec("DELETE FROM staged WHERE win=? AND a=? AND k=? AND (d<? OR EXISTS(SELECT 1 FROM vault.records v WHERE v.a=staged.a AND v.k=staged.k AND v.id=staged.id))", win, a, k, cutoff(n, now)); err != nil {
 						return err
 					}
 					if !was && win != "" {
 						if _, err = tx.Exec("INSERT OR REPLACE INTO vault.coverage SELECT a,k,body FROM window_coverage WHERE win=? AND a=? AND k=?", win, a, k); err != nil {
+							return err
+						}
+						if _, err = tx.Exec("DELETE FROM window_coverage WHERE win=? AND a=? AND k=?", win, a, k); err != nil {
 							return err
 						}
 					}
@@ -318,7 +336,7 @@ func (s *Server) changeHistory(op, win string, x historyAccount, r historyReques
 		p.Revision = rand.Text()
 		return savePolicy(tx, a, p)
 	})
-	if err == nil && local {
+	if err == nil && local && !private {
 		if promote {
 			task.window = ""
 			h.jobs[a] = task
@@ -332,6 +350,10 @@ func (s *Server) changeHistory(op, win string, x historyAccount, r historyReques
 
 func historyError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errHistoryBusy):
+		writeErrorJSON(w, 503, "storage_busy", "历史存储繁忙，请稍后重试", true)
+	case historyWarning(err) != "":
+		writeErrorJSON(w, 503, "state_error", historyWarning(err), true)
 	case errors.Is(err, errDesktopHistory):
 		writeErrorJSON(w, 409, "config", "此同步授权由 Windows 桌面端管理，请在该客户端调整", false)
 	case errors.Is(err, errInProgress):
@@ -369,30 +391,60 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		historyError(w, errParams)
 		return
 	}
+	if op == "retry-storage" && r.Method == "POST" {
+		var req struct{}
+		if decodeJSONBody(r, &req) != nil {
+			historyError(w, errParams)
+			return
+		}
+		if err := s.retryHistoryStorage(r.Context()); err != nil {
+			historyError(w, err)
+			return
+		}
+		s.broker.Publish("history_changed", map[string]bool{"storage": true})
+		writeOKJSON(w, 200, true)
+		return
+	}
 	if op == "accounts" && r.Method == "GET" {
-		s.reconcileHistory()
-		list, err := s.historyAccounts(win)
-		warning := ""
-		if err != nil && len(list) > 0 {
-			s.archive.temporary.Store(true)
-			list, err = s.historyAccounts(win)
+		if !s.archive.temporary.Load() {
+			if _, err := s.reconcileSourcesContext(r.Context(), "", "", false); err != nil && !s.archive.temporary.Load() {
+				historyError(w, err)
+				return
+			}
+		}
+		list, err := s.historyAccountsContext(r.Context(), win)
+		if err != nil && historyWarning(err) != "" && s.archive.temporary.Load() {
+			list, err = s.historyAccountsContext(r.Context(), win)
 		}
 		if err != nil {
 			historyError(w, err)
 			return
 		}
+		storage, warning := "ready", ""
+		if s.archive.cleanup.Load() {
+			warning = "历史迁移已完成，旧趋势文件清理失败，请检查权限"
+		}
+		if msg := s.archive.warning.Load(); msg != nil {
+			warning = *msg
+		}
 		if s.archive.temporary.Load() {
-			warning = "存储异常，当前仅支持临时查询。请检查文件和权限后重启应用。"
+			storage = "temporary"
+			warning += "。当前仅支持临时查询，修复后请重试存储。"
 		}
 		var size int64
 		if st, e := os.Stat(s.historyPath()); e == nil {
 			size = st.Size()
 		}
-		writeOKJSON(w, 200, map[string]any{"accounts": list, "bytes": size, "warning": warning})
+		writeOKJSON(w, 200, map[string]any{"accounts": list, "bytes": size, "warning": warning, "storage": storage})
 		return
 	}
 	if op == "sync" && r.Method == "GET" {
-		writeOKJSON(w, 200, s.historyJobs(win))
+		jobs, err := s.historyJobsContext(r.Context(), win)
+		if err != nil {
+			historyError(w, err)
+			return
+		}
+		writeOKJSON(w, 200, jobs)
 		return
 	}
 	if r.Method != "POST" {
@@ -408,7 +460,7 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		historyError(w, errParams)
 		return
 	}
-	accounts, err := s.historyAccounts(win)
+	accounts, err := s.historyAccountsContext(r.Context(), win)
 	if err != nil {
 		historyError(w, err)
 		return
@@ -423,14 +475,14 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	case "capture":
 		data, err = s.captureHistory(r, x, req, win)
 	case "preview":
-		err = s.historyTx(false, func(tx *sql.Tx) error {
+		err = s.historyRead(r.Context(), func(tx *sql.Tx) error {
 			counts := map[string]int{}
 			for k, n := range req.Months {
 				if !validKind(k) || n < 0 || n > 48 {
 					return errParams
 				}
 				var count int
-				if e := tx.QueryRow("SELECT count(*) FROM staged WHERE win=? AND a=? AND k=? AND d>=? AND stamp>?", win, x.ID, k, cutoff(n, time.Now()), x.Policy.Since[k]).Scan(&count); e != nil {
+				if e := tx.QueryRow("SELECT count(*) FROM staged WHERE win=? AND a=? AND k=? AND d>=? AND stamp>?", win, x.ID, k, cutoff(n, time.Now()), x.Policy.incrementalSince(k)).Scan(&count); e != nil {
 					return e
 				}
 				counts[k] = count
@@ -443,7 +495,7 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 			historyError(w, errParams)
 			return
 		}
-		err = s.historyTx(false, func(tx *sql.Tx) error {
+		err = s.historyRead(r.Context(), func(tx *sql.Tx) error {
 			var e error
 			switch op {
 			case "records":
@@ -460,7 +512,7 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 			return e
 		})
 	case "settings", "clear", "delete", "link":
-		err = s.changeHistory(op, win, x, req)
+		err = s.changeHistoryContext(r.Context(), op, win, x, req)
 		if err == nil {
 			s.broker.Publish("history_changed", map[string]bool{"schedule": true})
 			if op == "settings" && req.Auto && req.Action != "storage" {
