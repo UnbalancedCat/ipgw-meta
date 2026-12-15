@@ -39,12 +39,13 @@ func credentialReason(err error) string {
 // One per login attempt. The public SDK intentionally discards arbitrary
 // provider errors. Only the local, sanitized classification is kept here.
 type backgroundProvider struct {
-	b       *backgroundAuth
-	name    string
-	src     config.Profile
-	check   func() error
-	legacy  bool
-	failure error
+	b          *backgroundAuth
+	name       string
+	src        config.Profile
+	check      func() error
+	legacy     bool
+	failure    error
+	prefetched *ipgw.Credential
 }
 
 func credentialFailure(provider ipgw.CredentialProvider, err error) error {
@@ -53,10 +54,10 @@ func credentialFailure(provider ipgw.CredentialProvider, err error) error {
 	}
 	return err
 }
-func (b *backgroundAuth) credentials(name string, src config.Profile, check func() error) ipgw.CredentialProvider {
+func (b *backgroundAuth) credentials(name string, src config.Profile, check func() error) *backgroundProvider {
 	return &backgroundProvider{b: b, name: name, src: src, check: check}
 }
-func (b *backgroundAuth) legacyCredentials(name string, src config.Profile, check func() error) ipgw.CredentialProvider {
+func (b *backgroundAuth) legacyCredentials(name string, src config.Profile, check func() error) *backgroundProvider {
 	return &backgroundProvider{b: b, name: name, src: src, check: check, legacy: true}
 }
 
@@ -72,6 +73,15 @@ func (p *backgroundProvider) Credential(ctx context.Context, req ipgw.Credential
 		if err = p.check(); err != nil {
 			return
 		}
+	}
+	if p.prefetched != nil {
+		if req.Username != p.src.Username || req.Purpose != ipgw.CredentialPurposeLogin {
+			return c, errAuthorizationChanged
+		}
+		if err = ctx.Err(); err != nil {
+			return
+		}
+		return *p.prefetched, nil
 	}
 	if p.src.Credential.Provider == config.ProviderPrompt {
 		return c, errUnavailableCredential
@@ -92,8 +102,8 @@ func (p *backgroundProvider) Credential(ctx context.Context, req ipgw.Credential
 			err = errUnavailableCredential
 		}
 	}
-	if errors.Is(ctx.Err(), context.Canceled) {
-		return c, context.Canceled
+	if ctx.Err() != nil {
+		return c, ctx.Err()
 	}
 	if err != nil {
 		return
@@ -120,12 +130,20 @@ func (b *backgroundAuth) readKeyring(ctx context.Context, provider config.Passwo
 		timeoutErr = errUnavailableCredential
 		duration = 25 * time.Second
 	}
+	// Only the native read budget indicates a temporary keyring failure.
+	// The outer operation may have run out of time while waiting for another reader.
+	expired := func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return timeoutErr
+	}
 	deadline, cancel := context.WithTimeout(ctx, duration)
 	defer cancel()
 	select {
 	case b.readSlot <- struct{}{}:
 	case <-deadline.Done():
-		return "", timeoutErr
+		return "", expired()
 	}
 	type result struct {
 		value  string
@@ -163,5 +181,5 @@ func (b *backgroundAuth) readKeyring(ctx context.Context, provider config.Passwo
 		}
 	case <-deadline.Done():
 	}
-	return "", timeoutErr
+	return "", expired()
 }

@@ -288,3 +288,18 @@ func profileFixture(username, bindIP string, switchPolicy config.SwitchPolicy, e
 		Switch:  switchPolicy,
 	}
 }
+
+func TestLoginRejectChangedStoredSource(t *testing.T) {
+	cfg := loginTargetTestConfig()
+	old := cfg.Profiles["primary"].Credential
+	opts := LoginOptions{ExpectedUsername: "alice", ExpectedCredential: &old}
+	if _, err := resolveLoginTarget(&cfg, opts); err != nil {
+		t.Fatal(err)
+	}
+	p := cfg.Profiles["primary"]
+	p.Credential.Reference = "NEW_SOURCE"
+	cfg.Profiles["primary"] = p
+	if _, err := resolveLoginTarget(&cfg, opts); err == nil {
+		t.Fatal("accepted changed source")
+	}
+}

@@ -57,20 +57,27 @@ func (s *Server) profileImpact(name, user string, result map[string]any) {
 func badSource(message string) error {
 	return &ipgw.Error{Code: ipgw.CodeConfig, Message: message}
 }
-func (s *Server) checkLoginPurpose(opts *app.LoginOptions) error {
+
+type storedLogin struct {
+	name    string
+	profile config.Profile
+	binding string
+}
+
+func (s *Server) checkLoginPurpose(opts *app.LoginOptions) (*storedLogin, error) {
 	if opts.Credentials != nil || (opts.Method != ipgw.AuthMethodKey && opts.Method != ipgw.AuthMethodPassword) {
-		return nil
+		return nil, nil
 	}
 	cfg, _, err := s.opts.Store.Load()
 	if err != nil {
-		return badSource("无法读取账号配置")
+		return nil, badSource("无法读取账号配置")
 	}
 	name := opts.Profile
 	if name == "" && opts.ExpectedUsername != "" && cfg.Profiles[cfg.DefaultProfile].Username != opts.ExpectedUsername {
 		for n, p := range cfg.Profiles {
 			if p.Username == opts.ExpectedUsername {
 				if name != "" {
-					return badSource("同一账号存在多个配置，请选择具体配置")
+					return nil, badSource("同一账号存在多个配置，请选择具体配置")
 				}
 				name = n
 			}
@@ -78,20 +85,24 @@ func (s *Server) checkLoginPurpose(opts *app.LoginOptions) error {
 	}
 	p, name, err := cfg.Profile(name)
 	if err != nil {
-		return badSource("请选择可用的账号配置")
+		return nil, badSource("请选择可用的账号配置")
 	}
 	a, err := s.bg.snapshot(name, p)
 	if err != nil {
-		return badSource("用途记录不可用，请改用本次输入或扫码")
+		return nil, badSource("用途记录不可用，请改用本次输入或扫码")
 	}
 	if a.Purpose == "key" && opts.Method != ipgw.AuthMethodKey || a.Purpose == "password" && opts.Method != ipgw.AuthMethodPassword {
-		return badSource("登录方式与已声明的凭据用途不符，请使用本次输入或更换配置")
+		return nil, badSource("登录方式与已声明的凭据用途不符，请使用本次输入或更换配置")
 	}
 	opts.Profile = name
 	if opts.ExpectedUsername == "" {
 		opts.ExpectedUsername = p.Username
 	}
-	return nil
+	opts.ExpectedCredential = &p.Credential
+	if opts.Method != ipgw.AuthMethodPassword || p.Credential.Provider == config.ProviderPrompt {
+		return nil, nil
+	}
+	return &storedLogin{name, p, a.Binding}, nil
 }
 
 type dashboardRequest struct {
@@ -129,6 +140,7 @@ func (s *Server) openUIDashboard(ctx context.Context, req dashboardRequest) (app
 	}
 	opts.Profile = name
 	opts.ExpectedUsername = src.Username
+	opts.ExpectedCredential = &src.Credential
 	if opts.BindIP == "" {
 		opts.BindIP = src.Network.BindIP
 	}

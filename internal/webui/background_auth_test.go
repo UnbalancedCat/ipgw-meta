@@ -124,10 +124,10 @@ func TestLocalPurposeIsolationAndRecovery(t *testing.T) {
 	if err != nil || second.bg.legacy || seen.Purpose != "key" || seen.Binding == before.Binding {
 		t.Fatal("new instance lost declaration", err)
 	}
-	if err := second.checkLoginPurpose(&app.LoginOptions{Method: ipgw.AuthMethodPassword}); err == nil {
+	if _, err := second.checkLoginPurpose(&app.LoginOptions{Method: ipgw.AuthMethodPassword}); err == nil {
 		t.Fatal("used Key as password")
 	}
-	if err := second.checkLoginPurpose(&app.LoginOptions{Method: ipgw.AuthMethodKey}); err != nil {
+	if _, err := second.checkLoginPurpose(&app.LoginOptions{Method: ipgw.AuthMethodKey}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := second.openUIDashboard(t.Context(), dashboardRequest{}); ipgw.CodeOf(err) != ipgw.CodeConfig {

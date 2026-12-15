@@ -27,6 +27,7 @@ type sourceDeclaration struct {
 }
 
 type authLedger struct {
+	Epoch   string                       `json:"epoch,omitempty"`
 	Version int                          `json:"version"`
 	Sources map[string]sourceDeclaration `json:"sources"`
 	Rules   map[string]ruleConsent       `json:"rules"`
@@ -95,15 +96,11 @@ func (b *backgroundAuth) transact(init bool, fn func(*authLedger) error) error {
 				}
 			}
 			b.legacy = true
-			state = authLedger{Version: 1, Sources: make(map[string]sourceDeclaration), Rules: make(map[string]ruleConsent)}
+			state = emptyLedger()
 		} else {
-			if json.Unmarshal(data, &state) != nil || state.Version != 1 || state.Sources == nil || state.Rules == nil {
+			var valid bool
+			if state, valid = parseLedger(data); !valid {
 				return nil, errAuthState
-			}
-			for _, src := range state.Sources {
-				if !validPurpose(src.Purpose) || src.Source == "" || src.Generation == "" && (src.Purpose != "unknown" || src.Rejected == 0) {
-					return nil, errAuthState
-				}
 			}
 		}
 		if err := fn(&state); err != nil {
@@ -144,7 +141,11 @@ func (d *authLedger) snapshot(name string, src config.Profile) authSnapshot {
 	if a.Source != k {
 		a = sourceDeclaration{Purpose: "unknown"}
 	}
-	return authSnapshot{Purpose: a.Purpose, Binding: digest(k, a.Purpose, a.Generation), Rejected: a.Rejected}
+	binding := digest(k, a.Purpose, a.Generation)
+	if d.Epoch != "" {
+		binding = digest(binding, d.Epoch)
+	}
+	return authSnapshot{Purpose: a.Purpose, Binding: binding, Rejected: a.Rejected}
 }
 func (b *backgroundAuth) snapshot(name string, src config.Profile) (snap authSnapshot, err error) {
 	if b == nil {

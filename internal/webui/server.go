@@ -216,6 +216,7 @@ func (s *Server) StartAndServe(ctx context.Context) error {
 }
 
 func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
+	defer s.closeHistory()
 	watchCtx, cancelWatch := context.WithCancel(ctx)
 	watchDone := make(chan struct{})
 	go func() {
@@ -286,6 +287,7 @@ func (s *Server) buildHandler() http.Handler {
 	mux.Handle("POST /api/v1/logout/all", s.requireAuth(http.HandlerFunc(s.handleLogoutAll)))
 
 	mux.Handle("GET /api/v1/profiles", s.requireAuth(http.HandlerFunc(s.handleProfilesList)))
+	mux.Handle("POST /api/v1/profiles/purpose/reset", s.requireAuth(http.HandlerFunc(s.handlePurposeReset)))
 	mux.Handle("POST /api/v1/profiles/purpose", s.requireAuth(http.HandlerFunc(s.handleProfilePurpose)))
 	mux.Handle("POST /api/v1/profiles", s.requireAuth(http.HandlerFunc(s.handleProfilesUpsert)))
 	mux.Handle("DELETE /api/v1/profiles/{name}", s.requireAuth(http.HandlerFunc(s.handleProfilesDelete)))

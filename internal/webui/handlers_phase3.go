@@ -521,7 +521,7 @@ func (s *Server) handleUpdateChangelog(w http.ResponseWriter, r *http.Request) {
 	lastSeen := strings.TrimSpace(s.stateStore.LastSeenVersion())
 	onlyCheck := strings.TrimSpace(r.URL.Query().Get("only_check")) == "1"
 
-	historyIntro := currentVersion == "ui-v0.1.17-beta" || currentVersion == "0.1.17-beta"
+	historyIntro := isHistoryIntro(currentVersion)
 	shouldShow := false
 	if isTrackableReleaseVersion(currentVersion) {
 		if lastSeen == "" && !historyIntro {

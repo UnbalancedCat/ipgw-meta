@@ -61,6 +61,8 @@ type LoginOptions struct {
 	SMSInteractions  ipgw.SMSInteractionHandler
 	ExpectedUsername string
 	Credentials      ipgw.CredentialProvider
+	// Optional pin for the source checked by the UI before service resolution.
+	ExpectedCredential *config.CredentialRef
 }
 
 type LogoutAllItem struct {
@@ -84,6 +86,8 @@ type DashboardOptions struct {
 	SMSInteractions  ipgw.SMSInteractionHandler
 	ExpectedUsername string
 	Credentials      ipgw.CredentialProvider
+	// Optional pin for the source checked by the UI before service resolution.
+	ExpectedCredential *config.CredentialRef
 }
 
 type DashboardSession interface {
@@ -227,6 +231,9 @@ func resolveLoginTarget(cfg *config.Config, options LoginOptions) (resolvedLogin
 	profile, name, err := resolveConfiguredLoginProfile(*cfg, options.Profile, options.ExpectedUsername)
 	if err != nil {
 		return resolvedLoginTarget{}, err
+	}
+	if options.ExpectedCredential != nil && profile.Credential != *options.ExpectedCredential {
+		return resolvedLoginTarget{}, fmt.Errorf("credential source changed before login")
 	}
 	return resolvedLoginTarget{ProfileName: name, Profile: profile, Credentials: options.Credentials}, nil
 }
@@ -410,11 +417,12 @@ func (s *Service) ListInterfaces(ctx context.Context) ([]ipgw.Interface, error) 
 
 func (s *Service) OpenDashboard(ctx context.Context, options DashboardOptions) (DashboardSession, error) {
 	loginOpts := LoginOptions{
-		RequestOptions:   options.RequestOptions,
-		Method:           options.Method,
-		Interactions:     options.Interactions,
-		ExpectedUsername: options.ExpectedUsername,
-		Credentials:      options.Credentials,
+		RequestOptions:     options.RequestOptions,
+		Method:             options.Method,
+		Interactions:       options.Interactions,
+		ExpectedUsername:   options.ExpectedUsername,
+		ExpectedCredential: options.ExpectedCredential,
+		Credentials:        options.Credentials,
 	}
 	var cfg *config.Config
 	if loginRequiresConfig(loginOpts) {

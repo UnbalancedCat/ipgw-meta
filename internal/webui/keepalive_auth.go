@@ -332,16 +332,8 @@ func (m *KeepAliveManager) loginTarget(ctx context.Context, rule KeepAliveRule, 
 		if credential.Password == "" {
 			return ipgw.LoginResult{}, errNoSilentSwitch
 		}
-		defer func() { credential = ipgw.Credential{} }()
-		login.Credentials = ipgw.CredentialProviderFunc(func(_ context.Context, req ipgw.CredentialRequest) (ipgw.Credential, error) {
-			if req.Username != t.src.Username || req.Purpose != ipgw.CredentialPurposeLogin {
-				return ipgw.Credential{}, errAuthorizationChanged
-			}
-			if err := check(); err != nil {
-				return ipgw.Credential{}, err
-			}
-			return credential, nil
-		})
+		provider.prefetched = &credential
+		defer func() { credential = ipgw.Credential{}; provider.prefetched = nil }()
 	}
 	if err := check(); err != nil {
 		return ipgw.LoginResult{}, err

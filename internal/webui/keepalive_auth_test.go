@@ -167,6 +167,8 @@ func TestKeepAliveSwitchPreflight(t *testing.T) {
 		{"IP changed", 1, 1, false},
 		{"source changed", 1, 1, false},
 		{"new session after offline", 0, 1, false},
+		{"revoked after guard", 1, 1, false},
+		{"rejected after guard", 1, 1, false},
 		{"confirmed", 1, 1, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -210,6 +212,20 @@ func TestKeepAliveSwitchPreflight(t *testing.T) {
 				if err := switchguard.BeforeLogout(ctx, name, addr); err != nil {
 					return ipgw.LoginResult{}, err
 				}
+				if tc.name == "revoked after guard" || tc.name == "rejected after guard" {
+					if tc.name == "revoked after guard" {
+						delete(store.cfg.Profiles, "campus")
+					} else {
+						rejection := &ipgw.Error{Code: ipgw.CodeAuthentication}
+						rejection.Details.HelpID = ipgw.HelpIDCASCredentials
+						m.bg.recordFailure("campus", src, rejection)
+					}
+					cred, err := opts.Credentials.Credential(ctx, ipgw.CredentialRequest{Username: src.Username, Purpose: ipgw.CredentialPurposeLogin})
+					if err == nil || cred.Password != "" {
+						t.Fatal("stale prefetch reused")
+					}
+					return ipgw.LoginResult{}, &ipgw.Error{Code: ipgw.CodeConfig}
+				}
 				if !tc.success {
 					t.Fatal("unverified switch reached logout")
 				}
@@ -220,6 +236,9 @@ func TestKeepAliveSwitchPreflight(t *testing.T) {
 			}
 			w := m.workers[r.ID]
 			m.runRuleOnce(t.Context(), w, w.rule)
+			if pause := m.Snapshot().Rules[0].PauseReason; tc.name == "revoked after guard" && pause != "reauthorize" || tc.name == "rejected after guard" && pause != "credentials_rejected" {
+				t.Fatal("lost prefetch failure", pause)
+			}
 			if gw.loginCalls != tc.logins || int(k.calls.Load()) != tc.reads || (m.Snapshot().OnlineCount == 1) != tc.success {
 				t.Fatalf("calls=%d reads=%d state=%v", gw.loginCalls, k.calls.Load(), m.Snapshot().State)
 			}

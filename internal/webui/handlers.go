@@ -134,6 +134,8 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 		"secure_credential_transport": s.isSecureTransport(r),
 		"desktop_mode":                s.opts.Window != nil,
 		"keyring_sync":                s.bg.desktopKeyring,
+		"dev_version":                 DevUIVersion,
+		"history_intro":               isHistoryIntro(s.opts.Version),
 		"version":                     s.opts.Version,
 		"core_version":                s.opts.CoreVersion,
 	}
@@ -395,12 +397,16 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.checkLoginPurpose(&loginOpts); err != nil {
+	source, err := s.checkLoginPurpose(&loginOpts)
+	if err != nil {
 		writeErrorJSON(w, http.StatusBadRequest, "config", err.Error(), false)
 		return
 	}
 	res, err := s.opts.Gateway.Login(r.Context(), loginOpts)
 	if err != nil {
+		if source != nil {
+			s.bg.recordFailure(source.name, source.profile, err, source.binding)
+		}
 		st, code, msg, retryable := httpStatusForError(err)
 		s.broker.RecordActivity("login", "failed", code, msg)
 		writeErrorJSON(w, st, code, msg, retryable)
@@ -584,10 +590,15 @@ func (s *Server) handleProfilesList(w http.ResponseWriter, _ *http.Request) {
 			IsDefault:  name == cfg.DefaultProfile,
 		}})
 	}
-	writeOKJSON(w, http.StatusOK, map[string]any{
-		"default_profile": cfg.DefaultProfile,
-		"profiles":        items,
-	})
+	result := map[string]any{"default_profile": cfg.DefaultProfile, "profiles": items}
+	if e != nil {
+		recovery, _ := s.bg.recoverLedger("")
+		if recovery.State == "" {
+			recovery.State = "unavailable"
+		}
+		result["auth_recovery"] = recovery
+	}
+	writeOKJSON(w, http.StatusOK, result)
 }
 
 func (s *Server) handleProfilesUpsert(w http.ResponseWriter, r *http.Request) {

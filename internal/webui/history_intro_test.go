@@ -58,7 +58,7 @@ func TestDevPreviewScopeAndUpdateCheck(t *testing.T) {
 func TestHistoryReleaseIntroOffline(t *testing.T) {
 	for _, seen := range []string{"", "ui-v0.1.16-beta"} {
 		s := testBillServer(t, t.TempDir(), newFakeStore(), &fakeGateway{})
-		s.opts.Version = "ui-v0.1.17-beta"
+		s.opts.Version = "ui-v0.2.0-beta"
 		s.opts.UIReleasesURL = "invalid"
 		if e := s.stateStore.SetLastSeenVersion(seen); e != nil {
 			t.Fatal(e)
