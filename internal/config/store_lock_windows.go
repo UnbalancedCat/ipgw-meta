@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -109,20 +110,33 @@ func OpenPrivateLockFile(path string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	h, err := windows.CreateFile(name,
-		windows.GENERIC_READ|windows.GENERIC_WRITE|windows.READ_CONTROL|windows.WRITE_DAC,
-		share, nil, windows.OPEN_ALWAYS, windows.FILE_ATTRIBUTE_NORMAL|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return nil, err
 	}
-	if err := verifySharedLock(h); err != nil {
+	// An elevated token may default to Administrators as owner. Set the
+	// user and a protected, user-only DACL in the create operation itself.
+	// OPEN_ALWAYS ignores these attributes when opening an existing lock.
+	sid := user.User.Sid.String()
+	sd, err := windows.SecurityDescriptorFromString("O:" + sid + "D:P(A;;FA;;;" + sid + ")")
+	if err != nil {
+		return nil, err
+	}
+	sa := windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}
+	h, err := windows.CreateFile(name,
+		windows.GENERIC_READ|windows.GENERIC_WRITE|windows.READ_CONTROL|windows.WRITE_DAC,
+		share, &sa, windows.OPEN_ALWAYS, windows.FILE_ATTRIBUTE_NORMAL|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return nil, err
+	}
+	if err := verifySharedLock(h, user.User.Sid); err != nil {
 		windows.CloseHandle(h)
 		return nil, err
 	}
 	return os.NewFile(uintptr(h), path), nil
 }
 
-func verifySharedLock(h windows.Handle) error {
+func verifySharedLock(h windows.Handle, user *windows.SID) error {
 	if err := validateWindowsStoreHandle(h, false, "shared lock"); err != nil {
 		return err
 	}
@@ -137,22 +151,25 @@ func verifySharedLock(h windows.Handle) error {
 	if err != nil {
 		return err
 	}
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil {
-		return err
-	}
-	owner, _, err := sd.Owner()
-	if err != nil || owner == nil || !owner.Equals(user.User.Sid) {
-		return os.ErrPermission
-	}
 	control, _, err := sd.Control()
 	if err != nil {
 		return err
 	}
+	owner, _, err := sd.Owner()
+	if err != nil || owner == nil {
+		return os.ErrPermission
+	}
+	if control&windows.SE_DACL_PROTECTED != 0 && owner.Equals(user) {
+		return validateRestrictedPasswordDACL(h)
+	}
+	// Only accept legacy inherited or Administrators-owned files with
+	// the exact user-only grant inherited from our verified directory.
+	// Never rewrite an unfamiliar DACL to make it pass validation.
+	if !legacyPrivateLock(sd, user) {
+		return os.ErrPermission
+	}
 	if control&windows.SE_DACL_PROTECTED == 0 {
-		// New files and earlier builds inherit from the private directory.
-		// Protect that handle directly, without reopening or replacing the file.
-		acl, err := userOnlyACL(user.User.Sid, windows.NO_INHERITANCE)
+		acl, err := userOnlyACL(user, windows.NO_INHERITANCE)
 		if err != nil {
 			return err
 		}
@@ -162,4 +179,24 @@ func verifySharedLock(h windows.Handle) error {
 		}
 	}
 	return validateRestrictedPasswordDACL(h)
+}
+
+func legacyPrivateLock(sd *windows.SECURITY_DESCRIPTOR, user *windows.SID) bool {
+	owner, _, err := sd.Owner()
+	if err != nil || owner == nil || !(owner.Equals(user) || owner.IsWellKnown(windows.WinBuiltinAdministratorsSid)) {
+		return false
+	}
+	dacl, defaulted, err := sd.DACL()
+	if err != nil || dacl == nil || defaulted || dacl.AceCount != 1 {
+		return false
+	}
+	var ace *windows.ACCESS_ALLOWED_ACE
+	if windows.GetAce(dacl, 0, &ace) != nil || ace == nil || ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE ||
+		ace.Header.AceFlags & ^uint8(windows.INHERITED_ACE) != 0 ||
+		int(ace.Header.AceSize) != int(unsafe.Offsetof(ace.SidStart))+user.Len() {
+		return false
+	}
+	const fileAll windows.ACCESS_MASK = windows.STANDARD_RIGHTS_REQUIRED | windows.SYNCHRONIZE | 0x1ff
+	sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+	return (ace.Mask == fileAll || ace.Mask == windows.GENERIC_ALL) && sid.IsValid() && sid.Equals(user)
 }

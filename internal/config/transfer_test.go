@@ -176,3 +176,13 @@ func TestSkippedImportStillChecksPreviewWithoutPublishing(t *testing.T) {
 		})
 	}
 }
+
+func TestApplyImportMissingPlan(t *testing.T) {
+	store := Store{Path: filepath.Join(t.TempDir(), "missing", "config.yaml")}
+	if err := store.ApplyImport(t.Context(), nil); !errors.Is(err, ErrImportPending) {
+		t.Fatalf("ApplyImport(nil) error = %v, want ErrImportPending", err)
+	}
+	if _, err := os.Stat(filepath.Dir(store.Path)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing plan should not touch destination, stat error = %v", err)
+	}
+}

@@ -239,7 +239,7 @@ func (s *Store) PreviewImport(path string, skip bool, bindings map[string]Creden
 }
 
 func (s *Store) ApplyImport(ctx context.Context, p *ImportPlan) error {
-	if !p.report.Ready {
+	if p == nil || !p.report.Ready {
 		return ErrImportPending
 	}
 	if err := ctx.Err(); err != nil {

@@ -191,3 +191,90 @@ func TestSharedLockWindowsProtectsInheritedAndRejectsBroadDACL(t *testing.T) {
 		t.Fatal("accepted a broad lock DACL")
 	}
 }
+
+func TestSharedLockWindowsCreationAndReuse(t *testing.T) {
+	dir := t.TempDir()
+	if err := RestrictPrivateDirectory(dir); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "routes.lock")
+	first, err := OpenPrivateLockFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	assertCurrentUserOnlyACL(t, path, false)
+	sd, err := windows.GetSecurityInfo(windows.Handle(first.Fd()), windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if owner, _, err := sd.Owner(); err != nil || owner == nil || !owner.Equals(user.User.Sid) {
+		t.Fatalf("new lock owner is not the current user (elevated=%t)", windows.GetCurrentProcessToken().IsElevated())
+	}
+	const exclusive = windows.LOCKFILE_EXCLUSIVE_LOCK | windows.LOCKFILE_FAIL_IMMEDIATELY
+	if err := windows.LockFileEx(windows.Handle(first.Fd()), exclusive, 0, 1, 0, &windows.Overlapped{}); err != nil {
+		t.Fatal(err)
+	}
+	second, err := OpenPrivateLockFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	if err := windows.LockFileEx(windows.Handle(second.Fd()), exclusive, 0, 1, 0, &windows.Overlapped{}); err != windows.ERROR_LOCK_VIOLATION {
+		t.Fatalf("second acquisition of live lock = %v", err)
+	}
+}
+
+func TestLegacyPrivateLockWindows(t *testing.T) {
+	u, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := u.User.Sid
+	sid := user.String()
+	for _, tc := range []struct {
+		name, descriptor string
+		want             bool
+	}{
+		{"user inherited", "O:" + sid + "D:AI(A;ID;FA;;;" + sid + ")", true},
+		{"elevated inherited", "O:BAD:AI(A;ID;FA;;;" + sid + ")", true},
+		{"elevated protected", "O:BAD:P(A;;FA;;;" + sid + ")", true},
+		{"unrelated owner", "O:SYD:P(A;;FA;;;" + sid + ")", false},
+		{"group only", "O:BAD:P(A;;FA;;;BA)", false},
+		{"partial grant", "O:BAD:P(A;;FR;;;" + sid + ")", false},
+		{"inherited broad", "O:" + sid + "D:AI(A;ID;FA;;;" + sid + ")(A;ID;FR;;;WD)", false},
+		{"elevated broad", "O:BAD:P(A;;FA;;;" + sid + ")(A;;FR;;;WD)", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sd, err := windows.SecurityDescriptorFromString(tc.descriptor)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := legacyPrivateLock(sd, user); got != tc.want {
+				t.Fatalf("legacyPrivateLock = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSharedLockWindowsRejectsHardLink(t *testing.T) {
+	dir := t.TempDir()
+	if err := RestrictPrivateDirectory(dir); err != nil {
+		t.Fatal(err)
+	}
+	target, path := filepath.Join(dir, "other"), filepath.Join(dir, "routes.lock")
+	if err := os.WriteFile(target, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(target, path); err != nil {
+		t.Skipf("hard links unavailable: %v", err)
+	}
+	if f, err := OpenPrivateLockFile(path); err == nil {
+		f.Close()
+		t.Fatal("accepted lock with multiple hard links")
+	}
+}
