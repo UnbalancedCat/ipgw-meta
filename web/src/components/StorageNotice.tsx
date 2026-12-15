@@ -24,10 +24,14 @@ export function StorageNotice({ vault }: { vault: Vault }) {
   return (
     <div className="text-sm space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <span role="alert" className="flex-1 min-w-44 text-amber-700 dark:text-amber-300">
-          {vault.warning || (temporary && "历史存储不可用，当前仅支持临时查询。")}
-          {vault.readError}
-        </span>
+        <div className="flex-1 min-w-44 space-y-1">
+          {(temporary || vault.warning) && (
+            <p role="status" className="text-amber-700 dark:text-amber-300">
+              {vault.warning || "历史存储不可用，当前仅支持临时查询。"}
+            </p>
+          )}
+          {vault.readError && <p role="alert" className="text-destructive">{vault.readError}</p>}
+        </div>
         {vault.readError && (
           <Button variant="outline" size="sm" disabled={busy} onClick={vault.reload}>重试读取</Button>
         )}
@@ -37,11 +41,12 @@ export function StorageNotice({ vault }: { vault: Vault }) {
           </Button>
         )}
       </div>
-      {temporary && error && <p role="alert">{error}</p>}
+      {temporary && error && <p role="alert" className="text-destructive">{error}</p>}
       {temporary && confirming && (
         <Sheet title="重试历史存储？" close={() => confirm(false)}>
-          <p>恢复成功会停止此服务中正在进行的临时拉取，清除所有窗口的临时记录。需要保留的数据请先导出。</p>
-          <p>已保存的历史会重新载入。临时记录不会自动补存，可在恢复后重新拉取。</p>
+          <p>恢复成功后，所有窗口未完成的临时拉取都会停止。需要时请重新拉取。</p>
+          <p>已收到的记录仅留在各自窗口，不会自动保存。关闭窗口、退出会话、服务重启或记录满 24 小时后将失效。</p>
+          <p>重要记录请先在各窗口的「设置与安全 → 账单与历史」中按账号导出 ZIP。</p>
           <div className="flex justify-end gap-2">
             <Button variant="outline" size="sm" onClick={() => confirm(false)}>取消</Button>
             <Button size="sm" onClick={() => void retry()}>确认重试</Button>

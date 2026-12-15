@@ -121,10 +121,10 @@ export function OneTimeLoginDialog({
                 type="button"
                 onClick={() => {setActiveMode(k); setSecret(""); setRemember(false);}}
                 disabled={!canSaveSecret && (k === "password" || k === "key")}
-                className={`rounded-md py-1 font-medium transition-colors cursor-pointer ${
+                className={`rounded-md py-1 font-medium transition-colors enabled:cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
                   activeMode === k
                     ? "bg-card text-foreground shadow-2xs"
-                    : "text-muted-foreground hover:text-foreground"
+                    : "text-muted-foreground enabled:hover:text-foreground"
                 }`}
               >
                 {label}

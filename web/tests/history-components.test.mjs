@@ -31,6 +31,8 @@ test("temporary storage is recoverable, busy reads and cleanup warnings stay dis
   const Notice = await component("StorageNotice");
   const notice = (vault) => render(Notice, { vault });
   assert.match(notice({ storage: "temporary" }), /重试存储/);
+  const combined = notice({ storage: "temporary", readError: "存储繁忙", warning: "无法访问" });
+  assert.match(combined, /无法访问<\/p><p role="alert" class="text-destructive">存储繁忙/);
   const busy = notice({ storage: "ready", readError: "存储繁忙" });
   assert.match(busy, /重试读取/);
   assert.doesNotMatch(busy, /重试存储/);
@@ -50,6 +52,19 @@ test("history settings wait for the index and keep the account visible during a 
   assert.match(busy, /重试读取/);
   assert.match(busy, /已保存 6 条/);
   assert.match(busy, /流量对比/);
+  const temporary = view({ ...base, accounts: { a: account }, list: [account], storage: "temporary" });
+  assert.match(temporary, /仅当前窗口/);
+  assert.match(temporary, /<button class="v-btn">导出 ZIP<\/button>/);
+  assert.doesNotMatch(temporary, /管理数据|清空全部|导入 ZIP/);
+  assert.match(temporary, /<button(?=[^>]*aria-label="全部持久保存")[^>]*disabled/);
+  assert.match(temporary, /<button(?=[^>]*aria-label="自动同步")[^>]*disabled/);
+  account.policy = { ...account.policy, auto: true, pause: "paused", pause_reason: "lock_unavailable", profile: "profile" };
+  const locked = render(HistorySettings, {
+    vault: { ...base, accounts: { a: account }, list: [account], storage: "ready" },
+    profiles: [{ name: "profile", username: "sample", credential: { provider: "env" }, purpose: "password" }],
+  });
+  assert.match(locked, /自动同步未能启动/);
+  assert.match(locked, /重试同步/);
 });
 
 test("payment chart keeps uncovered months empty and zeroes have no bar markers", async () => {
@@ -67,6 +82,9 @@ test("plain LAN login explains disabled secrets and the profile form asks for fr
   const Login = await component("OneTimeLoginDialog");
   const props = { open: true, mode: "password", canSaveSecret: false };
   assert.match(render(Login, props), /HTTPS 或本机回环地址/);
+  const blocked = render(Login, { ...props, allowModeSwitch: true });
+  assert.equal(blocked.match(/<button[^>]+disabled=""[^>]+disabled:opacity-50[^>]*>(账密|Key)<\/button>/g)?.length, 2);
+  assert.match(blocked, /<input[^>]*disabled:opacity-50[^>]*disabled=""/);
   assert.doesNotMatch(render(Login, { ...props, canSaveSecret: true }), /HTTPS 或本机回环地址/);
   const Edit = await component("ProfileEditDialog");
   const form = render(Edit, { open: true, interfaces: [], profile: null, secureTransport: true });
@@ -98,4 +116,62 @@ test("reset sends only the inspected revision and explicit confirmation", async 
     return Response.json({ ok: true, data: { reset: true } });
   });
   assert.deepEqual(await api.resetProfilePurposes("current"), { reset: true });
+});
+
+test("history downloads reuse API errors, same-origin headers and current window", async (t) => {
+  const state = await vite.ssrLoadModule("/src/lib/api.ts");
+  const { download } = await vite.ssrLoadModule("/src/lib/vault.ts");
+  const windowID = state.historyWindow;
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    assert.equal(path, "/api/v1/account/history/export");
+    assert.equal(options.credentials, "same-origin");
+    assert.equal(options.headers["X-History-Window"], windowID);
+    return Response.json({ ok: false, error: { code: "storage_busy", message: "服务繁忙", retryable: true } }, { status: 503 });
+  });
+  for (const action of ["archive", "csv", "redacted"]) {
+    await assert.rejects(download({ id: "a" }, action), {
+      code: "storage_busy", message: "服务繁忙", retryable: true, status: 503,
+    });
+  }
+  assert.equal(state.historyWindow, windowID);
+});
+
+test("expired downloads rotate once and stale replies cannot affect a new session", async (t) => {
+  const state = await vite.ssrLoadModule("/src/lib/api.ts");
+  const { download } = await vite.ssrLoadModule("/src/lib/vault.ts");
+  const previousWindow = globalThis.window;
+  globalThis.window = new EventTarget();
+  t.after(() => {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  });
+  let ended = 0;
+  window.addEventListener("ipgw-session-ended", () => ended++);
+  const unauthorized = () => Response.json({ ok: false, error: { code: "unauthorized" } }, { status: 401 });
+  let respond;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url.endsWith("/auth/session")) {
+      return Response.json({ ok: true, data: { authenticated: options.method === "POST" } });
+    }
+    if (url === "/late") return new Promise((resolve) => { respond = resolve; });
+    return unauthorized();
+  });
+  const initial = state.historyWindow;
+  const late = state.request("/late");
+  await assert.rejects(download({ id: "a" }, "archive"), { status: 401, code: "unauthorized" });
+  assert.equal(ended, 1);
+  const expired = state.historyWindow;
+  assert.notEqual(expired, initial);
+  await state.api.loginSession("");
+  const renewed = state.historyWindow;
+  assert.notEqual(renewed, expired);
+  respond(unauthorized());
+  await assert.rejects(late, { code: "session_changed" });
+  assert.equal(ended, 1);
+  assert.equal(state.historyWindow, renewed);
+  const staleFile = state.requestBlob("/late", {});
+  await state.api.logoutSession();
+  assert.notEqual(state.historyWindow, renewed);
+  respond(new Response(new Blob([])));
+  await assert.rejects(staleFile, { code: "session_changed" });
 });

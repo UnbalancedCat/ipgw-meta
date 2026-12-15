@@ -427,22 +427,35 @@ export class ApiError extends Error {
   }
 }
 
-const newHistoryWindow = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), b=>b.toString(16).padStart(2,"0")).join("");
+const newHistoryWindow = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => b.toString(16).padStart(2, "0")).join("");
 export let historyWindow = newHistoryWindow();
-export function renewHistoryWindow(){historyWindow=newHistoryWindow()}
-export async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
+export function renewHistoryWindow() {
+  historyWindow = newHistoryWindow();
+}
+
+function send(path: string, init: RequestInit | undefined, session: string) {
+  return fetch(path, {
     credentials: "same-origin",
     ...init,
     headers: {
       "Content-Type": "application/json",
-      "X-History-Window": historyWindow,
+      "X-History-Window": session,
       ...(init?.headers ?? {}),
     },
   });
+}
 
+function requireCurrentSession(session: string) {
+  if (session !== historyWindow) throw new ApiError("session_changed", "管理会话已变化，请重试", 0);
+}
+
+async function readEnvelope<T>(res: Response, session: string): Promise<T> {
   const body = (await res.json().catch(() => null)) as ApiEnvelope<T> | null;
+  // A late response from an expired window must never end the new session.
+  requireCurrentSession(session);
   if (res.status === 401 && body?.error?.code === "unauthorized") {
+    renewHistoryWindow();
     window.dispatchEvent(new Event("ipgw-session-ended"));
   }
   if (!res.ok || !body?.ok) {
@@ -456,18 +469,30 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body.data as T;
 }
 
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const session = historyWindow;
+  return readEnvelope<T>(await send(path, init, session), session);
+}
+
+export async function requestBlob(path: string, init: RequestInit): Promise<Blob> {
+  const session = historyWindow;
+  const response = await send(path, init, session);
+  if (!response.ok) return readEnvelope<never>(response, session);
+  const blob = await response.blob();
+  requireCurrentSession(session);
+  return blob;
+}
+
+async function changeSession(init: RequestInit) {
+  const result = await request<{ authenticated: boolean }>("/api/v1/auth/session", init);
+  renewHistoryWindow();
+  return result;
+}
+
 export const api = {
   authStatus: () => request<AuthStatus>("/api/v1/auth/status"),
-  loginSession: (token: string) =>
-    request<{ authenticated: boolean }>("/api/v1/auth/session", {
-      method: "POST",
-      body: JSON.stringify({ token }),
-    }),
-  logoutSession: () =>
-    request<{ authenticated: boolean }>("/api/v1/auth/session", {
-      method: "DELETE",
-    }),
-
+  loginSession: (token: string) => changeSession({ method: "POST", body: JSON.stringify({ token }) }),
+  logoutSession: () => changeSession({ method: "DELETE" }),
   status: (profile?: string) => {
     const q = profile ? `?profile=${encodeURIComponent(profile)}` : "";
     return request<GatewayStatus>(`/api/v1/status${q}`);

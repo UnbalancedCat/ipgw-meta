@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { trackProgress, watchHistory } from "./historyProgress";
-import { ApiError, request, historyWindow, renewHistoryWindow, type ProfileItem } from "./api";
+import { ApiError, request, requestBlob, historyWindow, renewHistoryWindow, type ProfileItem } from "./api";
 
 export const categories = {
   usage: "上网明细",
@@ -106,14 +106,12 @@ export function postHistory<T>(op: string, x: Account, payload: object = {}) {
   });
 }
 export async function download(x: Account, action: string, filter: Partial<Filter> = {}) {
-  const r = await fetch(root + "export", {
+  const blob = await requestBlob(root + "export", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-History-Window": historyWindow },
     body: JSON.stringify({ account: x.id, action, filter }),
   });
-  if (!r.ok) throw new Error("导出失败，请缩小范围重试");
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(await r.blob());
+  a.href = URL.createObjectURL(blob);
   a.download =
     action === "archive"
       ? "ipgw-history.zip"
@@ -151,6 +149,7 @@ export function useVault(
   const [epoch, advance] = useState(0);
   const [loading, setLoading] = useState(true);
   const requestID = useRef(0);
+  const storage = useRef(empty.storage);
   const progress = useRef(trackProgress());
   const profileID = JSON.stringify(profiles.map((p) => [p.name, p.username, p.binding, p.is_default]));
   const session = historyWindow;
@@ -159,20 +158,28 @@ export function useVault(
     const id = ++requestID.current;
     try {
       const result = await request<Index>(root + "accounts");
-      if (id !== requestID.current) return;
+      if (id !== requestID.current || session !== historyWindow) return;
+      // A local retry and another window's SSE event may both trigger a reload.
+      // Announce only the first confirmed transition, whichever request wins.
+      if (storage.current === "temporary" && result.storage === "ready") {
+        notify("info", "历史存储已恢复。未完成的临时拉取已停止，需要时请重新拉取。");
+      }
+      storage.current = result.storage;
       setIndex(result);
       setReadError("");
       advance((i) => i + 1);
+      return result.storage;
     } catch (e) {
-      if (id === requestID.current)
+      if (id === requestID.current && session === historyWindow)
         setReadError(e instanceof ApiError ? e.message : "读取历史失败，请重试");
     } finally {
       if (id === requestID.current) setLoading(false);
     }
-  }, [active, session]);
+  }, [active, session, notify]);
   useLayoutEffect(() => {
     // Only a new management session clears the previous snapshot. Profile
     // metadata can change in place while a comparison or filter is open.
+    storage.current = empty.storage;
     setIndex(empty);
     setReadError("");
     setLoading(active);
@@ -221,8 +228,9 @@ export function useVault(
     await request(root + "retry-storage", { method: "POST", body: "{}" });
     if (session !== historyWindow) return;
     window.dispatchEvent(new Event("history-progress"));
-    await reload();
-    notify("info", "存储已恢复，请按需重新拉取历史。");
+    if (await reload() === "temporary") {
+      throw new Error("历史存储仍不可用，请检查服务端存储目录和权限。");
+    }
   }
   return {
     ...index,

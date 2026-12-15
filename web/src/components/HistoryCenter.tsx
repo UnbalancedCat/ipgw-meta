@@ -95,19 +95,18 @@ function AccountHistory({
 }: Props & { x: Account; profile: ProfileItem }) {
   const [action, setAction] = useState<"full" | "refresh" | null>(null);
   const [scope, setScope] = useState("all");
-  const [error, setError] = useState("");
+  const [failure, setFailure] = useState<{ message: string; full: boolean; scope: string }>();
   const [busy, setBusy] = useState(false);
   const job = vault.jobs[x.id];
   const running = job?.state === "running";
   const kind = view.kind;
-  function open(full: boolean) {
-    setError("");
-    setScope(full ? "all" : kind);
+  function open(full: boolean, selected = full ? "all" : kind) {
+    setFailure(undefined);
+    setScope(selected);
     setAction(full ? "full" : "refresh");
   }
   async function run(password?: string, remember?: boolean) {
     setBusy(true);
-    setError("");
     try {
       if (remember) await declarePassword(profile);
       await vault.sync(remember ? await afterDeclaration(x) : x, {
@@ -118,7 +117,7 @@ function AccountHistory({
         full: action === "full",
       });
     } catch (e) {
-      setError(errorText(e));
+      setFailure({ message: errorText(e), full: action === "full", scope });
     } finally {
       setBusy(false);
     }
@@ -212,10 +211,10 @@ function AccountHistory({
           />
         </Sheet>
       )}
-      {error && (
-        <Sheet title="未能启动同步" close={() => setError("")}>
-          <p role="alert">{error}</p>
-          <Button onClick={() => open(false)}>重试</Button>
+      {failure && (
+        <Sheet title="未能启动同步" close={() => setFailure(undefined)}>
+          <p role="alert">{failure.message}</p>
+          <Button onClick={() => open(failure.full, failure.scope)}>重试</Button>
         </Sheet>
       )}
       <HistoryView key={kind} x={x} vault={vault} view={view} change={change} memory={memory} />

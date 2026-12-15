@@ -68,6 +68,7 @@ const pauseMessages: Record<string, string> = {
   credential_unavailable: "无法读取凭据，请检查账号配置及本机存储。",
   credentials_rejected: "统一认证拒绝了账号或凭据，请核对账号和 CAS 密码。",
   authorization_changed: "授权已变化，请确认配置后重新授权。",
+  lock_unavailable: "设置已保存，自动同步未能启动。请检查本机锁目录的权限和可用空间后重试。",
 };
 
 export function pauseGuidance(reason?: string) {

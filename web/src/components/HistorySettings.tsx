@@ -172,12 +172,15 @@ function Editor({
     title?: string;
     initial?: Retention;
     declaration?: string;
+    exportOnly?: boolean;
   }>();
   const [error, fail] = useState("");
   const selected = Object.keys(months).length;
   const input = useRef<HTMLInputElement>(null);
   const saved = Object.keys(p.months).length;
-  const locked = busy || vault.storage === "temporary" || !!vault.readError;
+  const temporary = vault.storage === "temporary";
+  const unavailable = busy || !!vault.readError;
+  const locked = unavailable || temporary;
   const changed = historyKinds.some((k) => p.months[k] !== months[k]);
   const additions = historyKinds.filter((k) => p.months[k] == null && months[k] != null);
   const removed = historyKinds.filter(
@@ -328,6 +331,14 @@ function Editor({
           show("本机历史设置已更新");
         },
       });
+    });
+  }
+  function exportArchive() {
+    ask({
+      exportOnly: true,
+      text: (temporary ? "仅导出当前窗口中此账号的临时记录？" : "导出本机和当前窗口中此账号的完整历史？") +
+        "ZIP 包包含私人信息，未加密，请妥善保管。",
+      run: () => download(x, "archive"),
     });
   }
   function importFile(file: File) {
@@ -557,73 +568,75 @@ function Editor({
       )}
       <div className={row}>
         <span className="text-muted-foreground mr-auto">
-          已保存 {x.count} 条{x.reduced > 0 ? " · 旧版趋势 " + x.reduced + " 笔" : ""}
+          {temporary ? "仅当前窗口" : `已保存 ${x.count} 条`}{x.reduced > 0 ? " · 旧版趋势 " + x.reduced + " 笔" : ""}
         </span>
         <button className="v-btn" onClick={openTool}>
           <GitCompare size={15} />
           流量对比
         </button>
-        <Menu
-          label="管理数据"
-          button={
-            <>
-              管理数据 <ChevronDown size={14} />
-            </>
-          }
-          disabled={locked}
-        >
-          {(close) => (
-            <>
-              <button
-                onClick={() => {
-                  close();
-                  ask({
-                    text: "导出本机和当前窗口的完整历史？ZIP 包包含私人信息，未加密，请妥善保管。",
-                    run: () => download(x, "archive"),
-                  });
-                }}
-              >
-                导出 ZIP
-              </button>
-              {!p.archived && (
+        {temporary ? (
+          <button className="v-btn" disabled={unavailable} onClick={exportArchive}>导出 ZIP</button>
+        ) : (
+          <Menu
+            label="管理数据"
+            button={
+              <>
+                管理数据 <ChevronDown size={14} />
+              </>
+            }
+            disabled={locked}
+          >
+            {(close) => (
+              <>
                 <button
-                  disabled={!saved || remote}
                   onClick={() => {
                     close();
-                    input.current?.click();
+                    exportArchive();
                   }}
                 >
-                  导入 ZIP
+                  导出 ZIP
                 </button>
-              )}
-              {!p.archived &&
-                historyKinds
-                  .filter((k) => p.months[k] != null || (k === "bills" && x.reduced))
-                  .map((k) => (
-                    <button
-                      key={k}
-                      onClick={() => {
-                        close();
-                        clear(k);
-                      }}
-                    >
-                      清空{historyLabels[k]}
-                    </button>
-                  ))}
-              <button
-                className="text-destructive"
-                onClick={() => {
-                  close();
-                  if (p.archived) update("delete", "永久删除 " + x.user + " 的归档历史？");
-                  else clear();
-                }}
-              >
-                {p.archived ? "删除归档" : "清空全部"}
-              </button>
-            </>
-          )}
-        </Menu>
+                {!p.archived && (
+                  <button
+                    disabled={!saved || remote}
+                    onClick={() => {
+                      close();
+                      input.current?.click();
+                    }}
+                  >
+                    导入 ZIP
+                  </button>
+                )}
+                {!p.archived &&
+                  historyKinds
+                    .filter((k) => p.months[k] != null || (k === "bills" && x.reduced))
+                    .map((k) => (
+                      <button
+                        key={k}
+                        onClick={() => {
+                          close();
+                          clear(k);
+                        }}
+                      >
+                        清空{historyLabels[k]}
+                      </button>
+                    ))}
+                <button
+                  className="text-destructive"
+                  onClick={() => {
+                    close();
+                    if (p.archived) update("delete", "永久删除 " + x.user + " 的归档历史？");
+                    else clear();
+                  }}
+                >
+                  {p.archived ? "删除归档" : "清空全部"}
+                </button>
+              </>
+            )}
+          </Menu>
+        )}
         <input
+          disabled={locked}
           ref={input}
           type="file"
           accept=".zip"
@@ -708,7 +721,7 @@ function Editor({
             </button>
             <button
               className="v-btn primary"
-              disabled={locked || (!!confirm.declaration && !declared)}
+              disabled={(confirm.exportOnly ? unavailable : locked) || (!!confirm.declaration && !declared)}
               onClick={() => {
                 ask(undefined);
                 void run(confirm.run);

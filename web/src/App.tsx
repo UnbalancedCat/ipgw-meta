@@ -186,6 +186,7 @@ export default function App() {
   const [status, setStatus] = useState<GatewayStatus | null>(null);
   const [statusError, setStatusError] = useState<string>("");
   const [authRecovery, setAuthRecovery] = useState<AuthRecovery>();
+  const coreRequest = useRef(0);
   const profileRequest = useRef(0);
   const [profiles, setProfiles] = useState<ProfileItem[]>([]);
   const [selectedProfile, setSelectedProfile] = useState("");
@@ -399,6 +400,7 @@ export default function App() {
   }, [auth?.authenticated, auth?.desktop_mode, tab]);
 
   const loadCoreData = useCallback(async () => {
+    const core = ++coreRequest.current;
     const request = ++profileRequest.current;
     const prefsRevision = prefsEventRevision.current;
     // Window controls also need the platform when profile or gateway data is unavailable.
@@ -420,13 +422,16 @@ export default function App() {
         api.listInterfaces().catch(() => ({ interfaces: [] as NetworkInterface[] })),
         api.getLogs().catch(() => null),
       ]);
-      if (request !== profileRequest.current) return;
-      setAuthRecovery(profRes.auth_recovery);
-      setProfiles(profRes.profiles);
-      setSelectedProfile((cur) => {
-        if (!followDefault.current && cur && profRes.profiles.some((p) => p.name === cur)) return cur;
-        return profRes.default_profile || profRes.profiles[0]?.name || "";
-      });
+      if (core !== coreRequest.current) return;
+      // Declaring a purpose refreshes just the profile list, not the rest of the snapshot.
+      if (request === profileRequest.current) {
+        setAuthRecovery(profRes.auth_recovery);
+        setProfiles(profRes.profiles);
+        setSelectedProfile((cur) => {
+          if (!followDefault.current && cur && profRes.profiles.some((p) => p.name === cur)) return cur;
+          return profRes.default_profile || profRes.profiles[0]?.name || "";
+        });
+      }
       setKeepAlive(kaRes);
       setActivities(actRes.activities.slice().reverse());
       setAutostart(autoRes);
@@ -439,6 +444,7 @@ export default function App() {
       setPreferencesReady(true);
       if (!isDev && prefRes.auto_check_update !== false) void checkUIUpdate();
     } catch (e) {
+      if (core !== coreRequest.current || (e instanceof ApiError && e.code === "session_changed")) return;
       if (e instanceof ApiError && e.status === 401) {
         setAuth((cur) => (cur ? { ...cur, authenticated: false } : cur));
       } else {
@@ -525,8 +531,12 @@ export default function App() {
     setPendingPrompt(null);
     if (!auth?.authenticated) {
       followDefault.current = true;
+      coreRequest.current++;
       profileRequest.current++;
       setAuthRecovery(undefined);
+      setProfiles([]);
+      setSelectedProfile("");
+      setStatus(null);
     }
   }, [history.scope, auth?.authenticated]);
 
@@ -3669,7 +3679,10 @@ export default function App() {
               <WebSecurityCard
                 onNotify={notify}
                 onSaved={() => {
-                  void api.authStatus().then((st) => setAuth(st)).catch(() => {});
+                  void api.authStatus().then((st) => {
+                    if (!st.authenticated) renewHistoryWindow();
+                    setAuth(st);
+                  }).catch(() => {});
                 }}
               />
             )}
@@ -3688,7 +3701,6 @@ export default function App() {
                   onClick={async () => {
                     try {
                       await api.logoutSession();
-                      renewHistoryWindow();
                       setAuth({ ...auth, authenticated: false });
                     } catch (err) {
                       notify("error", err instanceof Error ? err.message : "退出失败");
