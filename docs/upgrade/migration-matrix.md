@@ -93,6 +93,10 @@ revision: 2026-12-11
 - `profile export/import` 使用[独立交换文件](../operations/config-migration.md#profile-transfer)，原有 `profile migrate` 仍用于历史配置。
 - `doctor --probe` 复用单次状态请求，配合 [TUN 排障 FAQ](../runbooks/tun-troubleshooting.md)。未探测 CAS 和自助服务。
 
+## v1.10 交互式终端控制台
+
+`ipgw-meta tui` 复用现有 Profile、网关和自助服务，不需要迁移配置。仅在 meta 模式显式启动，无参数、legacy、脚本输出与安装布局保持兼容。参见 [ADR-0034](../architecture/decisions/ADR-0034-terminal-console.md) 和[操作手册](../runbooks/tui.md)。
+
 ## 明确不迁移
 
 - HTTP 凭据/ticket 传输、TLS 跳过、自动不安全降级。

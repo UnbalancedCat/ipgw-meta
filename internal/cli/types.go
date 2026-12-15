@@ -34,12 +34,25 @@ type Updater interface {
 
 type GatewayFactory func(config.Paths) Gateway
 
+// TUIOptions supplies the in-process console with the selected CLI target.
+// Only the diagnostic terminal is exposed for rendering. Stdout stays untouched.
+type TUIOptions struct {
+	Gateway Gateway
+	Paths   config.Paths
+	Input   *os.File
+	Output  io.Writer
+	Version string
+	Profile string
+	BindIP  string
+}
+
 type Options struct {
 	Mode            Mode
 	Args            []string
 	Paths           config.Paths
 	ResolvePaths    func() (config.Paths, error)
 	NewGateway      GatewayFactory
+	RunTUI          func(context.Context, TUIOptions) error
 	Updater         Updater
 	Input           *os.File
 	Out             io.Writer

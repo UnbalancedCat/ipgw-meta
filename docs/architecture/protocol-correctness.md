@@ -62,7 +62,9 @@ v1.9 前台保活每轮直接复用 `Login` 的幂等预检。检查结果只接
 
 ## PROTO-LOGOUT-001：幂等注销
 
-Logout 在原本离线时返回成功结果 `AlreadyOffline`；在线时必须检查 HTTPS 响应、网关业务结果并复核离线状态。不得仅因请求发出或返回 2xx 宣告成功。
+在 [TUI](decisions/ADR-0034-terminal-console.md) 中确认注销或换号后，SDK 在原有持锁预检中核对被注销的账号与在线 IP。已离线或任一标识变化均返回 `session_conflict`，不再注销或继续登录。此约束仅用于附带确认信息的请求。
+
+普通 Logout 在原本离线时返回成功结果 `AlreadyOffline`。在线时必须检查 HTTPS 响应、网关业务结果并复核离线状态。不得仅因请求发出或返回 2xx 宣告成功。
 
 按 [ADR-0024](decisions/ADR-0024-logout-explicit-callback.md)，在线注销GET在既有action与username之外显式发送固定 `callback=ipgw_logout`，请求可被现有解析器接受的表示格式。只增加该参数，不增加ip/ac_id、浏览器Cookie/header、CAS退出或重试。严格JSON/JSONP对象、整数ecode及可选success一致性检查和最终offline复核保持；callback不执行JavaScript，也不改变已有裸JSON兼容或回调语法。该候选修复是否解决真实封装差异仍以独立开发窗口为准。
 
@@ -74,6 +76,8 @@ v1.1 起自助服务通道以 `https://ipgw.neu.edu.cn:8800` 为主通道，必�
 2. 每个 `DashboardSession` 独占内存 Cookie Jar；Cookie、CSRF token、CAS ticket 与原始 HTML 绝不落盘、不进入日志/Observer/JSON/错误消息。
 3. 进入 `:8800/home` 后必须以结构化 HTML DOM 解析验证页面结构，并强制校验解析出的学号与 `ExpectedUsername` 精确一致；结构漂移返回 `protocol_changed`（`protocol_part` 为 `dashboard_sso`/`dashboard_home`/`dashboard_kick`），身份不匹配或登录态失效 fail closed 返回 `authentication`。
 4. 踢下线请求对纯数字 SID 与 URL 编码后的 `_csrf-8800` 表单执行严格校验，批量踢下线逐项刷新 CSRF 并按项报告成败，存在任一失败即返回非零错误。
+
+TUI 确认下线单台设备后，在同一自助服务会话强制刷新并重新验证账号。设备 ID、IP、上线时间必须与确认对象一致。成功结果须对应唯一的目标 ID，操作后刷新列表。离开设备页关闭会话。
 
 ## PROTO-IO-001：网络边界
 

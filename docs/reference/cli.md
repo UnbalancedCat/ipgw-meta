@@ -28,6 +28,7 @@ ipgw mode -h | --help
 ```text
 ipgw-meta
   status
+  tui
   login [-m|--method password|qr|sms|key] [--qr-provider neu|wechat] [--qr-image] [-s|--switch]
   logout [-a|--all] [-y|--yes]
   session
@@ -108,6 +109,12 @@ ipgw-meta
 每轮最长 25 秒，完成后等待 `--interval` 指定的整数秒（15–3600，默认 60）。可重试网络故障按默认 60、120、240、300 秒退避，之后保持上限，恢复即重置。自定义间隔下上限取 300 秒与间隔的较大值。其他错误停试。同一用户下其他进程占用出口返回 `2`，网关已有异账号返回 `5`。保活始终拒绝换号，忽略 `logout-current`。Ctrl-C 或 SIGTERM 取消在途操作并退出 `130`，不注销。
 
 状态变化与退避间隔变化时向 stderr 输出脱敏提示，`--json` 仅在结束时输出一次结果。Linux `keepalive systemd` 接受相同参数，仅生成用户服务模板，其他系统返回 `unsupported`（2）。见[无头部署手册](../runbooks/headless-auth.md)。
+
+## CLI-TUI-001 交互式终端控制台（v1.10）
+
+`ipgw-meta [--config PATH] [--profile NAME] [--bind-ip IPv4] tui` 显式打开控制台。`ipgw` 的 meta 模式可转发 `tui`。不带参数仍按原规则运行，legacy 不新增入口。账号与出口选择只影响本次运行。
+
+全屏界面读 stdin、写 stderr，stdout 保持静默。两端必须连接真实 TTY，`TERM=dumb`、JSON 输出或多余参数均返回 `invalid_argument`（2），不加载用户配置或发起请求。`tui --help` 与 `help tui` 在终端预检前处理。`NO_COLOR=1` 关闭配色。`Q` 正常退出（0），`Ctrl-C` 或 `SIGTERM` 取消（130），退出不注销网关。会话内操作失败在界面中报告。详见[快捷键与认证说明](../runbooks/tui.md)。
 
 ## CLI-STREAM-001：输出通道
 

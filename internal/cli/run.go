@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
@@ -36,6 +37,24 @@ func Execute(ctx context.Context, options Options) int {
 		}
 		return (commandRuntime{render: render, version: version}).runVersion()
 	}
+	// Reject non-interactive use and serve help before resolving any local paths.
+	tui := options.Mode == ModeMeta && len(args) > 0 && args[0] == "tui"
+	if (tui && containsHelpFlag(args[1:])) || (options.Mode == ModeMeta && len(args) == 2 && args[0] == "help" && args[1] == "tui") {
+		return (commandRuntime{render: render, isTTY: options.IsTTY}).renderMetaHelp("tui")
+	}
+	if tui {
+		switch {
+		case len(args) != 1 || render.mode != outputHuman:
+			return render.failure("tui", invalidArgument(fmt.Errorf("tui accepts only human output and global flags")))
+		case !options.IsTTY || strings.EqualFold(strings.TrimSpace(os.Getenv("TERM")), "dumb"):
+			fmt.Fprintln(render.err, "交互控制台需要支持全屏显示的终端，请将标准输入和标准错误连接到 TTY。")
+			return render.failure("tui", invalidArgument(fmt.Errorf("tui requires an interactive terminal")))
+		case ctx.Err() != nil:
+			return render.failure("tui", ctx.Err())
+		case options.RunTUI == nil:
+			return render.failure("tui", internalError("console is unavailable"))
+		}
+	}
 	if options.NewGateway == nil {
 		return render.failure("cli", internalError("gateway factory is unavailable"))
 	}
@@ -48,6 +67,16 @@ func Execute(ctx context.Context, options Options) int {
 		paths = resolved
 	}
 	paths = config.WithConfigPath(paths, globals.configPath)
+	if tui {
+		err := options.RunTUI(ctx, TUIOptions{
+			Gateway: options.NewGateway(paths), Paths: paths, Input: options.Input, Output: render.err,
+			Version: version, Profile: globals.profile, BindIP: globals.bindIP,
+		})
+		if err != nil {
+			return render.failure("tui", err)
+		}
+		return 0
+	}
 	providerOptions := config.ProviderOptions{}
 	if options.ProviderOptions != nil {
 		providerOptions = *options.ProviderOptions

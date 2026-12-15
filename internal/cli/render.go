@@ -11,6 +11,7 @@ import (
 
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
 	"github.com/UnbalancedCat/ipgw-meta/internal/config"
+	"github.com/UnbalancedCat/ipgw-meta/internal/diagnostics"
 )
 
 type renderer struct {
@@ -82,22 +83,8 @@ type wireLogoutAllResult struct {
 	Failed    int                 `json:"failed"`
 }
 
-type wireDoctorCheck struct {
-	FailureStage    string `json:"failure_stage,omitempty"`
-	SuspectedFakeIP bool   `json:"suspected_fake_ip,omitempty"`
-	ID              string `json:"id"`
-	Status          string `json:"status"`
-	Summary         string `json:"summary"`
-}
-
-type wireDoctorReport struct {
-	Version    string            `json:"version"`
-	OS         string            `json:"os"`
-	Arch       string            `json:"arch"`
-	ConfigPath string            `json:"config_path,omitempty"`
-	Probed     bool              `json:"probed"`
-	Checks     []wireDoctorCheck `json:"checks"`
-}
+type wireDoctorCheck = diagnostics.Check
+type wireDoctorReport = diagnostics.Report
 
 type wireKickItem struct {
 	SessionID string     `json:"session_id"`
@@ -502,7 +489,7 @@ func sanitizeWireDoctor(value *wireDoctorReport) *wireDoctorReport {
 		}
 		clean := wireDoctorCheck{ID: chk.ID, Status: status, Summary: chk.Summary}
 		if chk.ID == "gateway" && status == "fail" {
-			if _, ok := probeAdvice[chk.FailureStage]; ok {
+			if diagnostics.ValidFailureStage(chk.FailureStage) {
 				clean.FailureStage = chk.FailureStage
 				clean.SuspectedFakeIP = chk.FailureStage == "tcp" && chk.SuspectedFakeIP
 			}

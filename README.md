@@ -27,6 +27,8 @@ IPGW-Meta 是原版 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的新一代�
 
 ---
 
+**tui-dev 异机测试**　[构建、离线预览并验证 v1.10 终端控制台](docs/operations/v1.10-tui-verification.md)。测试 CLI / SDK 1.9.2 和 GUI / WebUI 0.1.19-beta 请单独检出 [cli-dev](https://github.com/UnbalancedCat/ipgw-meta/blob/cli-dev/docs/operations/cli-dev-testing.md)。
+
 ## 为什么选择 IPGW-Meta
 
 - **更安全**：全程 HTTPS 严格校验证书，密码默认存入操作系统凭据库（钥匙串 / Credential Manager）或 `0600` 权限文件，配置文件零明文密码；登录后精确核对网关返回的实际在线学号，不以“能访问公网”误判登录成功。
@@ -217,6 +219,8 @@ ipgw-meta update                    # 一键校验并安全升级 CLI
 
 **v1.9 开发版**新增 `ipgw-meta keepalive run --profile campus --method key` 前台保活（需已用 env/file 托管 Gateway Key），以及 `profile export` 和 `profile import` 跨机迁移。见[服务器部署](docs/runbooks/headless-auth.md)和[配置迁移](docs/operations/config-migration.md#profile-transfer)。网关连接超时时，先用 `ipgw-meta doctor --probe` 定位阶段，再查阅[排障 FAQ](docs/runbooks/tun-troubleshooting.md)。
 
+**v1.10 开发版**可运行 `ipgw-meta tui` 打开[终端控制台](docs/runbooks/tui.md)。在 SSH 里查看网关状态、切换账号和出口、扫码登录、管理设备或启动前台保活，按 `?` 查看快捷键，`Q` 退出。
+
 ### 三个命令行入口的区别
 
 | 命令 | 适合谁 | 直接运行（不带参数）会做什么 |
@@ -245,6 +249,7 @@ ipgw-meta update                    # 一键校验并安全升级 CLI
 |---|---|
 | 桌面 GUI、无头 WebUI、Docker 部署、自更新与 API | [WebUI 与桌面端参考](docs/reference/webui.md) |
 | 所有命令、短参数、退出码与多账号管理 | [CLI 完整参考](docs/reference/cli.md) |
+| SSH 交互控制台（v1.10 开发版） | [TUI 操作手册](docs/runbooks/tui.md) · [换机验收](docs/operations/v1.10-tui-verification.md) |
 | 脚本自动化与 `--json` 输出格式 | [JSON 输出参考](docs/reference/json-cli.md) |
 | 在自己的 Go 程序里调用校园网 SDK | [Go SDK 参考](docs/reference/go-sdk.md) |
 | Clash / Mihomo TUN、Fake-IP 与连接超时 | [网络排障 FAQ](docs/runbooks/tun-troubleshooting.md) |

@@ -36,6 +36,8 @@ type recordingDashboardSession struct {
 	lastPage       int
 }
 
+func (s *recordingDashboardSession) Refresh(context.Context) error { return nil }
+
 func (s *recordingDashboardSession) ListSessions(context.Context) ([]ipgw.OnlineSession, error) {
 	s.listCalls++
 	if s.listErr != nil {

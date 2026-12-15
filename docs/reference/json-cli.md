@@ -77,6 +77,10 @@ v1.8 起：
 - `keepalive.run` 运行期间 stdout 静默。终止错误按既有错误码报告，用户取消为 `network`、`retryable=false`、退出码 130。本机保活锁冲突为 `config`（2），异账号在线为 `session_conflict`（5）。不输出事件流。
 - `keepalive.systemd` 在 Linux 返回 `data.unit` 模板文本。未使用 `--json` 时 stdout 只含 unit 正文。
 
+### v1.10 交互式控制台
+
+`ipgw-meta --json tui` 和 `ipgw-meta --output json tui` 退出 `2`。stdout 只返回一个失败 envelope，`command` 为 `tui`，`error.code` 为 `invalid_argument`。不进入全屏模式，不产生事件流。`ipgw-meta --json tui --help` 返回普通 `help` 成功结果，`data.topic` 为 `tui`。脚本继续使用[单次命令](cli.md)。
+
 ## JSON-VALUE-001：值编码
 
 - 时间：UTC RFC3339 字符串。

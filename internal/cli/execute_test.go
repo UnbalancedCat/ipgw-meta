@@ -479,6 +479,7 @@ func TestModernHelpShowsOnlyFixedTree(t *testing.T) {
 	}
 	for _, expected := range []string{
 		"-V, --version",
+		"tui",
 		"login [-m password|qr|sms|key] [-s]",
 		"logout [-a|--all] [-y|--yes]",
 		"session <list|kick>",

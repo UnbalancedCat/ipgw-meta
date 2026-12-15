@@ -17,6 +17,7 @@ ipgw-web / desktop ──> internal/webui ─┴─> internal/app ─> ipgw SDK 
 
 - `ipgw-legacy`：1.x 兼容旧工作流，无参数保持旧登录语义。
 - `ipgw-meta`：新命令；无参数只执行只读 status/help。
+- `ipgw-meta tui` 显式加载[交互式控制台](decisions/ADR-0034-terminal-console.md)。终端事件与渲染在 `internal/tui` 中处理，和单次命令复用应用服务、诊断及保活逻辑。
 - `ipgw`：只做模式选择和进程分发，不包含网络或凭据逻辑。
 - 三个 CLI 入口作为同一个原子发布包安装和回滚。`ipgw-meta` 和 `ipgw-legacy` 共用应用服务、SDK 和 CLI renderer。
 

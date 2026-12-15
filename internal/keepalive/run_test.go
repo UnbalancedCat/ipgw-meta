@@ -152,3 +152,59 @@ func TestForegroundPinnedProfileAndEffectiveBinding(t *testing.T) {
 		t.Fatal("credential reference drift not stopped", err)
 	}
 }
+
+func TestForegroundPinnedBindingPolicy(t *testing.T) {
+	legacy, store := testTarget(t)
+	if inherited, err := ResolveTarget(store, app.RequestOptions{}); err != nil || inherited != legacy {
+		t.Fatal("legacy resolution must inherit the profile")
+	}
+	for _, opts := range []app.RequestOptions{
+		{BindPolicy: app.BindDefaultRoute, BindIP: "192.0.2.10"},
+		{BindPolicy: app.BindExplicitIP},
+		{BindIP: " "},
+		{BindPolicy: app.BindExplicitIP, BindIP: "::1"},
+	} {
+		if _, err := ResolveTarget(store, opts); err == nil {
+			t.Fatal("accepted invalid binding")
+		}
+	}
+	def, err := ResolveTarget(store, app.RequestOptions{BindPolicy: app.BindDefaultRoute})
+	if err != nil || def.bind != "" {
+		t.Fatal("default route must override profile binding", err)
+	}
+	explicit, err := ResolveTarget(store, app.RequestOptions{BindPolicy: app.BindExplicitIP, BindIP: "192.0.2.8"})
+	if err != nil || explicit.bind != "192.0.2.8" {
+		t.Fatal("explicit address must override profile binding", err)
+	}
+	if err := store.Update(func(cfg *config.Config) error {
+		p := cfg.Profiles["a"]
+		p.Network.BindIP = "192.0.2.20"
+		cfg.Profiles["a"] = p
+		cfg.Profiles["b"] = p
+		cfg.DefaultProfile = "b"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []Target{legacy, def, explicit} {
+		calls := 0
+		gw := loginFunc(func(_ context.Context, opts app.LoginOptions) (ipgw.LoginResult, error) {
+			calls++
+			if opts.Profile != "a" || opts.BindIP != target.bind || opts.BindPolicy != target.request.BindPolicy {
+				t.Fatal("unexpected exit or profile")
+			}
+			return ipgw.LoginResult{}, &ipgw.Error{Code: ipgw.CodeAuthentication}
+		})
+		err := target.loop(t.Context(), store, gw, ipgw.AuthMethodKey, time.Minute, nil, func(context.Context, time.Duration) error {
+			t.Fatal("unexpected retry")
+			return nil
+		})
+		if target == legacy {
+			if calls != 0 || ipgw.CodeOf(err) != ipgw.CodeConfig {
+				t.Fatal("inherited binding drift must stop before authentication")
+			}
+		} else if calls != 1 || ipgw.CodeOf(err) != ipgw.CodeAuthentication {
+			t.Fatal("forced exit must stay pinned across unrelated profile changes")
+		}
+	}
+}

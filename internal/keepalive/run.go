@@ -23,26 +23,54 @@ type Event struct {
 type Target struct {
 	Name     string
 	bind     string
-	override string
+	request  app.RequestOptions
 	username string
 	ref      config.CredentialRef
 }
 
 func Resolve(store *config.Store, name, override string) (Target, error) {
+	return ResolveTarget(store, app.RequestOptions{Profile: name, BindIP: override})
+}
+
+// ResolveTarget pins the selected profile and effective exit. Remember the
+// original policy so each round can distinguish inheritance from a forced
+// default route, even when both initially resolve to an empty binding.
+func ResolveTarget(store *config.Store, opts app.RequestOptions) (Target, error) {
+	return resolveTarget(store, opts, nil)
+}
+
+// ResolveSelected compares the on-screen selection with the same snapshot
+// that supplies the pinned credentials, before any job or login can start.
+func ResolveSelected(store *config.Store, opts app.RequestOptions, expected config.Profile) (Target, error) {
+	if opts.Profile == "" {
+		return Target{}, errors.New("select a named profile")
+	}
+	return resolveTarget(store, opts, &expected)
+}
+
+func resolveTarget(store *config.Store, opts app.RequestOptions, expected *config.Profile) (Target, error) {
 	cfg, _, err := store.Load()
 	if err != nil {
 		return Target{}, err
 	}
-	p, name, err := cfg.Profile(name)
+	p, name, err := cfg.Profile(opts.Profile)
 	if err != nil {
 		return Target{}, err
+	}
+	if expected != nil && p != *expected {
+		return Target{}, errors.New("selected profile changed")
 	}
 	if p.Credential.Provider != config.ProviderEnv && p.Credential.Provider != config.ProviderFile {
 		return Target{}, errors.New("keepalive requires env or file")
 	}
-	bind := override
-	if bind == "" {
-		bind = p.Network.BindIP
+	bind, err := app.ResolveBindIP(opts, p.Network.BindIP)
+	if err != nil {
+		return Target{}, err
+	}
+	// Preserve the foreground command's strict override validation. A
+	// malformed non-empty argument must never fall back to the profile.
+	if opts.BindIP != "" && opts.BindIP != bind {
+		return Target{}, errors.New("invalid exit")
 	}
 	if bind != "" {
 		ip, err := netip.ParseAddr(bind)
@@ -51,7 +79,8 @@ func Resolve(store *config.Store, name, override string) (Target, error) {
 		}
 		bind = ip.String()
 	}
-	return Target{Name: name, bind: bind, override: override, username: p.Username, ref: p.Credential}, nil
+	opts.Profile = name
+	return Target{Name: name, bind: bind, request: opts, username: p.Username, ref: p.Credential}, nil
 }
 
 func (t Target) Run(ctx context.Context, store *config.Store, gw Gateway, method ipgw.AuthMethod, interval time.Duration, notify func(Event)) error {
@@ -107,7 +136,7 @@ func (t Target) loop(ctx context.Context, store *config.Store, gw Gateway, metho
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		current, err := Resolve(store, t.Name, t.override)
+		current, err := ResolveTarget(store, t.request)
 		if err != nil || current != t {
 			return &ipgw.Error{Code: ipgw.CodeConfig, Message: "keepalive target changed or unavailable"}
 		}

@@ -16,16 +16,16 @@ import (
 )
 
 func TestResolveBindAndSwitchPolicies(t *testing.T) {
-	if got, err := resolveBindIP(RequestOptions{BindPolicy: BindInherit}, "10.0.0.2"); err != nil || got != "10.0.0.2" {
+	if got, err := ResolveBindIP(RequestOptions{BindPolicy: BindInherit}, "10.0.0.2"); err != nil || got != "10.0.0.2" {
 		t.Fatalf("BindInherit fallback failed: got=%q err=%v", got, err)
 	}
-	if got, err := resolveBindIP(RequestOptions{BindPolicy: BindDefaultRoute}, "10.0.0.2"); err != nil || got != "" {
+	if got, err := ResolveBindIP(RequestOptions{BindPolicy: BindDefaultRoute}, "10.0.0.2"); err != nil || got != "" {
 		t.Fatalf("BindDefaultRoute must ignore profile bind IP: got=%q err=%v", got, err)
 	}
-	if _, err := resolveBindIP(RequestOptions{BindPolicy: BindDefaultRoute, BindIP: "10.0.0.3"}, ""); err == nil {
+	if _, err := ResolveBindIP(RequestOptions{BindPolicy: BindDefaultRoute, BindIP: "10.0.0.3"}, ""); err == nil {
 		t.Fatalf("BindDefaultRoute with explicit BindIP must fail")
 	}
-	if _, err := resolveBindIP(RequestOptions{BindPolicy: BindExplicitIP}, "10.0.0.2"); err == nil {
+	if _, err := ResolveBindIP(RequestOptions{BindPolicy: BindExplicitIP}, "10.0.0.2"); err == nil {
 		t.Fatalf("BindExplicitIP without BindIP must fail")
 	}
 

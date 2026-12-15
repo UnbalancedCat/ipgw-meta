@@ -9,6 +9,7 @@ import (
 	"github.com/UnbalancedCat/ipgw-meta/internal/app"
 	"github.com/UnbalancedCat/ipgw-meta/internal/cli"
 	"github.com/UnbalancedCat/ipgw-meta/internal/config"
+	"github.com/UnbalancedCat/ipgw-meta/internal/tui"
 )
 
 var version = "dev"
@@ -19,6 +20,7 @@ func main() {
 	exit := cli.Execute(ctx, cli.Options{
 		Mode: cli.ModeMeta, Args: os.Args[1:], ResolvePaths: config.DefaultPaths,
 		NewGateway: func(paths config.Paths) cli.Gateway { return app.New(paths, os.Stdin, os.Stderr) },
+		RunTUI:     tui.Run,
 		Input:      os.Stdin, Out: os.Stdout, Err: os.Stderr, IsTTY: cli.IsSafeTerminal(os.Stdin, os.Stderr), Version: version,
 	})
 	os.Exit(exit)

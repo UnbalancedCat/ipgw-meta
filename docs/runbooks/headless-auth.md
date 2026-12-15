@@ -7,6 +7,8 @@ revision: 2026-08-28-r2
 
 本手册适用于无桌面环境、SSH、systemd、NAS、容器和其他非交互调用。SDK 永远不启动浏览器，也不要求系统存在 GUI。
 
+在带 TTY 的 SSH 会话里可使用 [`ipgw-meta tui` 终端控制台](tui.md)（v1.10 开发版）。自动化和系统服务仍使用下文的命令行方式。
+
 ## HEADLESS-001：选择认证方式
 
 - 无人值守网关登录优先使用官方 **Gateway Key**（`ipgw-meta login --method key`，见 [ADR-0029](../architecture/decisions/ADR-0029-gateway-key-auth.md)），并通过 `env` 或权限受限文件（`0600` / 当前用户 ACL）provider 托管 Key；避免在无头服务器上保存校园统一身份认证（CAS）主密码，且不要把 Key 或密码放进命令行参数。注意：`--method key` 仅用于网关登录，不建立 `:8800` 自助服务会话。

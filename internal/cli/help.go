@@ -57,6 +57,14 @@ func (r commandRuntime) printMetaCommandHelp(topic string) {
 	p := r.palette()
 
 	switch strings.ToLower(strings.TrimSpace(topic)) {
+	case "tui":
+		fmt.Fprintf(w, "%s\n  ipgw-meta [global flags] tui\n", p.bold("Usage:"))
+		fmt.Fprintln(w, "\n打开交互式终端控制台。需要 stdin 和 stderr 均连接到 TTY，不支持 --json 或 TERM=dumb。")
+		renderHelpSection(w, p, "Examples:", []helpEntry{
+			{Left: "ipgw-meta tui", Right: "打开控制台，按 q 退出"},
+			{Left: "ipgw-meta --profile campus tui", Right: "指定初始账号配置"},
+		})
+		return
 	case "status":
 		_, _ = fmt.Fprintf(w, "%s\n  ipgw-meta [global flags] status\n", p.bold("Usage:"))
 		_, _ = fmt.Fprintln(w, "\n查询当前校园网网关在线状态（只读，不修改会话）。")
@@ -246,6 +254,7 @@ func (r commandRuntime) printMetaCommandHelp(topic string) {
 
 	renderHelpSection(w, p, "Gateway Commands (网关认证):", []helpEntry{
 		{Left: "status", Right: "查询当前在线状态（无参数默认行为）"},
+		{Left: "tui", Right: "打开交互式终端控制台（仅限人类 TTY）"},
 		{Left: "login [-m password|qr|sms|key] [-s]", Right: "登录校园网网关（支持密码、终端扫码、短信、官方 Key）"},
 		{Left: "logout [-a|--all] [-y|--yes]", Right: "注销当前网关会话，或逐项注销本机全部可用 IPv4 网卡"},
 		{Left: "keepalive <run|systemd>", Right: "前台保活或生成 Linux 用户服务模板"},

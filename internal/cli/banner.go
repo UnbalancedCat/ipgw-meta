@@ -203,6 +203,17 @@ func wordmarkRows(style bannerStyle) int {
 	}
 }
 
+// ASCIIWordmark reuses the CLI's fixed, font-independent logo in the console.
+func ASCIIWordmark(color bool) [5]string {
+	rows := ipgwWordmarkASCII
+	if color {
+		for i := range rows {
+			rows[i] = renderWordmarkRow(i, bannerStyleASCII)
+		}
+	}
+	return rows
+}
+
 func renderWordmarkRow(row int, style bannerStyle) string {
 	switch style {
 	case bannerStyleShade:

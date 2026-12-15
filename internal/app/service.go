@@ -15,6 +15,7 @@ import (
 
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
 	"github.com/UnbalancedCat/ipgw-meta/internal/config"
+	"github.com/UnbalancedCat/ipgw-meta/internal/dashboard"
 	"github.com/UnbalancedCat/ipgw-meta/internal/transport"
 )
 
@@ -87,6 +88,7 @@ type DashboardOptions struct {
 }
 
 type DashboardSession interface {
+	Refresh(context.Context) error
 	ListSessions(context.Context) ([]ipgw.OnlineSession, error)
 	AccountSummary(context.Context) (ipgw.AccountSummary, error)
 	KickSessions(context.Context, []string) (ipgw.SessionKickResult, error)
@@ -95,6 +97,55 @@ type DashboardSession interface {
 	ListBills(context.Context, ipgw.PageRequest) ([]ipgw.BillRecord, error)
 	ListRecharges(context.Context, ipgw.PageRequest) ([]ipgw.RechargeRecord, error)
 	Close() error
+}
+
+// RefreshSessions bypasses the dashboard's cached device list and verifies
+// the authenticated account before returning the current devices.
+func RefreshSessions(ctx context.Context, s DashboardSession) ([]ipgw.OnlineSession, error) {
+	if s == nil {
+		return nil, &ipgw.Error{Code: ipgw.CodeInvalidArgument, Message: "dashboard session is required"}
+	}
+	if err := s.Refresh(ctx); err != nil {
+		return nil, err
+	}
+	return s.ListSessions(ctx)
+}
+
+// DisconnectDevice rechecks one confirmed device on the same dashboard
+// session. The caller must serialize access to s until the operation ends.
+func DisconnectDevice(ctx context.Context, s DashboardSession, expected ipgw.OnlineSession) error {
+	if !dashboard.ValidSessionID(expected.ID) || !expected.IP.IsValid() || expected.IP.IsUnspecified() || expected.StartedAt.IsZero() {
+		return &ipgw.Error{Code: ipgw.CodeInvalidArgument, Message: "incomplete device identity"}
+	}
+	devices, err := RefreshSessions(ctx, s)
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, device := range devices {
+		if device.ID != expected.ID {
+			continue
+		}
+		if found || device.IP != expected.IP || !device.StartedAt.Equal(expected.StartedAt) {
+			return &ipgw.Error{Code: ipgw.CodeSessionConflict, Message: "device changed after confirmation"}
+		}
+		found = true
+	}
+	if !found {
+		return &ipgw.Error{Code: ipgw.CodeSessionConflict, Message: "device is no longer online"}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	result, err := s.KickSessions(ctx, []string{expected.ID})
+	if err != nil {
+		return err
+	}
+	if result.Succeeded != 1 || result.Failed != 0 || len(result.Items) != 1 ||
+		result.Items[0].SessionID != expected.ID || result.Items[0].Outcome != ipgw.KickOutcomeKicked || result.Items[0].Error != nil {
+		return &ipgw.Error{Code: ipgw.CodeProtocolChanged, Message: "device disconnect was not confirmed"}
+	}
+	return nil
 }
 
 type Service struct {
@@ -487,7 +538,9 @@ func resolveSwitchPolicy(options LoginOptions, profileSwitch config.SwitchPolicy
 	}
 }
 
-func resolveBindIP(options RequestOptions, profileBind string) (string, error) {
+// ResolveBindIP selects the configured bind address. An empty result uses
+// the system default route. Client construction validates the IPv4 address.
+func ResolveBindIP(options RequestOptions, profileBind string) (string, error) {
 	override := strings.TrimSpace(options.BindIP)
 	switch options.BindPolicy {
 	case BindDefaultRoute:
@@ -537,7 +590,7 @@ func (s *Service) client(bindOverride, profileBind string) (*ipgw.Client, error)
 }
 
 func (s *Service) clientForOptions(options RequestOptions, profileBind string) (*ipgw.Client, string, error) {
-	bind, err := resolveBindIP(options, profileBind)
+	bind, err := ResolveBindIP(options, profileBind)
 	if err != nil {
 		return nil, "", err
 	}

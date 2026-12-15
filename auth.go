@@ -16,6 +16,7 @@ import (
 
 	"github.com/UnbalancedCat/ipgw-meta/internal/cas"
 	"github.com/UnbalancedCat/ipgw-meta/internal/caskey"
+	"github.com/UnbalancedCat/ipgw-meta/internal/sessionguard"
 	"github.com/UnbalancedCat/ipgw-meta/internal/srun"
 	securetransport "github.com/UnbalancedCat/ipgw-meta/internal/transport"
 )
@@ -46,6 +47,19 @@ func detectAuthenticationChallenge(data []byte) (cas.Challenge, error) {
 type ticketCapture struct {
 	ticket string
 	acID   string
+}
+
+// Check only the preflight observation under the mutation lock. The final
+// status after a confirmed logout or switch is expected to have changed.
+func (c *Client) preflightSession(ctx context.Context, client *http.Client) (Status, error) {
+	status, err := c.status(ctx, client)
+	if err != nil {
+		return Status{}, err
+	}
+	if !sessionguard.Matches(ctx, status.Session == SessionOnline, status.Username, status.OnlineIP) {
+		return Status{}, newError(CodeSessionConflict, "gateway session changed after confirmation", false, nil)
+	}
+	return status, nil
 }
 
 func (c *Client) Login(ctx context.Context, request LoginRequest) (result LoginResult, resultErr error) {
@@ -82,7 +96,7 @@ func (c *Client) Login(ctx context.Context, request LoginRequest) (result LoginR
 	}
 
 	client := c.newHTTPClient(nil)
-	status, err := c.status(ctx, client)
+	status, err := c.preflightSession(ctx, client)
 	if err != nil {
 		return LoginResult{}, err
 	}
@@ -677,7 +691,7 @@ func (c *Client) Logout(ctx context.Context) (result LogoutResult, resultErr err
 	}
 	defer c.mutating.Unlock()
 	client := c.newHTTPClient(nil)
-	status, err := c.status(ctx, client)
+	status, err := c.preflightSession(ctx, client)
 	if err != nil {
 		return LogoutResult{}, err
 	}

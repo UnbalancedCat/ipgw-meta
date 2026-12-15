@@ -3,7 +3,6 @@ package cli
 import (
 	"bufio"
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
 	"github.com/UnbalancedCat/ipgw-meta/internal/app"
 	"github.com/UnbalancedCat/ipgw-meta/internal/config"
+	"github.com/UnbalancedCat/ipgw-meta/internal/diagnostics"
 )
 
 type commandRuntime struct {
@@ -255,48 +255,31 @@ func (r commandRuntime) runNetworkScan(ctx context.Context) int {
 }
 
 func (r commandRuntime) runNetworkScanScope(ctx context.Context, scope string) int {
-	if err := ctx.Err(); err != nil {
-		return r.render.failure("network.scan", err)
-	}
-	interfaces, err := r.gateway.ListInterfaces(ctx)
-	if err != nil {
-		return r.render.failure("network.scan", err)
-	}
-	interfaces, err = selectScanInterfaces(ctx, scope, r.bindIP, interfaces)
-	if err != nil {
-		return r.render.failure("network.scan", err)
-	}
-	if err := ctx.Err(); err != nil {
-		return r.render.failure("network.scan", err)
-	}
-	results := make([]scanResult, 0, len(interfaces))
-	for idx, iface := range interfaces {
-		if err := ctx.Err(); err != nil {
-			r.clearTTYProgress()
-			return r.render.failure("network.scan", err)
-		}
-		r.ttyProgress("Scanning interface %d/%d (%s)...", idx+1, len(interfaces), iface.Name)
+	results := make([]scanResult, 0)
+	started := false
+	err := diagnostics.Scan(ctx, r.gateway, diagnostics.ScanOptions{
+		Request: app.RequestOptions{Profile: r.profile, BindIP: r.bindIP},
+		Scope:   scope,
+		Progress: func(position, total int, iface ipgw.Interface) {
+			started = true
+			r.ttyProgress("Scanning interface %d/%d (%s)...", position, total, iface.Name)
+		},
+	}, func(result diagnostics.ScanResult) {
+		iface := result.Interface
 		item := scanResult{Interface: wireInterface{Name: iface.Name, Index: iface.Index, IP: iface.IP.String()}}
-		status, statusErr := r.gateway.Status(ctx, app.RequestOptions{Profile: r.profile, BindIP: iface.IP.String()})
-		if err := ctx.Err(); err != nil {
-			r.clearTTYProgress()
-			return r.render.failure("network.scan", err)
-		}
-		if errors.Is(statusErr, context.Canceled) {
-			r.clearTTYProgress()
-			return r.render.failure("network.scan", statusErr)
-		}
-		if statusErr != nil {
-			code, retryable, details := wireErrorOf(statusErr)
-			item.Error = &wireError{Code: code, Message: wireErrorMessage(statusErr, code), Retryable: retryable, Details: details}
+		if result.Err != nil {
+			code, retryable, details := wireErrorOf(result.Err)
+			item.Error = &wireError{Code: code, Message: wireErrorMessage(result.Err, code), Retryable: retryable, Details: details}
 		} else {
-			wired := toWireStatus(status)
+			wired := toWireStatus(result.Status)
 			item.Status = &wired
 		}
 		results = append(results, item)
+	})
+	if started || err == nil {
+		r.clearTTYProgress()
 	}
-	r.clearTTYProgress()
-	if err := ctx.Err(); err != nil {
+	if err != nil {
 		return r.render.failure("network.scan", err)
 	}
 	if r.render.mode == outputHuman {
