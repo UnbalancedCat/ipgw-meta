@@ -1,3 +1,11 @@
+export const weekdays = ["日", "一", "二", "三", "四", "五", "六"] as const;
+
+// Campus dates are already normalized. UTC keeps the grid independent of the device's timezone.
+export function weekStart(date: string) {
+  const ms = Date.parse(date);
+  return ms - new Date(ms).getUTCDay() * 86400000;
+}
+
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 export const moveMonth = (s: string, delta: number) =>
   day(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1 + delta, 1)).slice(0, 7);
@@ -13,9 +21,8 @@ export function ranges(today: string) {
   ];
 }
 export function calendarPage(month: string) {
-  const start = Date.parse(month + "-01");
-  const skip = (new Date(start).getUTCDay() + 6) % 7;
-  return Array.from({ length: 42 }, (_, i) => day(start + (i - skip) * 86400000));
+  const start = weekStart(month + "-01");
+  return Array.from({ length: 42 }, (_, i) => day(start + i * 86400000));
 }
 export function rangeName(from = "", to = "") {
   if (!from && !to) return "全部日期";

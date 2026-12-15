@@ -3,7 +3,7 @@ import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { Menu } from "./Overlays";
 import { Button } from "./ui";
 import { campusDay } from "../lib/history";
-import { calendarPage, ranges, moveMonth, rangeName } from "../lib/dates";
+import { calendarPage, ranges, moveMonth, rangeName, weekdays } from "../lib/dates";
 
 type Range = { from?: string; to?: string; apply: (from: string, to: string) => void };
 export function DatePicker({ from = "", to = "", apply }: Range) {
@@ -121,7 +121,7 @@ function Calendar({ from = "", to = "", apply, cancel }: Range & { cancel: () =>
         </div>
       ) : (
         <div className="grid grid-cols-7 text-center tabular-nums gap-y-0.5">
-          {Array.from("一二三四五六日", (d) => (
+          {weekdays.map((d) => (
             <span key={d} className="text-muted-foreground py-1">
               {d}
             </span>

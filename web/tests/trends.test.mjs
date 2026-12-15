@@ -66,14 +66,14 @@ test("zero, missing and future days are distinct across month and week boundarie
   const weeks = calendar(data.days, today);
   assert.equal(weeks.length, 1);
   const [week] = weeks;
-  assert.equal(week.date, "2024-02-26");
-  assert.equal(week.end, "2024-03-03");
+  assert.equal(week.date, "2024-02-25");
+  assert.equal(week.end, "2024-03-02");
   assert.equal(week.covered, 2);
   assert.equal(week.value, 2);
-  assert.equal(week.cells[1].amount, undefined);
-  assert.equal(week.cells[1].future, false);
-  assert.equal(week.cells[4].amount.value, 0);
-  assert.equal(week.cells[5].future, true);
+  assert.equal(week.cells[2].amount, undefined);
+  assert.equal(week.cells[2].future, false);
+  assert.equal(week.cells[5].amount.value, 0);
+  assert.equal(week.cells[6].future, true);
 });
 
 test("verified monthly totals stop at gaps and restart on day one", () => {
@@ -92,7 +92,7 @@ test("verified monthly totals stop at gaps and restart on day one", () => {
       ["2024-03-02", 8],
     ],
   );
-  assert.equal(calendar(days, "2024-04-02")[1].covered, 0);
+  assert.equal(calendar(days, "2024-04-02").find((w) => w.date === "2024-02-11").covered, 0);
 });
 
 test("monthly sums use signed integer fen and do not invent missing months", () => {
@@ -138,15 +138,15 @@ test("monthly sums use signed integer fen and do not invent missing months", () 
 test("complete and partial weeks spanning years never fill unknown days", () => {
   const days = new Map(
     Array.from({ length: 8 }, (_, i) => [
-      new Date(Date.UTC(2024, 11, 30 + i)).toISOString().slice(0, 10),
+      new Date(Date.UTC(2024, 11, 29 + i)).toISOString().slice(0, 10),
       { value: 10, count: 2 },
     ]),
   );
-  const [a, b] = calendar(days, "2025-01-06");
-  assert.deepEqual([a.date, a.end, a.covered, a.value], ["2024-12-30", "2025-01-05", 7, 70]);
+  const [a, b] = calendar(days, "2025-01-05");
+  assert.deepEqual([a.date, a.end, a.covered, a.value], ["2024-12-29", "2025-01-04", 7, 70]);
   assert.deepEqual([b.covered, b.value], [1, 10]);
   assert.equal(b.cells[6].future, true);
-  assert.equal(monthlyCumulative(days).get("2025-01-06").value, 60);
+  assert.equal(monthlyCumulative(days).get("2025-01-05").value, 50);
 });
 
 test("reject empty amounts, unsafe sums and other currencies, preserve real zero", () => {
@@ -189,14 +189,15 @@ test("each date keeps the same slot in all three modes, including leap day", () 
       grid.map((c) => c.date),
       day.map((c) => c.date),
     );
-    assert.equal(grid[59].date, "2024-02-29");
+    assert.equal(grid[0].date, "2023-12-31");
+    assert.equal(grid[60].date, "2024-02-29");
   }
   assert.equal(week[1].value, 20);
   assert.equal(week[1].count, 3);
-  assert.equal(month[1].value, 13);
-  assert.equal(month[3].value, undefined);
-  assert.equal(month[31].value, 3);
-  assert.equal(day[3].value, 7);
+  assert.equal(month[2].value, 13);
+  assert.equal(month[4].value, undefined);
+  assert.equal(month[32].value, 3);
+  assert.equal(day[4].value, 7);
   assert.equal(annualCalendar(2026, [], "week").filter((c) => c.inside).length, 365);
   assert.deepEqual([0, 1, 2, 3, 4].map(heatScale([1, 2, 3, 4])), [0, 1, 2, 3, 4]);
 });
@@ -225,7 +226,7 @@ test("daily totals preserve reported zeroes and mark mixed weeks and monthly pro
     { ...sample("2024-02-01", 5), source: "official" },
   ];
   const [day, week, month] = ["day", "week", "cumulative"].map((mode) =>
-    annualCalendar(2024, data, mode, "2024-02-01"),
+    annualCalendar(2024, data, mode, "2024-02-01").filter((c) => c.inside),
   );
   assert.equal(day[0].value, 0);
   assert.equal(day[0].sample.source, "official");
@@ -272,4 +273,20 @@ test("the first and last partial weeks fill a complete column without borrowing 
   assert.equal(weeks.at(-1).count, 1);
   assert.equal(weeks.at(-1).value, 1);
   assert.equal(annualCalendar(2026, points, "day", "2027-01-01")[0].value, undefined);
+});
+
+test("heatmap totals and detail ranges start a new week on Sunday", () => {
+  const weeks = annualCalendar(
+    2026,
+    [sample("2026-01-31", 2), sample("2026-02-01", 4), sample("2026-02-07", 8), sample("2026-02-08", 16)],
+    "week",
+    "2026-02-08",
+  );
+  const sunday = weeks.findIndex((c) => c.date === "2026-02-01");
+  assert.equal(sunday % 7, 0);
+  assert.equal(weeks[sunday - 1].value, 2);
+  for (const c of weeks.slice(sunday, sunday + 7)) {
+    assert.deepEqual([c.from, c.to, c.value, c.count], ["2026-02-01", "2026-02-07", 12, 2]);
+  }
+  assert.equal(weeks[sunday + 7].value, 16);
 });

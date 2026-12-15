@@ -1,4 +1,5 @@
 import type { UsageRecord, RechargeRecord } from "./api";
+import { weekStart } from "./dates.ts";
 import { campusDay } from "./history.ts";
 
 export type Entry<T> = { rows: T[]; queried: number };
@@ -90,10 +91,6 @@ export function adjacentMonths(a: string, b: string) {
 
 const DAY = 86400000;
 const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-function monday(date: string) {
-  const ms = Date.parse(date);
-  return ms - ((new Date(ms).getUTCDay() + 6) % 7) * DAY;
-}
 
 // Only a verified daily series may be accumulated. Never call this with
 // usage subtotals, even if every date happens to have a session.
@@ -113,8 +110,8 @@ export function calendar(days: ReadonlyMap<string, Amount>, today = campusDay(ne
   const keys = [...days.keys()].filter((d) => d <= today).sort();
   const weeks = [];
   if (!keys.length) return [];
-  const end = monday(keys[keys.length - 1]);
-  for (let start = monday(keys[0]); start <= end; start += 7 * DAY) {
+  const end = weekStart(keys[keys.length - 1]);
+  for (let start = weekStart(keys[0]); start <= end; start += 7 * DAY) {
     let covered = 0,
       value = 0,
       count = 0;
@@ -162,7 +159,7 @@ export function annualCalendar(
   let sum = 0,
     known = 0,
     official = 0;
-  for (let w = monday(start); w <= Date.parse(end); w += 7 * DAY) {
+  for (let w = weekStart(start); w <= Date.parse(end); w += 7 * DAY) {
     const from = iso(Math.max(w, Date.parse(start))),
       to = iso(Math.min(w + 6 * DAY, Date.parse(end)));
     const dates = Array.from({ length: 7 }, (_, i) => iso(w + i * DAY));

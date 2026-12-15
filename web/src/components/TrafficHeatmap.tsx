@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { annualCalendar, calendarMonths, weekHeight, heatScale, type CalendarMode } from "../lib/trends";
+import { weekdays } from "../lib/dates";
 import { campusDay } from "../lib/history";
 import type { Point } from "../lib/vault";
 import { formatBytes } from "../lib/utils";
@@ -91,10 +92,10 @@ export function TrafficHeatmap({ points, year, mode, onChoose, scroll }: Props) 
         </span>
       </div>
       <div className="flex gap-1 min-w-0 text-[10px] text-muted-foreground">
-        <div className="flex flex-col shrink-0 pt-[22px] w-4">
-          {Array.from("一二三四五六日", (d) => (
-            <span key={d} className="h-[17px] leading-[14px]">
-              {week ? "" : d}
+        <div className="flex flex-col shrink-0 pt-[24px] w-4">
+          {weekdays.map((label, row) => (
+            <span key={label} className="h-[17px] leading-[14px]">
+              {!week && row % 2 === 1 && label}
             </span>
           ))}
         </div>
