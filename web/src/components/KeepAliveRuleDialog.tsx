@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Pencil, Plus, X } from "lucide-react";
 import type { KeepAliveRule, NetworkInterface } from "../lib/api";
-import { Button, Card, Checkbox, Input, NumberStepper, Select, type SelectOption } from "./ui";
+import { Button, Card, Switch, Input, NumberStepper, Select, type SelectOption } from "./ui";
 
 export function KeepAliveRuleDialog({
   open,
@@ -135,12 +135,7 @@ export function KeepAliveRuleDialog({
           </div>
 
           <div className="pt-1">
-            <Checkbox
-              id="keepalive-dialog-autoswitch"
-              checked={autoSwitch}
-              onCheckedChange={setAutoSwitch}
-              label="检测到其他账号在线时自动注销并切换（默认关闭，防止误踢他人）"
-            />
+            <label className="inline-flex items-center gap-2 text-xs"><Switch ariaLabel="检测到其他账号在线时自动注销并切换（默认关闭，防止误踢他人）" checked={autoSwitch} onCheckedChange={setAutoSwitch} />检测到其他账号在线时自动注销并切换（默认关闭，防止误踢他人）</label>
           </div>
 
           <div className="flex justify-end gap-2 pt-2">

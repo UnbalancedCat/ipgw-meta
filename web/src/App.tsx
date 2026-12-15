@@ -1,3 +1,4 @@
+import { Help } from "./components/Overlays";
 import { HistorySettings } from "./components/HistorySettings";
 import { HistoryCenter, SyncIndicator, initialView } from "./components/HistoryCenter";
 import { renewHistoryWindow } from "./lib/api";
@@ -17,7 +18,6 @@ import {
   Cpu,
   Download,
   FolderOpen,
-  HelpCircle,
   KeyRound,
   Laptop,
   LogIn,
@@ -3144,9 +3144,7 @@ export default function App() {
                   <div className="flex items-center justify-between px-5 py-3.5">
                     <div className="flex items-center gap-1.5">
                       <span className="font-medium">静默启动</span>
-                      <span title="启动时不弹出主窗口，直接驻留系统托盘" className="text-muted-foreground cursor-help">
-                        <HelpCircle className="h-3.5 w-3.5" />
-                      </span>
+                      <Help label="启动时不弹出主窗口，直接驻留系统托盘">启动时不弹出主窗口，直接驻留系统托盘</Help>
                     </div>
                     <Switch
                       checked={prefs.silent_start}
@@ -3157,9 +3155,7 @@ export default function App() {
                   <div className="flex items-center justify-between px-5 py-3.5">
                     <div className="flex items-center gap-1.5">
                       <span className="font-medium">关闭时最小化到托盘</span>
-                      <span title="开启时点击关闭按钮隐藏到托盘；关闭则直接退出应用" className="text-muted-foreground cursor-help">
-                        <HelpCircle className="h-3.5 w-3.5" />
-                      </span>
+                      <Help label="开启时点击关闭按钮隐藏到托盘；关闭则直接退出应用">开启时点击关闭按钮隐藏到托盘；关闭则直接退出应用</Help>
                     </div>
                     <Switch
                       checked={prefs.close_to_tray}
@@ -3192,9 +3188,7 @@ export default function App() {
                 <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
                   <div className="flex items-center gap-1.5">
                     <span className="font-medium">外观主题</span>
-                    <span title="切换应用界面浅色、深色或跟随系统外观" className="text-muted-foreground cursor-help">
-                      <HelpCircle className="h-3.5 w-3.5" />
-                    </span>
+                    <Help label="切换应用界面浅色、深色或跟随系统外观">切换应用界面浅色、深色或跟随系统外观</Help>
                   </div>
                   <div className="inline-flex rounded-lg bg-muted p-1 gap-1">
                     <button
@@ -3239,9 +3233,7 @@ export default function App() {
                 <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
                   <div className="flex items-center gap-1.5">
                     <span className="font-medium">默认扫码方式</span>
-                    <span title="全局扫码登录默认展示的二维码类型，扫码弹窗内仍可临时切换" className="text-muted-foreground cursor-help">
-                      <HelpCircle className="h-3.5 w-3.5" />
-                    </span>
+                    <Help label="全局扫码登录默认展示的二维码类型，扫码弹窗内仍可临时切换">全局扫码登录默认展示的二维码类型，扫码弹窗内仍可临时切换</Help>
                   </div>
                   <div className="inline-flex rounded-lg bg-muted p-1 gap-1">
                     <button
@@ -3272,9 +3264,7 @@ export default function App() {
                 <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
                   <div className="flex items-center gap-1.5">
                     <span className="font-medium">日志等级</span>
-                    <span title="控制内存缓冲与手动磁盘日志记录的最低采集级别，不含任何敏感凭据" className="text-muted-foreground cursor-help">
-                      <HelpCircle className="h-3.5 w-3.5" />
-                    </span>
+                    <Help label="控制内存缓冲与手动磁盘日志记录的最低采集级别，不含任何敏感凭据">控制内存缓冲与手动磁盘日志记录的最低采集级别，不含任何敏感凭据</Help>
                   </div>
                   <div className="w-44 ml-auto">
                     <Select
@@ -3294,9 +3284,7 @@ export default function App() {
                 <div className="flex items-center justify-between gap-3 px-5 py-3.5">
                   <div className="flex items-center gap-1.5">
                     <span className="font-medium">启动时自动检查更新</span>
-                    <span title="启动时静默检查新版本并在侧边栏显示提示圆点，不会自动重启" className="text-muted-foreground cursor-help">
-                      <HelpCircle className="h-3.5 w-3.5" />
-                    </span>
+                    <Help label="启动时静默检查新版本并在侧边栏显示提示圆点，不会自动重启">启动时静默检查新版本并在侧边栏显示提示圆点，不会自动重启</Help>
                   </div>
                   <Switch
                     checked={prefs.auto_check_update !== false}
@@ -3308,9 +3296,7 @@ export default function App() {
                 <div className="flex items-center justify-between gap-3 px-5 py-3.5">
                   <div className="flex items-center gap-1.5">
                     <span className="font-medium">注销 / 全部注销前二次确认</span>
-                    <span title="开启后，在首页执行注销或本机全部注销前会弹出确认窗口；在弹窗勾选「不再提醒」后可在此重新开启" className="text-muted-foreground cursor-help">
-                      <HelpCircle className="h-3.5 w-3.5" />
-                    </span>
+                    <Help label="开启后，在首页执行注销或本机全部注销前会弹出确认窗口；在弹窗勾选「不再提醒」后可在此重新开启">开启后，在首页执行注销或本机全部注销前会弹出确认窗口；在弹窗勾选「不再提醒」后可在此重新开启</Help>
                   </div>
                   <Switch
                     checked={prefs.confirm_before_logout !== false}

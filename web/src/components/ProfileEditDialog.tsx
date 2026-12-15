@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Pencil, Plus, X } from "lucide-react";
 import type { NetworkInterface, ProfileItem } from "../lib/api";
 import { BindIPField } from "./BindIPField";
-import { Button, Card, Checkbox, Input, Select } from "./ui";
+import { Button, Card, Switch, Input, Select } from "./ui";
 
 export type EditableProvider = "env" | "file" | "keyring" | "prompt";
 
@@ -230,12 +230,7 @@ export function ProfileEditDialog({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <Checkbox
-              id="edit-profile-default"
-              checked={isDefault}
-              onCheckedChange={setIsDefault}
-              label="设为默认 Profile"
-            />
+            <label className="inline-flex items-center gap-2 text-xs"><Switch ariaLabel="设为默认 Profile" checked={isDefault} onCheckedChange={setIsDefault} />设为默认 Profile</label>
             <div className="flex items-center gap-2">
               <Button type="button" variant="outline" size="sm" onClick={onCancel} disabled={busy}>
                 取消

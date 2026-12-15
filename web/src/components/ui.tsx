@@ -114,6 +114,8 @@ export function Checkbox({
   );
 }
 
+export const DialogHost=React.createContext<HTMLElement|null>(null)
+
 export interface SelectOption {
   value: string;
   label: string;
@@ -124,6 +126,7 @@ export function Select({
   value,
   onValueChange,
   options,
+  ariaLabel,
   placeholder = "请选择…",
   className,
   disabled,
@@ -131,13 +134,14 @@ export function Select({
   value: string;
   onValueChange: (val: string) => void;
   options: SelectOption[];
+  ariaLabel?: string;
   placeholder?: string;
   className?: string;
   disabled?: boolean;
 }) {
   return (
     <RadixSelect.Root value={value || undefined} onValueChange={onValueChange} disabled={disabled}>
-      <RadixSelect.Trigger
+      <RadixSelect.Trigger aria-label={ariaLabel}
         className={cn(
           "inline-flex h-9 items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-muted/40 focus:outline-none focus:ring-2 focus:ring-primary/25 disabled:opacity-50 cursor-pointer",
           className
@@ -149,11 +153,11 @@ export function Select({
         </RadixSelect.Icon>
       </RadixSelect.Trigger>
 
-      <RadixSelect.Portal>
+      <RadixSelect.Portal container={React.useContext(DialogHost)}>
         <RadixSelect.Content
           position="popper"
           sideOffset={6}
-          className="z-50 min-w-[var(--radix-select-trigger-width)] max-h-64 overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg"
+          className="z-[160] max-w-[calc(100vw-1rem)] min-w-[var(--radix-select-trigger-width)] max-h-64 overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg"
         >
           <RadixSelect.Viewport className="p-1">
             {options.map((opt) => (
