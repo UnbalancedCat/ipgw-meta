@@ -3,7 +3,6 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { createPortal } from "react-dom";
 import { HelpCircle, Info, X } from "lucide-react";
 import { Button, DialogHost } from "./ui";
-import "./overlays.css";
 
 type Close = () => void;
 

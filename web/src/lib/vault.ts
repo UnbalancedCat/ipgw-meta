@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { request, historyWindow, renewHistoryWindow, type ProfileItem } from "./api";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { trackProgress, watchHistory } from "./historyProgress";
+import { ApiError, request, historyWindow, renewHistoryWindow, type ProfileItem } from "./api";
 
 export const categories = {
   usage: "上网明细",
@@ -68,7 +69,7 @@ export type Job = {
   message: string;
   updated: number;
 };
-type Index = { accounts: Record<string, Account>; bytes: number; warning: string };
+type Index = { storage: "ready" | "temporary"; accounts: Record<string, Account>; bytes: number; warning: string };
 export type Point = {
   date: string;
   key: string;
@@ -97,7 +98,7 @@ export type Filter = {
   size?: number;
 };
 const root = "/api/v1/account/history/";
-const empty: Index = { accounts: {}, bytes: 0, warning: "" };
+const empty: Index = { storage: "ready", accounts: {}, bytes: 0, warning: "" };
 export function postHistory<T>(op: string, x: Account, payload: object = {}) {
   return request<T>(root + op, {
     method: "POST",
@@ -139,87 +140,94 @@ export async function releaseHistory() {
   renewHistoryWindow();
   await closing.catch(() => undefined);
 }
-export function useVault(active: boolean, profiles: ProfileItem[]) {
+export function useVault(
+  active: boolean,
+  profiles: ProfileItem[],
+  notify: (tone: "info" | "error", text: string) => void,
+) {
   const [index, setIndex] = useState<Index>(empty);
+  const [readError, setReadError] = useState("");
   const [jobs, setJobs] = useState<Record<string, Job>>({});
   const [epoch, advance] = useState(0);
   const [loading, setLoading] = useState(true);
   const requestID = useRef(0);
-  const seen = useRef("");
-  const profileID = JSON.stringify(profiles.map((p) => [p.name, p.username, p.is_default]));
+  const progress = useRef(trackProgress());
+  const profileID = JSON.stringify(profiles.map((p) => [p.name, p.username, p.binding, p.is_default]));
+  const session = historyWindow;
   const reload = useCallback(async () => {
+    if (!active || session !== historyWindow) return;
     const id = ++requestID.current;
     try {
       const result = await request<Index>(root + "accounts");
       if (id !== requestID.current) return;
       setIndex(result);
+      setReadError("");
       advance((i) => i + 1);
-    } catch {
-      if (id === requestID.current) setIndex({ ...empty, warning: "读取历史失败，请重试" });
+    } catch (e) {
+      if (id === requestID.current)
+        setReadError(e instanceof ApiError ? e.message : "读取历史失败，请重试");
     } finally {
       if (id === requestID.current) setLoading(false);
     }
-  }, []);
+  }, [active, session]);
   useLayoutEffect(() => {
+    // Only a new management session clears the previous snapshot. Profile
+    // metadata can change in place while a comparison or filter is open.
     setIndex(empty);
+    setReadError("");
     setLoading(active);
     setJobs({});
-    seen.current = "";
+    progress.current = trackProgress();
     if (!active) return;
-    void reload();
     const close = (event: PageTransitionEvent) => {
       if (!event.persisted) void releaseHistory();
     };
     window.addEventListener("pagehide", close);
-    return () => {
-      requestID.current++;
-      window.removeEventListener("pagehide", close);
-    };
-  }, [active, profileID, reload]);
-  useEffect(() => {
+    return () => window.removeEventListener("pagehide", close);
+  }, [active, session]);
+  useLayoutEffect(() => {
     if (!active) return;
-    let stopped = false,
-      timer: number,
-      pollID = 0;
-    async function poll() {
-      const current = ++pollID;
-      let delay = 15000;
+    const stop = watchHistory(reload, async (current, reloading) => {
       try {
         const result = await request<Record<string, Job>>(root + "sync");
-        if (stopped || current !== pollID) return;
+        if (!current()) return 15000;
         const list = Object.values(result);
-        const stamp = JSON.stringify(list.map((j) => [j.id, j.state, j.kind, Math.floor(j.page / 10)]));
-        if (seen.current && seen.current !== stamp) void reload();
-        seen.current = stamp;
+        const { changed, completed } = progress.current.observe(list);
+        if (changed && !reloading) void reload();
         setJobs(result);
-        if (list.some((j) => j.state === "running")) delay = 1200;
+        for (const j of completed) {
+          if (j.state !== "done" && j.state !== "canceled") {
+            notify("error", j.message + "，可从「最近同步」重试");
+          } else notify("info", j.message + (j.kind === "snapshots" ? "" : " · " + j.count + " 条"));
+        }
+        if (list.some((j) => j.state === "running")) return 1200;
       } catch {
-        /* A transient error must not clear the open account. */
+        // Preserve the last snapshot until a poll succeeds.
       }
-      if (!stopped && current === pollID) timer = window.setTimeout(poll, delay);
-    }
-    const refresh = () => {
-      window.clearTimeout(timer);
-      void poll();
-    };
-    const local = () => void reload();
-    window.addEventListener("history-local", local);
-    window.addEventListener("history-progress", refresh);
-    void poll();
+      return 15000;
+    });
     return () => {
-      stopped = true;
-      window.clearTimeout(timer);
-      window.removeEventListener("history-progress", refresh);
-      window.removeEventListener("history-local", local);
+      requestID.current++;
+      stop();
     };
-  }, [active, profileID, reload]);
+  }, [active, profileID, reload, notify]);
   async function sync(x: Account, payload: object) {
-    await postHistory("sync", x, payload);
-    if (!seen.current) seen.current = "[]";
+    const job = await postHistory<Job | true>("sync", x, payload);
+    if (session !== historyWindow) return;
+    if (job !== true) progress.current.started(job);
     window.dispatchEvent(new Event("history-progress"));
+  }
+  async function retryStorage() {
+    await request(root + "retry-storage", { method: "POST", body: "{}" });
+    if (session !== historyWindow) return;
+    window.dispatchEvent(new Event("history-progress"));
+    await reload();
+    notify("info", "存储已恢复，请按需重新拉取历史。");
   }
   return {
     ...index,
+    readError,
+    retryStorage,
     list: Object.values(index.accounts).sort((a, b) => a.user.localeCompare(b.user)),
     jobs,
     loading,

@@ -130,7 +130,7 @@ function Calendar({ from = "", to = "", apply, cancel }: Range & { cancel: () =>
             <button
               key={d}
               aria-label={d}
-              className={d.startsWith(month) ? "" : "text-muted-foreground"}
+              className={d.startsWith(month) || d === a || d === b ? "" : "text-muted-foreground"}
               aria-pressed={d === a || d === b}
               data-between={d > a && d < b}
               onClick={() => setDay(d)}

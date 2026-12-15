@@ -244,6 +244,7 @@ export function ProfileEditDialog({
                 </label>
                 <Input
                   type="password"
+                  autoComplete="new-password"
                   placeholder={
                     secureTransport
                       ? isEdit
@@ -279,7 +280,7 @@ export function ProfileEditDialog({
           </div>
 
           {profile && (profile.username !== username.trim() || profile.credential.provider !== provider ||
-            profile.credential.reference !== (reference.trim() || undefined) || (profile.bind_ip || "") !== bindIP.trim() ||
+            (profile.credential.reference ?? "") !== reference.trim() || (profile.bind_ip || "") !== bindIP.trim() ||
             newSecret || purposeOf(profile) !== purpose) && (
             <p className="text-xs text-amber-700 dark:text-amber-300">更换账号、凭据或用途可能暂停已有后台任务，需重新授权。</p>
           )}

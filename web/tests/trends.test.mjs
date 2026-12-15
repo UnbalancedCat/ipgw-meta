@@ -206,7 +206,7 @@ test("zero payments, known gaps and unqueried months remain distinguishable", ()
   const months = paymentMonths(
     2026,
     rows,
-    { complete: true, from: "2026-02-01", to: "2026-04-30" },
+    { complete: true, from: "2026-02-01", to: "2026-04-30", updated: Date.parse("2026-04-30T08:00Z") / 1000 },
     "2026-04-30",
   );
   assert.equal(months.length, 4);
@@ -216,6 +216,16 @@ test("zero payments, known gaps and unqueried months remain distinguishable", ()
   assert.equal(months[2].value, 0);
   assert.equal(months[3].value, -500);
   assert.equal(paymentMonths(2026, rows, undefined, "2026-05-01")[2].unknown, true);
+});
+
+test("payment gaps stop at the last complete campus month checked and start at the retention boundary", () => {
+  const coverage = { complete: true, from: "2026-03-01", to: "2026-03-10", updated: Date.parse("2026-03-31T16:00Z") / 1000 };
+  const months = (extra = {}) => paymentMonths(2026, [], { ...coverage, ...extra }, "2026-05-05");
+  assert.deepEqual(months().map((m) => m.unknown), [true, true, false, false, true]);
+  assert.equal(months({ updated: coverage.updated - 1 })[3].unknown, true);
+  assert.ok(months({ complete: false }).every((m) => m.unknown));
+  assert.ok(months({ updated: 0 }).every((m) => m.unknown));
+  assert.equal(paymentMonths(2026, [sample("2026-05", -10)], coverage, "2026-05-05")[4].value, -10);
 });
 
 test("daily totals preserve reported zeroes and mark mixed weeks and monthly progress", () => {

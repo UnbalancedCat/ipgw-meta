@@ -30,6 +30,7 @@ import { campusTime } from "../lib/history";
 import { formatFileSize } from "../lib/utils";
 import { Switch, Select, NumberStepper } from "./ui";
 import { Menu, Sheet, Help } from "./Overlays";
+import { StorageNotice } from "./StorageNotice";
 import { SnapshotTool } from "./SnapshotTool";
 
 type Props = {
@@ -92,16 +93,16 @@ export function HistorySettings({
           />
         )}
       </div>
-      {vault.warning && <p role="alert">{vault.warning}</p>}
+      <StorageNotice vault={vault} />
       {x ? (
-        <Editor
-          key={x.id + x.policy.revision}
+        <AccountSettings
+          key={vault.storage + x.id}
           expanded={!!expandedByAccount[x.id]}
           expand={(value) => remember((prev) => ({ ...prev, [x.id]: value }))}
           {...{ x, vault, profiles, show, secure, addSource, keyringSync, declarePassword, editProfile }}
         />
-      ) : (
-        <p>暂无可管理的账号</p>
+      ) : vault.readError ? null : (
+        <p>{vault.loading ? "正在读取本地历史…" : "暂无可管理的账号"}</p>
       )}
       {notice?.text && notice.id === x?.id && <p role="status">{notice.text}</p>}
     </section>
@@ -109,24 +110,39 @@ export function HistorySettings({
 }
 const privacy =
   "同一账号的配置共享历史。数据保存在服务端配置目录的 history 下，实例管理员无需再次认证即可查看。";
+type AccountSettingsProps = Omit<Props, "current" | "id" | "choose"> & {
+  x: Account;
+  show: (s: string) => void;
+  expanded: boolean;
+  expand: (b: boolean) => void;
+};
+
+function AccountSettings(props: AccountSettingsProps) {
+  const [tool, openTool] = useState(false);
+  const { x, vault, profiles, secure, declarePassword } = props;
+  return (
+    <>
+      <Editor key={x.policy.revision} {...props} openTool={() => openTool(true)} />
+      {tool && (
+        <SnapshotTool {...{ x, vault, profiles, secure, declarePassword }} close={() => openTool(false)} />
+      )}
+    </>
+  );
+}
+
 function Editor({
   x,
   vault,
   profiles,
   show,
-  secure,
   expanded,
   expand,
   addSource,
   keyringSync,
   declarePassword,
   editProfile,
-}: Omit<Props, "current" | "id" | "choose"> & {
-  x: Account;
-  show: (s: string) => void;
-  expanded: boolean;
-  expand: (b: boolean) => void;
-}) {
+  openTool,
+}: AccountSettingsProps & { openTool: () => void }) {
   const p = x.policy;
   const [view, change] = useState(initialView);
   const remote = p.auto && p.scope === "windows_desktop" && !keyringSync;
@@ -158,11 +174,10 @@ function Editor({
     declaration?: string;
   }>();
   const [error, fail] = useState("");
-  const [tool, openTool] = useState(false);
   const selected = Object.keys(months).length;
   const input = useRef<HTMLInputElement>(null);
   const saved = Object.keys(p.months).length;
-  const locked = busy || !!vault.warning;
+  const locked = busy || vault.storage === "temporary" || !!vault.readError;
   const changed = historyKinds.some((k) => p.months[k] !== months[k]);
   const additions = historyKinds.filter((k) => p.months[k] == null && months[k] != null);
   const removed = historyKinds.filter(
@@ -544,7 +559,7 @@ function Editor({
         <span className="text-muted-foreground mr-auto">
           已保存 {x.count} 条{x.reduced > 0 ? " · 旧版趋势 " + x.reduced + " 笔" : ""}
         </span>
-        <button className="v-btn" onClick={() => openTool(true)}>
+        <button className="v-btn" onClick={openTool}>
           <GitCompare size={15} />
           流量对比
         </button>
@@ -693,7 +708,7 @@ function Editor({
             </button>
             <button
               className="v-btn primary"
-              disabled={busy || (!!confirm.declaration && !declared)}
+              disabled={locked || (!!confirm.declaration && !declared)}
               onClick={() => {
                 ask(undefined);
                 void run(confirm.run);
@@ -703,9 +718,6 @@ function Editor({
             </button>
           </div>
         </Sheet>
-      )}
-      {tool && (
-        <SnapshotTool {...{ x, vault, profiles, secure, declarePassword }} close={() => openTool(false)} />
       )}
       {error && <p role="alert">{error}</p>}
     </>

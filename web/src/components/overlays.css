@@ -75,7 +75,7 @@
   opacity: 0.35;
   cursor: default;
 }
-.ip-calendar button:hover:enabled {
+.ip-calendar button:enabled:not([aria-pressed="true"]):hover {
   background: var(--muted);
 }
 .ip-calendar button[aria-pressed="true"] {

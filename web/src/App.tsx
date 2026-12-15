@@ -1,6 +1,7 @@
 import { canAutoQuery, manualChoice, purposeLabels, purposeOf, verifiedLogin } from "./lib/credentials";
 import { CredentialChoice } from "./components/CredentialChoice";
 import { Help } from "./components/Overlays";
+import { AuthRecoveryCard } from "./components/AuthRecoveryCard";
 import { HistorySettings } from "./components/HistorySettings";
 import { HistoryCenter, SyncIndicator, initialView, type Memory } from "./components/HistoryCenter";
 import { renewHistoryWindow } from "./lib/api";
@@ -55,6 +56,7 @@ import {
   ApiError,
   type ActivityEntry,
   type AuthStatus,
+  type AuthRecovery,
   type ChangelogResponse,
   type ConfigBackup,
   type GatewayStatus,
@@ -80,7 +82,7 @@ import {
   type TrayMode,
   type TrayModeStatus,
 } from "./lib/api";
-import { uiUpdateState, type UIUpdateState } from "./lib/update";
+import { uiVersion, uiUpdateState, type UIUpdateState } from "./lib/update";
 import { formatBytes, formatDuration, formatMoney } from "./lib/utils";
 import {
   Badge,
@@ -172,10 +174,7 @@ export default function App() {
     system: "settings",
   });
   const [auth, setAuth] = useState<AuthStatus | null>(null);
-  const isDev = !!auth && /^(?:dev(?:-|$)|$)/.test(auth.version.trim());
-  const versionText = isDev
-    ? ["0.1.17-beta", "dev", auth?.build_revision?.slice(0, 8)].filter(Boolean).join(" · ")
-    : auth?.version ?? "";
+  const { isDev, versionText } = uiVersion(auth);
   const [tokenInput, setTokenInput] = useState("");
   const [authError, setAuthError] = useState("");
 
@@ -186,6 +185,8 @@ export default function App() {
   }, []);
   const [status, setStatus] = useState<GatewayStatus | null>(null);
   const [statusError, setStatusError] = useState<string>("");
+  const [authRecovery, setAuthRecovery] = useState<AuthRecovery>();
+  const profileRequest = useRef(0);
   const [profiles, setProfiles] = useState<ProfileItem[]>([]);
   const [selectedProfile, setSelectedProfile] = useState("");
   const followDefault = useRef(true);
@@ -398,6 +399,7 @@ export default function App() {
   }, [auth?.authenticated, auth?.desktop_mode, tab]);
 
   const loadCoreData = useCallback(async () => {
+    const request = ++profileRequest.current;
     const prefsRevision = prefsEventRevision.current;
     // Window controls also need the platform when profile or gateway data is unavailable.
     void api.getSystemInfo().then(setSystemInfo).catch(() => {});
@@ -418,6 +420,8 @@ export default function App() {
         api.listInterfaces().catch(() => ({ interfaces: [] as NetworkInterface[] })),
         api.getLogs().catch(() => null),
       ]);
+      if (request !== profileRequest.current) return;
+      setAuthRecovery(profRes.auth_recovery);
       setProfiles(profRes.profiles);
       setSelectedProfile((cur) => {
         if (!followDefault.current && cur && profRes.profiles.some((p) => p.name === cur)) return cur;
@@ -497,10 +501,10 @@ export default function App() {
 
   const history = useAccountHistory(currentProfile, Boolean(auth?.authenticated), notify);
   const {account, setAccount, busy: accountLoading} = history;
-  const vault = useVault(Boolean(auth?.authenticated) && !isTrayRoute, profiles);
+  const vault = useVault(Boolean(auth?.authenticated) && !isTrayRoute, profiles, notify);
   const [historyView, setHistoryView] = useState(initialView);
   const activeHistory = vault.list.find(a => a.user === currentProfile?.username);
-  const historyIdentity = JSON.stringify([auth?.authenticated, currentProfile?.name, activeHistory?.id, activeHistory?.policy.data_revision ?? activeHistory?.policy.revision]);
+  const historyIdentity = JSON.stringify([auth?.authenticated, currentProfile?.name, activeHistory?.id, vault.storage, activeHistory?.policy.data_revision ?? activeHistory?.policy.revision]);
   const historyMemory = useMemo<Memory>(() => ({}), [historyIdentity]);
   useLayoutEffect(() => setHistoryView(initialView), [historyIdentity]);
   const recent = vault.list.find(a => a.user === currentProfile?.username && !a.policy.archived)?.recent;
@@ -519,7 +523,11 @@ export default function App() {
     setSessionsLoading(false);
     sessionsAutoLoadedRef.current = false;
     setPendingPrompt(null);
-    if (!auth?.authenticated) followDefault.current = true;
+    if (!auth?.authenticated) {
+      followDefault.current = true;
+      profileRequest.current++;
+      setAuthRecovery(undefined);
+    }
   }, [history.scope, auth?.authenticated]);
 
   useEffect(() => {
@@ -1128,15 +1136,19 @@ export default function App() {
     if (!profile.binding || profile.purpose_unavailable || purposeOf(profile) === "key" || profile.credential.provider === "prompt")
       throw new Error("请先在账号配置中确认凭据用途。");
     const result = await api.setProfilePurpose(profile.name, profile.binding, "password");
-    const {profiles: fresh} = await api.listProfiles();
-    setProfiles(fresh);
+    const request = ++profileRequest.current;
+    const {profiles: fresh, auth_recovery} = await api.listProfiles();
+    if (request === profileRequest.current) {
+      setAuthRecovery(auth_recovery);
+      setProfiles(fresh);
+    }
     if (result.history_sync || result.reconnect_paused) {
       await vault.reload();
       profileFeedback(result, "");
     }
     const next = fresh.find(p => p.name === profile.name && p.username === profile.username);
     if (!next || purposeOf(next) !== "password" || next.credential.provider !== profile.credential.provider ||
-        next.credential.reference !== profile.credential.reference || next.bind_ip !== profile.bind_ip)
+        (next.credential.reference ?? "") !== (profile.credential.reference ?? "") || next.bind_ip !== profile.bind_ip)
       throw new Error("账号配置已变化，请重新确认。");
     return next;
   }
@@ -1520,7 +1532,7 @@ export default function App() {
       }
       void api.getChangelog(true).then((res) => {
         if (!res.should_show_whats_new) return;
-        const local = /^(ui-v)?0\.1\.17-beta$/.test(res.current_version);
+        const local = !!auth.history_intro;
         setIntro(local);
         setChangelog(res);
         setWhatsNewOpen(true);
@@ -1530,7 +1542,7 @@ export default function App() {
     check();
     document.addEventListener("visibilitychange", check);
     return () => document.removeEventListener("visibilitychange", check);
-  }, [auth?.authenticated, preferencesReady, isTrayRoute, isMainMiniMode, overlayOpen, isDev, previewHistory]);
+  }, [auth?.authenticated, auth?.history_intro, preferencesReady, isTrayRoute, isMainMiniMode, overlayOpen, isDev, previewHistory]);
 
   const handleMobileSwipe = useCallback((direction: MobileSwipeDirection) => {
     const next = neighboringMobileTab(tab, direction);
@@ -1979,7 +1991,7 @@ export default function App() {
 
   return (
     <div className={`h-[100dvh] w-screen overflow-hidden flex relative ${isMobileLayout ? "flex-col" : "flex-row"}`}>
-      <SyncIndicator notify={notify} vault={vault} />
+      <SyncIndicator vault={vault} />
       {/* Native 8-directional resize handles for frameless desktop window */}
       {auth.desktop_mode && (
         <>
@@ -3449,6 +3461,15 @@ export default function App() {
                 </div>
               </div>
             </Card>
+
+            {authRecovery && (
+              <AuthRecoveryCard
+                key={authRecovery.revision ?? authRecovery.state}
+                recovery={authRecovery}
+                notify={notify}
+                reload={async () => { await Promise.all([loadCoreData(), vault.reload()]); }}
+              />
+            )}
 
             <HistorySettings
               keyringSync={!!auth.keyring_sync}

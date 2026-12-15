@@ -134,7 +134,12 @@ export function OneTimeLoginDialog({
         )}
 
         <p className="text-xs text-muted-foreground leading-relaxed">
-          无需提前保存账号配置；请填写目标学号用于核对最终上线账号。
+          请填写目标学号，用于核对最终上线账号。
+          {!canSaveSecret && (needsSecret || allowModeSwitch) && (
+            <span className="block mt-1 text-amber-700 dark:text-amber-300">
+              当前连接不允许输入密码或 Gateway Key。请改用 HTTPS 或本机回环地址。
+            </span>
+          )}
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-3">
@@ -149,8 +154,8 @@ export function OneTimeLoginDialog({
           {needsSecret && (
             <Input
               type="password"
-            disabled={!canSaveSecret}
-            autoComplete="off"
+              disabled={!canSaveSecret}
+              autoComplete="off"
               placeholder={activeMode === "key" ? "官方 Gateway Key (ipgw-key)" : "校园网密码"}
               value={secret}
               onChange={(e) => setSecret(e.target.value)}

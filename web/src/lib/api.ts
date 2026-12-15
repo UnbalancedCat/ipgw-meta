@@ -45,6 +45,8 @@ export interface AuthStatus {
   desktop_mode?: boolean;
   keyring_sync?: boolean;
   version: string;
+  dev_version?: string;
+  history_intro?: boolean;
   core_version?: string;
   source_build?: boolean;
   build_revision?: string;
@@ -167,7 +169,13 @@ export interface ProfileItem {
   is_default: boolean;
 }
 
+export interface AuthRecovery {
+  state: "missing" | "corrupt" | "unavailable";
+  revision?: string;
+}
+
 export interface ProfilesResponse {
+  auth_recovery?: AuthRecovery;
   default_profile: string;
   profiles: ProfileItem[];
 }
@@ -510,6 +518,11 @@ export const api = {
     request<ProfileChange & { name: string; reference?: string }>("/api/v1/profiles", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+  resetProfilePurposes: (revision: string) =>
+    request<{ reset: true }>("/api/v1/profiles/purpose/reset", {
+      method: "POST",
+      body: JSON.stringify({ revision, confirm: true }),
     }),
   setProfilePurpose: (name: string, binding: string, purpose: CredentialPurpose) =>
     request<ProfileChange & { name: string }>("/api/v1/profiles/purpose", {

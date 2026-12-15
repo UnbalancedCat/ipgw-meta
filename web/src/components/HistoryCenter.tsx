@@ -1,6 +1,6 @@
 import { CredentialChoice } from "./CredentialChoice";
 import type { DeclarePassword } from "../lib/credentials";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronUp, Download, RefreshCw, History, RotateCcw, Clock3, X } from "lucide-react";
 import {
   categories,
@@ -25,12 +25,13 @@ import { TrafficHeatmap } from "./TrafficHeatmap";
 import { SeriesChart } from "./SeriesChart";
 import { Button, Select } from "./ui";
 import { Help, Menu, Sheet } from "./Overlays";
+import { StorageNotice } from "./StorageNotice";
 import { DatePicker } from "./DatePicker";
-import "./history.css";
 const titles = { usage: "上网流量", bills: "结算流量", recharges: "每月缴费" };
 const amount = (n?: number) => (n == null ? "—" : formatMoney({ currency: "CNY", minor_units: n }));
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "操作失败，请重试");
 const shortTime = (s?: string) => s?.split(".")[0].replace("T", " ") ?? "—";
+const duration = (r: HistoryRow) => r.source === "gateway" ? "—" : formatDuration(r.seconds ?? 0);
 const header = "flex flex-wrap items-center gap-2";
 type Details = { records: HistoryRow[]; total: number };
 type PageMemory = {
@@ -61,20 +62,15 @@ type Props = {
 };
 export function HistoryCenter({ vault, profile, ...rest }: Props) {
   const x = vault.list.find((a) => a.user === profile?.username);
-  if (vault.warning && !x)
-    return (
-      <div role="alert">
-        {vault.warning} <button onClick={vault.reload}>重试</button>
-      </div>
-    );
   if (!x || !profile || x.policy.archived)
     return (
       <div className="text-sm text-muted-foreground">
-        {vault.loading
+        <StorageNotice vault={vault} />
+        {!vault.readError && (vault.loading
           ? "正在读取本地历史…"
           : x?.policy.archived
             ? "此账号已归档，可在设置中重新关联。"
-            : "请选择账号配置"}
+            : "请选择账号配置")}
       </div>
     );
   return (
@@ -83,7 +79,7 @@ export function HistoryCenter({ vault, profile, ...rest }: Props) {
       vault={vault}
       profile={profile}
       x={x}
-      key={JSON.stringify([x.id, profile.name, x.policy.data_revision ?? x.policy.revision])}
+      key={JSON.stringify([x.id, profile.name, vault.storage, x.policy.data_revision ?? x.policy.revision])}
     />
   );
 }
@@ -129,7 +125,7 @@ function AccountHistory({
   }
   return (
     <section className="vault space-y-4 min-w-0">
-      {vault.warning && <p role="alert">{vault.warning}</p>}
+      <StorageNotice vault={vault} />
       <div className={header}>
         <div className="v-switch mr-auto" aria-label="历史类别">
           {kinds.map((k) => (
@@ -465,7 +461,7 @@ export function HistoryView({
               !chartError && <div className="chart-skeleton" role="status" aria-label="正在读取图表" />
             ) : usage ? (
               <TrafficHeatmap
-                key={year + mode}
+                key={year}
                 points={stats.points}
                 year={year}
                 mode={mode}
@@ -546,21 +542,21 @@ export function HistoryView({
         {details?.records.map((r) => (
           <article className="border-b border-border py-2 space-y-1 tabular-nums" key={r.key}>
             <div className={header + " justify-between"}>
-              <span>{shortTime(r.at)}</span>
+              <span>{shortTime(r.at)}{r.imported && " · 导入"}</span>
               <strong>{money ? amount(r.value) : formatBytes(r.value)}</strong>
             </div>
             <div className={header + " text-muted-foreground justify-between"}>
               {usage ? (
                 <>
                   <span>{r.ip}</span>
-                  <span>{formatDuration(r.seconds ?? 0)}</span>
+                  <span>{duration(r)}</span>
                 </>
               ) : (
                 <span className="break-all">{r.number}</span>
               )}
               {kind === "bills" && (
                 <span>
-                  {amount(r.cost)} · {formatDuration(r.seconds ?? 0)}
+                  {amount(r.cost)} · {duration(r)}
                 </span>
               )}
             </div>
@@ -607,7 +603,7 @@ export function HistoryView({
                 <td>{shortTime(r.at)}</td>
                 {usage && <td className="font-mono">{r.ip}</td>}
                 <td>{money ? amount(r.value) : formatBytes(r.value)}</td>
-                {!money && <td>{r.source === "gateway" ? "—" : formatDuration(r.seconds ?? 0)}</td>}
+                {!money && <td>{duration(r)}</td>}
                 {kind === "bills" && <td>{amount(r.cost)}</td>}
               </tr>
             ))}
@@ -644,27 +640,10 @@ export function HistoryView({
     </>
   );
 }
-export function SyncIndicator({
-  vault,
-  notify,
-}: {
-  vault: Vault;
-  notify: (tone: "info" | "error", text: string) => void;
-}) {
+export function SyncIndicator({ vault }: { vault: Vault }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const active = Object.values(vault.jobs).filter((j) => j.state === "running" && vault.accounts[j.account]);
-  const seen = useRef(new Set<string>());
-  useEffect(() => {
-    for (const j of Object.values(vault.jobs)) {
-      if (j.state === "running" || seen.current.has(j.id)) continue;
-      seen.current.add(j.id);
-      if (Date.now() - j.updated * 1000 >= 20000) continue;
-      if (j.state !== "done" && j.state !== "canceled") {
-        notify("error", j.message + "，可从「最近同步」重试");
-      } else notify("info", j.message + (j.kind === "snapshots" ? "" : " · " + j.count + " 条"));
-    }
-  }, [vault.jobs, notify]);
   if (!active.length) return null;
   return (
     <div className="vault fixed right-5 bottom-24 sm:bottom-6 z-30 rounded-xl border border-border bg-card shadow-lg max-w-[90vw] p-3 space-y-2">

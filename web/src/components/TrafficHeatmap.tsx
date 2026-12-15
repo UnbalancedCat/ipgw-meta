@@ -49,18 +49,23 @@ export function TrafficHeatmap({ points, year, mode, onChoose, scroll }: Props) 
   const week = mode === "week",
     cumulative = mode === "cumulative";
   const weekText = (c: typeof active) => dayText(c.from) + " – " + dayText(c.to);
+  // Use the latest selected cell on resize until the user pans the calendar.
+  const selection = useRef(selected);
+  const placed = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    selection.current = selected;
+  }, [selected]);
   useLayoutEffect(() => {
     const el = container.current;
     if (!el) return;
-    const position = () => Math.max(0, Math.floor(selected / 7) * 17 - el.clientWidth * 0.75);
-    el.scrollLeft = scroll.left ?? position();
-    let width = el.clientWidth;
-    const resize = new ResizeObserver(() => {
-      if (width !== el.clientWidth) {
-        width = el.clientWidth;
-        el.scrollLeft = position();
-      }
-    });
+    const place = () => {
+      if (!el.clientWidth) return;
+      const position = Math.floor(selection.current / 7) * 17 - el.clientWidth * 0.75;
+      el.scrollLeft = scroll.left ?? Math.max(0, position);
+      placed.current = el.scrollLeft;
+    };
+    place();
+    const resize = new ResizeObserver(place);
     resize.observe(el);
     return () => resize.disconnect();
   }, [scroll, year]);
@@ -102,7 +107,11 @@ export function TrafficHeatmap({ points, year, mode, onChoose, scroll }: Props) 
         <div
           ref={container}
           onScroll={(e) => {
-            scroll.left = e.currentTarget.scrollLeft;
+            const left = e.currentTarget.scrollLeft;
+            if (left !== placed.current) {
+              placed.current = undefined;
+              scroll.left = left;
+            }
             leave();
           }}
           className="overflow-x-auto overscroll-x-contain min-w-0 pb-1"

@@ -224,16 +224,20 @@ export function heatScale(values: number[]) {
 export function paymentMonths(
   year: number,
   values: Sample[],
-  coverage?: { from: string; to: string; complete: boolean },
+  coverage?: { from: string; to: string; complete: boolean; updated: number },
   today = campusDay(new Date()),
 ) {
   const known = new Map(values.map((p) => [p.date, p]));
+  // A full fetch covers gaps through its check time, even if the last payment was earlier.
+  const checked = coverage?.complete && coverage.updated > 0
+    ? campusDay(new Date(coverage.updated * 1000)).slice(0, 7)
+    : "";
   const end = today.startsWith(String(year)) ? Number(today.slice(5, 7)) : 12;
   return Array.from({ length: end }, (_, i) => {
     const date = year + "-" + String(i + 1).padStart(2, "0");
     const actual = known.get(date);
     const covered =
-      coverage?.complete && coverage.from && coverage.from.slice(0, 7) <= date && date <= today.slice(0, 7);
+      !!coverage?.from && coverage.from.slice(0, 7) <= date && date <= checked && date <= today.slice(0, 7);
     return actual ?? { date, key: date, value: 0, count: 0, unknown: !covered };
   });
 }

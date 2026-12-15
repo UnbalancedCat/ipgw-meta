@@ -117,7 +117,7 @@ export function SnapshotTool({ x, profiles, vault, secure, close, declarePasswor
         </div>
       )}
       {message && <p role="status">{message}</p>}
-      <Readings key={source} x={x} source={source} epoch={vault.epoch} />
+      <Readings key={source + (x.policy.data_revision ?? "")} x={x} source={source} epoch={vault.epoch} />
     </Sheet>
   );
 }
@@ -251,7 +251,7 @@ function Readings({ x, source, epoch }: { x: Account; source: string; epoch: num
                   id={"reading-" + r.key}
                   checked={pair.some((p) => p.key === r.key)}
                   onCheckedChange={(v) => toggle(r, v)}
-                  label={time(r).slice(11)}
+                  label={time(r).slice(11) + (r.imported ? " · 导入" : "")}
                 />
                 <span className="ml-auto">{formatBytes(r.value)}</span>
               </div>
