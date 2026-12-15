@@ -32,6 +32,7 @@ func DetectChallenge(data []byte) (Challenge, error) {
 	return challengeFromText(trimmed), nil
 }
 
+// AuthenticationFailure is ordered by specificity across active messages.
 type AuthenticationFailure uint8
 
 const (
@@ -62,8 +63,8 @@ func ClassifyAuthenticationFailure(data []byte) (AuthenticationFailure, error) {
 		if normalLogin {
 			failure := NoFailure
 			document.Find(`[role="alert"], [aria-live], .auth-error, .login-error, .error-message, .errors, #error, #errorMsg, #msg`).EachWithBreak(func(_ int, selection *goquery.Selection) bool {
-				failure = authenticationFailureFromText(selection.Text())
-				return failure == NoFailure
+				failure = max(failure, authenticationFailureFromText(selection.Text()))
+				return failure != CredentialsRejected
 			})
 			return failure, nil
 		}
@@ -74,6 +75,7 @@ func ClassifyAuthenticationFailure(data []byte) (AuthenticationFailure, error) {
 		if err != nil {
 			return NoFailure, ErrUnrecognized
 		}
+		failure := NoFailure
 		for _, name := range challengeFields {
 			raw, ok := object.Raw(name)
 			if !ok {
@@ -83,11 +85,9 @@ func ClassifyAuthenticationFailure(data []byte) (AuthenticationFailure, error) {
 			if json.Unmarshal(raw, &value) != nil {
 				return NoFailure, ErrUnrecognized
 			}
-			if failure := authenticationFailureFromText(value); failure != NoFailure {
-				return failure, nil
-			}
+			failure = max(failure, authenticationFailureFromText(value))
 		}
-		return NoFailure, nil
+		return failure, nil
 	}
 	return authenticationFailureFromText(trimmed), nil
 }

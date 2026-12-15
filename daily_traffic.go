@@ -49,7 +49,7 @@ func (s *DashboardSession) ListDailyTraffic(ctx context.Context) (records []Dail
 		return nil, newError(CodeAuthentication, "dashboard session requires authentication", false, nil)
 	}
 	if err != nil {
-		return nil, protocolError("dashboard_daily", "dashboard daily statistics format is not recognized")
+		return nil, protocolError("dashboard_log", "dashboard daily statistics format is not recognized")
 	}
 	records = make([]DailyTraffic, 0, len(samples))
 	for _, v := range samples {

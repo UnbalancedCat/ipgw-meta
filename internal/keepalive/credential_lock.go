@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"github.com/UnbalancedCat/ipgw-meta/internal/config"
 )
 
 // AcquireAuthentication serializes authentication, not the subsequent
@@ -12,12 +14,12 @@ import (
 // admission lock while queuing; a normal waiter yields between attempts.
 // The caller provides a private per-source path containing only digests.
 func AcquireAuthentication(ctx context.Context, path string, priority bool) (func(), error) {
-	admission, err := openLock(path + ".queue")
+	admission, err := config.OpenPrivateLockFile(path + ".queue")
 	if err != nil {
 		return nil, err
 	}
 	defer admission.Close()
-	active, err := openLock(path + ".active")
+	active, err := config.OpenPrivateLockFile(path + ".active")
 	if err != nil {
 		return nil, err
 	}
@@ -35,11 +37,11 @@ func AcquireAuthentication(ctx context.Context, path string, priority bool) (fun
 			return nil, err
 		}
 		if !admitted {
-			err = lockFile(admission, !priority, false)
+			err = lockFile(admission, !priority)
 			admitted = err == nil
 		}
 		if admitted {
-			err = lockFile(active, true, false)
+			err = lockFile(active, true)
 			if err == nil {
 				success = true
 				return sync.OnceFunc(func() { active.Close() }), nil

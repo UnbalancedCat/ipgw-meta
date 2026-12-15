@@ -245,10 +245,6 @@ func (s *Store) ApplyImport(ctx context.Context, p *ImportPlan) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if len(p.additions) == 0 {
-		p.report.Applied = true
-		return nil
-	}
 	err := s.withMutationLock(func(l *lockedStore) error {
 		if err := l.rejectPendingMigration(); err != nil {
 			return err
@@ -257,12 +253,16 @@ func (s *Store) ApplyImport(ctx context.Context, p *ImportPlan) error {
 		if err != nil {
 			return err
 		}
-		if found != p.found || cfg.DefaultProfile != p.before.DefaultProfile || !maps.Equal(cfg.Profiles, p.before.Profiles) {
+		if found != p.found || cfg.SchemaVersion != p.before.SchemaVersion || cfg.DefaultProfile != p.before.DefaultProfile || !maps.Equal(cfg.Profiles, p.before.Profiles) {
 			return ErrImportChanged
 		}
 		source, err := readExchange(p.source)
 		if err != nil || sha256.Sum256(source) != p.digest {
 			return ErrImportChanged
+		}
+		if len(p.additions) == 0 {
+			// A skipped import must still validate the preview, without publishing.
+			return ctx.Err()
 		}
 		maps.Copy(cfg.Profiles, p.additions)
 		if p.newDefault != "" {

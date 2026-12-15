@@ -124,3 +124,55 @@ func TestTransferCommitBlocked(t *testing.T) {
 		})
 	}
 }
+
+func TestSkippedImportStillChecksPreviewWithoutPublishing(t *testing.T) {
+	for _, change := range []string{"unchanged", "config", "source", "migration"} {
+		t.Run(change, func(t *testing.T) {
+			root := t.TempDir()
+			dst := Store{Path: filepath.Join(root, "private", "config.yaml"), MigrationJournal: filepath.Join(root, "private", "pending")}
+			cfg := Default()
+			cfg.Profiles["a"] = Profile{Username: "one", Credential: CredentialRef{Provider: ProviderPrompt}}
+			if err := dst.Save(cfg); err != nil {
+				t.Fatal(err)
+			}
+			src := filepath.Join(root, "profiles.json")
+			if _, err := dst.ExportProfiles(t.Context(), src, "a"); err != nil {
+				t.Fatal(err)
+			}
+			plan, err := dst.PreviewImport(src, true, nil)
+			if err != nil || !plan.Report().Ready || plan.Report().Skipped != 1 {
+				t.Fatal("bad preview", err)
+			}
+			switch change {
+			case "config":
+				err = dst.Save(Default())
+			case "source":
+				err = os.WriteFile(src, []byte("{}"), 0600)
+			case "migration":
+				err = os.WriteFile(dst.MigrationJournal, nil, 0600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.Stat(dst.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = dst.ApplyImport(t.Context(), plan)
+			if change == "unchanged" {
+				if err != nil || !plan.Report().Applied || plan.Report().Added != 0 {
+					t.Fatal("skipped import failed", err)
+				}
+			} else if err == nil || plan.Report().Applied || (change != "migration" && !errors.Is(err, ErrImportChanged)) {
+				t.Fatal("unexpected commit result", err)
+			}
+			after, err := os.Stat(dst.Path)
+			if err != nil || !os.SameFile(before, after) || !before.ModTime().Equal(after.ModTime()) {
+				t.Fatal("skipped import rewrote config", err)
+			}
+			if _, err := os.Stat(dst.Path + ".lkg"); change == "unchanged" && !os.IsNotExist(err) {
+				t.Fatal("skipped import produced a backup")
+			}
+		})
+	}
+}

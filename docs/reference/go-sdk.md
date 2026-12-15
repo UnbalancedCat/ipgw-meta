@@ -44,7 +44,7 @@ func (s *DashboardSession) Refresh(context.Context) error
 func (s *DashboardSession) Close() error
 ```
 
-`client.ListDailyTraffic(ctx, auth)` 或已打开的 `session.ListDailyTraffic(ctx)` 返回 `[]ipgw.DailyTraffic`。每项含校园自然日 `Date`（`YYYY-MM-DD`，UTC+8）与 `TrafficBytes`（`int64`）。一次只读请求取得自助服务 `/statistic/index` 当前提供的日期，无分页或补齐。明确的零保留，缺日不推算。已有会话可接着查询 `ListUsageHistory` 等明细，无需再次认证。
+`client.ListDailyTraffic(ctx, auth)` 或已打开的 `session.ListDailyTraffic(ctx)` 返回 `[]ipgw.DailyTraffic`。每项含校园自然日 `Date`（`YYYY-MM-DD`，UTC+8）与 `TrafficBytes`（`int64`）。一次只读请求取得自助服务 `/statistic/index` 当前提供的日期，无分页或补齐。明确的零保留，缺日不推算。格式变化使用 `protocol_changed` 和已有的 `dashboard_log` 分类。自助服务限流时，`Retry-After` 支持秒数与 HTTP 日期，上限为 24 小时。已有会话可接着查询 `ListUsageHistory` 等明细，无需再次认证。
 
 2026-12-15 对照同一范围的官方月统计，14 个日值之和乘 1000 与月字节数完全一致。按天数值以十进制 kB 解析，使用十进制定点换算，避免浮点误差。只读取静态 JSON，不执行页面脚本。重复日期、负数、非整字节或格式不匹配时返回 `protocol_changed`。客户端不额外查询月统计。
 
@@ -166,6 +166,6 @@ Observer 只接收封闭 Event：operation started/finished、protocol discovere
 
 `DashboardSession.TrafficSnapshot(ctx)` 复用已校验的套餐观测并保留显示单位和小数位。`Status.TrafficSnapshot()` 仅在在线、账号明确且有读数时返回快照，网关显示精度未知。`BillingMonth(t)` 按 UTC+8 每月 1 日零点换月。
 
-`CompareTrafficSnapshots(a, b)` 可离线比较同账号、同来源、同计费月的正序读数。负数、倒序、周期不符或计数下降返回错误。`TrafficDelta.Increase` 为观测字节差，受舍入、延迟和账号多设备使用影响。零表示未观察到变化。账号标识只用于匹配，仍属于私人数据。CLI 的独立快照命令尚未提供。
+`CompareTrafficSnapshots(a, b)` 可离线比较同账号、同来源、同计费月的正序读数。负数、倒序、周期不符、来源或账号不匹配及计数下降均返回 `CodeInvalidArgument`，可用 `ipgw.CodeOf(err)` 判断。`TrafficDelta.Increase` 为观测字节差，受舍入、延迟和账号多设备使用影响。零表示未观察到变化。账号标识只用于匹配，仍属于私人数据。CLI 的独立快照命令尚未提供。
 
 自助服务历史分页若收到 HTTP 429，返回可重试的 `network` 错误。调用者可用 `errors.As` 提取 `interface{ RetryAfter() time.Duration }` 读取建议等待时间，最长 24 小时，缺失或无效时为 1 分钟。SDK 不自动重复认证。

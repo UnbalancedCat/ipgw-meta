@@ -70,7 +70,7 @@ func (t Target) Run(ctx context.Context, store *config.Store, gw Gateway, method
 		return err
 	}
 	if (method != ipgw.AuthMethodKey && method != ipgw.AuthMethodPassword) || interval < 15*time.Second || interval > time.Hour {
-		return &ipgw.Error{Code: ipgw.CodeInvalidArgument}
+		return &ipgw.Error{Code: ipgw.CodeInvalidArgument, Message: "invalid keepalive method or interval"}
 	}
 	var group Group
 	release, err := group.Acquire(t.bind)
@@ -79,7 +79,7 @@ func (t Target) Run(ctx context.Context, store *config.Store, gw Gateway, method
 		if errors.Is(err, ErrBusy) {
 			reason = ErrBusy
 		}
-		return &ipgw.Error{Code: ipgw.CodeConfig, Cause: reason}
+		return &ipgw.Error{Code: ipgw.CodeConfig, Message: reason.Error(), Cause: reason}
 	}
 	defer release()
 	return t.loop(ctx, store, gw, method, interval, notify, sleep)
@@ -142,10 +142,10 @@ func (t Target) loop(ctx context.Context, store *config.Store, gw Gateway, metho
 			emit(Event{State: "backoff", RetryAfter: delay})
 		} else {
 			if result.Status.Session != ipgw.SessionOnline || (result.Outcome != ipgw.LoginAlreadyOnline && result.Outcome != ipgw.LoginLoggedIn) {
-				return &ipgw.Error{Code: ipgw.CodeAuthentication}
+				return &ipgw.Error{Code: ipgw.CodeAuthentication, Message: "keepalive did not confirm an online session"}
 			}
 			if result.Status.Username != t.username {
-				return &ipgw.Error{Code: ipgw.CodeSessionConflict}
+				return &ipgw.Error{Code: ipgw.CodeSessionConflict, Message: "keepalive found a different online account"}
 			}
 			if result.Outcome == ipgw.LoginLoggedIn {
 				emit(Event{State: "reconnected"})

@@ -1153,11 +1153,22 @@ type dashboardThrottle time.Duration
 func (d dashboardThrottle) Error() string             { return "dashboard page rate limited" }
 func (d dashboardThrottle) RetryAfter() time.Duration { return time.Duration(d) }
 func dashboardRetryDelay(value string, now time.Time) time.Duration {
-	if seconds, err := strconv.ParseInt(strings.TrimSpace(value), 10, 32); err == nil && seconds > 0 {
-		return min(24*time.Hour, time.Duration(seconds)*time.Second)
-	}
-	if t, err := http.ParseTime(value); err == nil && t.After(now) {
-		return min(24*time.Hour, t.Sub(now))
+	const limit = 24 * time.Hour
+	value = strings.TrimSpace(value)
+	if value != "" && value[0] >= '0' && value[0] <= '9' {
+		// Saturate while parsing, but still check every digit for malformed input.
+		var delay time.Duration
+		for _, c := range value {
+			if c < '0' || c > '9' {
+				return time.Minute
+			}
+			delay = min(limit, delay*10+time.Duration(c-'0')*time.Second)
+		}
+		if delay > 0 {
+			return delay
+		}
+	} else if t, err := http.ParseTime(value); err == nil && t.After(now) {
+		return min(limit, t.Sub(now))
 	}
 	return time.Minute
 }

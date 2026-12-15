@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"time"
 )
 
@@ -77,7 +76,7 @@ func CompareTrafficSnapshots(a, b TrafficSnapshot) (TrafficDelta, error) {
 		invalid = "account mismatch"
 	case a.Source != b.Source || (a.Source != "gateway" && a.Source != "package"):
 		invalid = "source mismatch"
-	case a.ObservedAt.IsZero() || !b.ObservedAt.After(a.ObservedAt):
+	case a.ObservedAt.IsZero() || b.ObservedAt.IsZero() || !b.ObservedAt.After(a.ObservedAt):
 		invalid = "invalid observation order"
 	case a.Period != BillingMonth(a.ObservedAt) || b.Period != BillingMonth(b.ObservedAt) || a.Period != b.Period:
 		invalid = "billing period mismatch"
@@ -85,7 +84,7 @@ func CompareTrafficSnapshots(a, b TrafficSnapshot) (TrafficDelta, error) {
 		invalid = "invalid or decreasing counter"
 	}
 	if invalid != "" {
-		return TrafficDelta{}, errors.New(invalid)
+		return TrafficDelta{}, newError(CodeInvalidArgument, invalid, false, nil)
 	}
 	return TrafficDelta{From: a, To: b, Increase: b.Bytes - a.Bytes, Approximate: true}, nil
 }

@@ -152,3 +152,27 @@ func TestForegroundPinnedProfileAndEffectiveBinding(t *testing.T) {
 		t.Fatal("credential reference drift not stopped", err)
 	}
 }
+
+func TestForegroundInternalErrorsHaveFixedMessages(t *testing.T) {
+	target, store := testTarget(t)
+	err := target.Run(t.Context(), store, nil, ipgw.AuthMethodPassword, time.Second, nil)
+	if !ipgw.IsCode(err, ipgw.CodeInvalidArgument) || err.Error() != "invalid keepalive method or interval" {
+		t.Fatal("invalid interval", err)
+	}
+	for _, tc := range []struct {
+		status  ipgw.Status
+		code    ipgw.ErrorCode
+		message string
+	}{
+		{ipgw.Status{}, ipgw.CodeAuthentication, "keepalive did not confirm an online session"},
+		{ipgw.Status{Session: ipgw.SessionOnline, Username: "other"}, ipgw.CodeSessionConflict, "keepalive found a different online account"},
+	} {
+		gw := loginFunc(func(context.Context, app.LoginOptions) (ipgw.LoginResult, error) {
+			return ipgw.LoginResult{Outcome: ipgw.LoginAlreadyOnline, Status: tc.status}, nil
+		})
+		err := target.loop(t.Context(), store, gw, ipgw.AuthMethodKey, time.Minute, nil, nil)
+		if !ipgw.IsCode(err, tc.code) || err.Error() != tc.message {
+			t.Fatal("unexpected message", err)
+		}
+	}
+}

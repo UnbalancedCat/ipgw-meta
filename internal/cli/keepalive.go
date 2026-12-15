@@ -76,7 +76,7 @@ func (r commandRuntime) runKeepalive(ctx context.Context, args []string) int {
 		return r.render.failure(cmd, ctx.Err())
 	}
 	if args[0] == "systemd" && runtime.GOOS != "linux" {
-		return r.render.failure(cmd, &ipgw.Error{Code: ipgw.CodeUnsupported})
+		return r.render.failure(cmd, &ipgw.Error{Code: ipgw.CodeUnsupported, Message: "keepalive systemd requires Linux"})
 	}
 	target, err := keepalive.Resolve(r.store, r.profile, r.bindIP)
 	if err != nil {

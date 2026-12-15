@@ -293,17 +293,7 @@ func setCurrentUserOnlyACL(path string, inheritance uint32) error {
 	if err != nil {
 		return err
 	}
-	entries := []windows.EXPLICIT_ACCESS{{
-		AccessPermissions: windows.GENERIC_ALL,
-		AccessMode:        windows.GRANT_ACCESS,
-		Inheritance:       inheritance,
-		Trustee: windows.TRUSTEE{
-			TrusteeForm:  windows.TRUSTEE_IS_SID,
-			TrusteeType:  windows.TRUSTEE_IS_USER,
-			TrusteeValue: windows.TrusteeValueFromSID(user.User.Sid),
-		},
-	}}
-	acl, err := windows.ACLFromEntries(entries, nil)
+	acl, err := userOnlyACL(user.User.Sid, inheritance)
 	if err != nil {
 		return err
 	}
@@ -316,6 +306,20 @@ func setCurrentUserOnlyACL(path string, inheritance uint32) error {
 		acl,
 		nil,
 	)
+}
+
+func userOnlyACL(sid *windows.SID, inheritance uint32) (*windows.ACL, error) {
+	entries := []windows.EXPLICIT_ACCESS{{
+		AccessPermissions: windows.GENERIC_ALL,
+		AccessMode:        windows.GRANT_ACCESS,
+		Inheritance:       inheritance,
+		Trustee: windows.TRUSTEE{
+			TrusteeForm:  windows.TRUSTEE_IS_SID,
+			TrusteeType:  windows.TRUSTEE_IS_USER,
+			TrusteeValue: windows.TrusteeValueFromSID(sid),
+		},
+	}}
+	return windows.ACLFromEntries(entries, nil)
 }
 
 func syncParentDirectory(string) error {

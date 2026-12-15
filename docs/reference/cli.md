@@ -137,7 +137,7 @@ ipgw-meta
 
 ## CLI-PROFILE-001：Profile
 
-v1.9 的 `profile export FILE` 必须指定 `--profile NAME` 或 `--all`。`profile import FILE` 默认预览，显式 `--yes` 才提交。使用 `--skip-existing` 跳过同名项，重复传入 `--credential NAME=env:VAR`、`NAME=file:ABS` 或 `NAME=prompt` 绑定新增项。完整流程见[跨机导入导出](../operations/config-migration.md#profile-transfer)。
+v1.9 的 `profile export FILE` 必须指定 `--profile NAME` 或 `--all`。`profile import FILE` 默认预览，显式 `--yes` 才提交。使用 `--skip-existing` 跳过同名项，重复传入 `--credential NAME=env:VAR`、`NAME=file:ABS` 或 `NAME=prompt` 绑定新增项。文件位置参数放在子命令选项之前。即使所有同名项均跳过，提交也会持锁复核源文件、目标配置和挂起的迁移。完整流程见[跨机导入导出](../operations/config-migration.md#profile-transfer)。
 
 profile 是应用层概念，保存 username、可选 bind IP、switch policy、可选默认扫码渠道 `qr_provider`（`neu` 或 `wechat`）与 credential provider 引用，不保存密码。支持的 provider 为 `keyring`、`env`、`file` 和 `prompt`；command provider 不属于 v1。
 

@@ -1,6 +1,8 @@
 package ipgw
 
 import (
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -16,8 +18,8 @@ func TestTrafficComparisons(t *testing.T) {
 		a, newTrafficSnapshot("two", "package", b.ObservedAt, 140), newTrafficSnapshot("one", "gateway", b.ObservedAt, 140),
 		newTrafficSnapshot("one", "package", t0.Add(time.Minute), 140), newTrafficSnapshot("one", "package", b.ObservedAt, 90),
 	} {
-		if _, err := CompareTrafficSnapshots(a, bad); err == nil {
-			t.Fatal("invalid pair accepted")
+		if _, err := CompareTrafficSnapshots(a, bad); !IsCode(err, CodeInvalidArgument) {
+			t.Fatalf("invalid pair error = %v", err)
 		}
 	}
 	if BillingMonth(t0.Add(time.Minute)) != "2027-01" {
@@ -33,10 +35,18 @@ func TestTrafficComparisons(t *testing.T) {
 }
 
 func TestDashboardRetryDelay(t *testing.T) {
-	now := time.Now()
-	for header, want := range map[string]time.Duration{"120": 2 * time.Minute, "": time.Minute, "0": time.Minute, "999999": 24 * time.Hour} {
+	now := time.Date(2026, 2, 8, 12, 0, 0, 0, time.UTC)
+	for header, want := range map[string]time.Duration{
+		" \t120 ": 2 * time.Minute, "": time.Minute, "0": time.Minute,
+		"999999": 24 * time.Hour, strings.Repeat("9", 120): 24 * time.Hour,
+		strings.Repeat("0", 80) + "42": 42 * time.Second,
+		"-1":                           time.Minute, "99999999999999999999999x": time.Minute,
+		" \t" + now.Add(3*time.Hour).Format(http.TimeFormat) + " ": 3 * time.Hour,
+		now.Add(36 * time.Hour).Format(http.TimeFormat):            24 * time.Hour,
+		now.Add(-time.Hour).Format(http.TimeFormat):                time.Minute,
+	} {
 		if got := dashboardRetryDelay(header, now); got != want {
-			t.Fatalf("delay %s", got)
+			t.Errorf("delay for %q = %s, want %s", header, got, want)
 		}
 	}
 }

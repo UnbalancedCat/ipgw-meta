@@ -20,10 +20,12 @@ var ErrBusy = errors.New("keepalive exit in use")
 // Group owns a set of reservations for one scheduler. The empty binding
 // overlaps every address in OTHER groups. A UI may have multiple local rules.
 type Group struct {
-	mu   sync.Mutex
-	dir  string
-	gate *os.File
-	held map[string]*reservation
+	mu    sync.Mutex
+	dir   string
+	gate  *os.File
+	held  map[string]*reservation
+	retry *time.Timer // one delayed downgrade per group
+	guard *os.File    // admission retained only if both gate modes failed
 }
 type reservation struct {
 	refs int
@@ -59,8 +61,8 @@ func (g *Group) init() error {
 }
 
 // Serialize mode changes because converting a shared lock to an exclusive
-// one is not atomic on every supported OS. The admission lock is held only
-// for local lock operations, never during a network request or timer.
+// one is not atomic on every supported OS. Admission normally lasts only
+// for local lock operations, never for a network request.
 func (g *Group) admission() (*os.File, error) {
 	// Never wait indefinitely for a suspended process while holding the UI mutex.
 	deadline := time.Now().Add(250 * time.Millisecond)
@@ -74,11 +76,11 @@ func (g *Group) admission() (*os.File, error) {
 }
 
 func (g *Group) lock(name string, exclusive bool) (*os.File, error) {
-	f, err := openLock(filepath.Join(g.dir, name+".lock"))
+	f, err := config.OpenPrivateLockFile(filepath.Join(g.dir, name+".lock"))
 	if err != nil {
 		return nil, err
 	}
-	if err = lockFile(f, exclusive, false); err != nil {
+	if err = lockFile(f, exclusive); err != nil {
 		f.Close()
 		return nil, err
 	}
@@ -103,18 +105,24 @@ func (g *Group) Acquire(bind string) (func(), error) {
 		r.refs++
 		return release, nil
 	}
+	if g.guard != nil {
+		return nil, ErrLockUnavailable
+	}
 	admission, err := g.admission()
 	if err != nil {
 		return nil, err
 	}
-	defer admission.Close()
+	defer g.releaseAdmission(admission)
 	if g.gate == nil {
 		g.gate, err = g.lock("routes", bind == "")
 		if err != nil {
 			return nil, err
 		}
 	} else if bind == "" {
-		if err = changeMode(g.gate, true); err != nil {
+		if g.retry != nil {
+			// A pending downgrade still holds the exclusive gate.
+			g.cancelDowngrade()
+		} else if err = g.changeMode(admission, true); err != nil {
 			return nil, err
 		}
 	}
@@ -146,26 +154,80 @@ func (g *Group) release(bind string) {
 		r.file.Close()
 	}
 	if len(g.held) == 0 {
+		g.cancelDowngrade()
 		g.gate.Close()
 		g.gate = nil
-	} else if bind == "" {
-		// If the admission file becomes inaccessible retain the stronger lock.
-		guard, err := g.admission()
-		if err == nil {
-			defer guard.Close()
-			_ = changeMode(g.gate, false)
+		if g.guard != nil {
+			g.guard.Close()
+			g.guard = nil
 		}
+	} else if bind == "" {
+		g.downgrade()
 	}
 }
 
-func changeMode(f *os.File, exclusive bool) error {
-	if err := unlockFile(f); err != nil {
+// All transitions and timer callbacks are serialized by g.mu. A busy or
+// temporarily unavailable admission file must not pin an exclusive gate for
+// the remaining lifetime of the explicit routes.
+func (g *Group) downgrade() {
+	if g.guard != nil {
+		if lockFile(g.gate, false) == nil {
+			g.guard.Close()
+			g.guard = nil
+			return
+		}
+	} else if guard, err := g.lock("admission", true); err == nil {
+		defer g.releaseAdmission(guard)
+		if g.changeMode(guard, false) == nil {
+			return
+		}
+	}
+	g.scheduleDowngrade()
+}
+
+func (g *Group) scheduleDowngrade() {
+	var retry *time.Timer
+	retry = time.AfterFunc(250*time.Millisecond, func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if g.retry != retry {
+			return
+		}
+		g.retry = nil
+		g.downgrade()
+	})
+	g.retry = retry
+}
+
+func (g *Group) cancelDowngrade() {
+	if g.retry != nil {
+		g.retry.Stop()
+		g.retry = nil
+	}
+}
+
+func (g *Group) releaseAdmission(guard *os.File) {
+	if g.guard != guard {
+		guard.Close()
+	}
+}
+
+func (g *Group) changeMode(guard *os.File, exclusive bool) error {
+	if err := unlockFile(g.gate); err != nil {
 		return err
 	}
-	if err := lockFile(f, exclusive, false); err != nil {
-		// Other owners may still have shared reservations. Admission is held,
-		// so the previous mode can be restored before another owner can enter.
-		return errors.Join(err, lockFile(f, !exclusive, true))
+	if err := lockFile(g.gate, exclusive); err != nil {
+		// Restore the previous mode while still owning admission. If even
+		// restoration fails, guard all explicit reservations with admission
+		// until the shared lock can be reacquired.
+		if restoreErr := lockFile(g.gate, !exclusive); restoreErr != nil {
+			g.guard = guard
+			if exclusive {
+				g.scheduleDowngrade()
+			}
+			return errors.Join(ErrLockUnavailable, restoreErr)
+		}
+		return err
 	}
 	return nil
 }

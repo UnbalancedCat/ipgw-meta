@@ -169,3 +169,25 @@ func setWindowsTestDACLWithWorld(t *testing.T, path string) {
 		t.Fatalf("set untrusted test DACL: %v", err)
 	}
 }
+
+func TestSharedLockWindowsProtectsInheritedAndRejectsBroadDACL(t *testing.T) {
+	dir := t.TempDir()
+	if err := RestrictPrivateDirectory(dir); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "routes.lock")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := OpenPrivateLockFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	assertCurrentUserOnlyACL(t, path, false)
+	setWindowsTestDACLWithWorld(t, path)
+	if f, err = OpenPrivateLockFile(path); err == nil {
+		f.Close()
+		t.Fatal("accepted a broad lock DACL")
+	}
+}

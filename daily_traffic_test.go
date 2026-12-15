@@ -2,6 +2,7 @@ package ipgw
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"testing"
@@ -45,7 +46,8 @@ func TestDailyTrafficReadOnly(t *testing.T) {
 	}
 	defer s.Close()
 	page = "<title>changed</title>"
-	if _, e = s.ListDailyTraffic(ctx); !IsCode(e, CodeProtocolChanged) {
+	var sdk *Error
+	if _, e = s.ListDailyTraffic(ctx); !IsCode(e, CodeProtocolChanged) || !errors.As(e, &sdk) || sdk.Details.ProtocolPart != "dashboard_log" {
 		t.Fatal("changed page", e)
 	}
 	status = 429

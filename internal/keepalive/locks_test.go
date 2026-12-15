@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestGroupTransitions(t *testing.T) {
@@ -99,4 +100,73 @@ func TestProcessLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	release()
+}
+
+func TestDelayedDowngrade(t *testing.T) {
+	for _, action := range []string{"recover", "reacquire", "release"} {
+		t.Run(action, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "locks")
+			ui, other := &Group{dir: dir}, &Group{dir: dir}
+			take := func(bind string) func() {
+				t.Helper()
+				release, err := ui.Acquire(bind)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(release)
+				return release
+			}
+			const a, b = "192.0.2.10", "192.0.2.11"
+			drop := take(a)
+			dropDefault := take("")
+			blocker, err := ui.lock("admission", true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dropDefault()
+			ui.mu.Lock()
+			pending := ui.retry != nil
+			ui.mu.Unlock()
+			blocker.Close()
+			if !pending {
+				t.Fatal("downgrade failure was ignored")
+			}
+			switch action {
+			case "release":
+				drop()
+				take("")
+			case "reacquire":
+				take("")
+			case "recover":
+				deadline := time.Now().Add(4 * time.Second)
+				for {
+					release, err := other.Acquire(b)
+					if err == nil {
+						release()
+						break
+					}
+					if !errors.Is(err, ErrBusy) || time.Now().After(deadline) {
+						t.Fatal("unrelated exit did not recover", err)
+					}
+					time.Sleep(20 * time.Millisecond)
+				}
+			}
+			ui.mu.Lock()
+			pending = ui.retry != nil
+			ui.mu.Unlock()
+			if pending {
+				t.Fatal("stale downgrade timer")
+			}
+			busy := b
+			if action == "recover" {
+				busy = a
+			}
+			if release, err := other.Acquire(busy); !errors.Is(err, ErrBusy) {
+				if release != nil {
+					release()
+				}
+				t.Fatal("lost reservation", err)
+			}
+		})
+	}
 }

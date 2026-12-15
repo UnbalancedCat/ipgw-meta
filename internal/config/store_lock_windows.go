@@ -5,6 +5,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -94,4 +95,71 @@ func (lock *windowsStoreMutationLock) Close() error {
 		lock.directory = windows.InvalidHandle
 	}
 	return first
+}
+
+// OpenPrivateLockFile opens a shared lock handle without taking a lock.
+func OpenPrivateLockFile(path string) (*os.File, error) {
+	const share = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE
+	dir, err := openVerifiedWindowsStoreDirectory(path, share)
+	if err != nil {
+		return nil, err
+	}
+	defer windows.CloseHandle(dir)
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	h, err := windows.CreateFile(name,
+		windows.GENERIC_READ|windows.GENERIC_WRITE|windows.READ_CONTROL|windows.WRITE_DAC,
+		share, nil, windows.OPEN_ALWAYS, windows.FILE_ATTRIBUTE_NORMAL|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return nil, err
+	}
+	if err := verifySharedLock(h); err != nil {
+		windows.CloseHandle(h)
+		return nil, err
+	}
+	return os.NewFile(uintptr(h), path), nil
+}
+
+func verifySharedLock(h windows.Handle) error {
+	if err := validateWindowsStoreHandle(h, false, "shared lock"); err != nil {
+		return err
+	}
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
+		return err
+	}
+	if info.NumberOfLinks != 1 {
+		return os.ErrPermission
+	}
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return err
+	}
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return err
+	}
+	owner, _, err := sd.Owner()
+	if err != nil || owner == nil || !owner.Equals(user.User.Sid) {
+		return os.ErrPermission
+	}
+	control, _, err := sd.Control()
+	if err != nil {
+		return err
+	}
+	if control&windows.SE_DACL_PROTECTED == 0 {
+		// New files and earlier builds inherit from the private directory.
+		// Protect that handle directly, without reopening or replacing the file.
+		acl, err := userOnlyACL(user.User.Sid, windows.NO_INHERITANCE)
+		if err != nil {
+			return err
+		}
+		if err := windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT,
+			windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil); err != nil {
+			return err
+		}
+	}
+	return validateRestrictedPasswordDACL(h)
 }
