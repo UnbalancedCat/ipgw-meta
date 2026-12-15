@@ -27,21 +27,34 @@ type archive struct {
 	migrated  bool
 	temporary atomic.Bool
 }
+
+// Schedule-only edits rotate the public revision but leave the record generation intact.
+func (p policy) recordsRevision() string {
+	if p.DataRevision != "" {
+		return p.DataRevision
+	}
+	return p.Revision
+}
+func (p policy) accepts(rev string) bool {
+	return rev == p.Revision || rev == "manual:"+p.recordsRevision()
+}
+
 type policy struct {
-	User       string            `json:"user,omitempty"`
-	Revision   string            `json:"revision"`
-	Months     map[string]int    `json:"months"` // missing = disabled, 0 = unlimited
-	Since      map[string]string `json:"since"`
-	Archived   bool              `json:"archived"`
-	Profile    string            `json:"profile,omitempty"`
-	Binding    string            `json:"-"`
-	Auto       bool              `json:"auto"`
-	Hours      int               `json:"hours"`
-	Next       int64             `json:"next,omitempty"`
-	OfficialAt int64             `json:"official_at,omitempty"`
-	Daily      int64             `json:"daily,omitempty"`
-	Pause      string            `json:"pause,omitempty"`
-	Failures   int               `json:"failures,omitempty"`
+	DataRevision string            `json:"data_revision,omitempty"`
+	User         string            `json:"user,omitempty"`
+	Revision     string            `json:"revision"`
+	Months       map[string]int    `json:"months"` // missing = disabled, 0 = unlimited
+	Since        map[string]string `json:"since"`
+	Archived     bool              `json:"archived"`
+	Profile      string            `json:"profile,omitempty"`
+	Binding      string            `json:"-"`
+	Auto         bool              `json:"auto"`
+	Hours        int               `json:"hours"`
+	Next         int64             `json:"next,omitempty"`
+	OfficialAt   int64             `json:"official_at,omitempty"`
+	Daily        int64             `json:"daily,omitempty"`
+	Pause        string            `json:"pause,omitempty"`
+	Failures     int               `json:"failures,omitempty"`
 }
 type storedPolicy struct {
 	policy
@@ -392,6 +405,7 @@ func (s *Server) reconcileHistory() {
 			}
 			if p.Auto && p.Pause == "" && p.Binding != sourceBinding(p.Profile, cfg.Profiles[p.Profile]) {
 				p.Pause = "同步来源已变化，请重新授权"
+				p.DataRevision = ""
 				p.Revision = rand.Text()
 				if err = savePolicy(tx, id, p); err != nil {
 					return err
@@ -405,6 +419,7 @@ func (s *Server) reconcileHistory() {
 				p.Auto = false
 				p.Binding = ""
 				p.Profile = ""
+				p.DataRevision = ""
 				p.Revision = rand.Text()
 				if err = savePolicy(tx, id, p); err != nil {
 					return err

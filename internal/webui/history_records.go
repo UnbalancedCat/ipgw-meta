@@ -198,15 +198,19 @@ func insertRow(tx *sql.Tx, a, win string, r historyRow, keep bool, ignore bool) 
 	return err
 }
 func (s *Server) saveRows(a, rev, win string, rows []historyRow, full bool) error {
+	return s.writeHistory(a, rev, win, rows, full, nil)
+}
+func (s *Server) writeHistory(a, rev, win string, rows []historyRow, full bool, manual *bool) error {
 	if len(rows) == 0 {
 		return nil
 	}
-	return s.historyTx(false, func(tx *sql.Tx) error {
+	notify := false
+	err := s.historyTx(false, func(tx *sql.Tx) error {
 		p, err := getPolicy(tx, a)
 		if err != nil {
 			return err
 		}
-		if p.Revision != rev || p.Archived {
+		if !p.accepts(rev) || p.Archived {
 			return errHistoryChanged
 		}
 		if win != "" {
@@ -221,9 +225,18 @@ func (s *Server) saveRows(a, rev, win string, rows []historyRow, full bool) erro
 		for _, r := range rows {
 			keep := stored(p, r, full)
 			if _, enabled := p.Months[r.Kind]; enabled && !keep {
+				if manual != nil {
+					return errHistoryChanged
+				}
 				continue
 			}
-			if r.Source == "gateway" {
+			if manual != nil {
+				if !keep && win == "" {
+					return errHistoryChanged
+				}
+				*manual = keep
+			}
+			if manual == nil && r.Source == "gateway" {
 				var prior string
 				if err = tx.QueryRow("SELECT coalesce(max(stamp),'') FROM vault.records WHERE a=? AND k='snapshots' AND src='gateway'", a).Scan(&prior); err != nil {
 					return err
@@ -235,6 +248,9 @@ func (s *Server) saveRows(a, rev, win string, rows []historyRow, full bool) erro
 			if err = insertRow(tx, a, win, r, keep, false); err != nil {
 				return err
 			}
+			if keep && r.Kind == "snapshots" {
+				notify = true
+			}
 			if keep && win != "" {
 				if _, err = tx.Exec("DELETE FROM staged WHERE win=? AND a=? AND k=? AND id=?", win, a, r.Kind, r.Key); err != nil {
 					return err
@@ -243,6 +259,10 @@ func (s *Server) saveRows(a, rev, win string, rows []historyRow, full bool) erro
 		}
 		return nil
 	})
+	if err == nil && notify {
+		s.broker.Publish("history_changed", map[string]bool{"snapshots": true})
+	}
+	return err
 }
 
 type historyFilter struct {

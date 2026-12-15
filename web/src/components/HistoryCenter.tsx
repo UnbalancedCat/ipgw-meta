@@ -133,11 +133,21 @@ function AccountHistory({
           ))}
         </div>
         <div className="flex gap-2 items-center">
-          <Menu label="最近同步" button={<Clock3 size={15} />}>
+          <Menu
+            label="最近同步"
+            button={
+              <Clock3 size={15} className={job && !running && job.state !== "done" ? "text-amber-500" : ""} />
+            }
+          >
             {(close) => (
               <div className="p-3 max-w-64 space-y-2">
                 <strong>最近同步</strong>
-                <p>{job ? (running ? "同步中" : job.message) + " · " + job.count + " 条" : "尚无同步记录"}</p>
+                <p>
+                  {job
+                    ? (running ? "同步中" : job.message) +
+                      (job.kind === "snapshots" ? "" : " · " + job.count + " 条")
+                    : "尚无同步记录"}
+                </p>
                 {job && (
                   <p className="text-xs text-muted-foreground">{campusTime(new Date(job.updated * 1000))}</p>
                 )}
@@ -652,7 +662,7 @@ export function SyncIndicator({
       if (j.state === "running" || seen.current.has(j.id)) continue;
       seen.current.add(j.id);
       if (Date.now() - j.updated * 1000 < 20000 && j.state === "done")
-        notify("info", j.message + " · " + j.count + " 条");
+        notify("info", j.message + (j.kind === "snapshots" ? "" : " · " + j.count + " 条"));
     }
   }, [vault.jobs, notify]);
   if (!active.length) return null;
@@ -667,7 +677,7 @@ export function SyncIndicator({
           <div key={j.id} className={header}>
             <span>
               {vault.accounts[j.account].user} · {historyLabels[j.kind]}
-              {j.kind !== "daily" && " · 第 " + (j.page || 1) + " 页"}
+              {j.kind !== "daily" && j.kind !== "snapshots" && " · 第 " + (j.page || 1) + " 页"}
             </span>
             <button
               className="v-btn"

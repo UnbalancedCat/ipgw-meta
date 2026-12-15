@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -182,11 +181,12 @@ func (s *Server) stopWindow(win string) {
 		}
 	}
 }
-func (s *Server) stopHistory(a string) {
+func (s *Server) stopHistory(a string) { s.cancelHistory(a, false) }
+func (s *Server) cancelHistory(a string, autoOnly bool) {
 	h := &s.history
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if t, ok := h.jobs[a]; ok {
+	if t, ok := h.jobs[a]; ok && (!autoOnly || t.progress.Automatic) {
 		t.cancel()
 		delete(h.jobs, a)
 	}
@@ -343,6 +343,9 @@ func (s *Server) finishHistory(x historyAccount, p historyProgress, err error) {
 	case err == nil:
 		p.State = "done"
 		p.Message = "同步完成"
+		if p.Kind == "snapshots" {
+			p.Message = "已记录套餐读数"
+		}
 	case errors.Is(err, context.Canceled):
 		p.State = "canceled"
 		p.Message = "已取消，保留已获取记录"
@@ -424,17 +427,7 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 	if err := check(); err != nil {
 		return err
 	}
-	opts := app.DashboardOptions{RequestOptions: app.RequestOptions{Profile: req.Profile, BindIP: src.Network.BindIP}, ExpectedUsername: x.User, Method: ipgw.AuthMethodPassword}
-	if req.Password != "" {
-		pw := req.Password
-		opts.Credentials = ipgw.CredentialProviderFunc(func(context.Context, ipgw.CredentialRequest) (ipgw.Credential, error) {
-			return ipgw.Credential{Password: pw}, nil
-		})
-	} else {
-		_, file, _, _ := s.resolvedConfigPaths()
-		opts.Credentials = app.ManagedCredentials(src.Credential, config.ProviderOptions{BaseDir: filepath.Dir(file), Keyring: s.opts.Keyring})
-	}
-	dash, err := s.opts.Gateway.OpenDashboard(ctx, opts)
+	dash, err := s.historyDashboard(ctx, x, req, src)
 	if err != nil {
 		return err
 	}
@@ -449,7 +442,12 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 	if err = check(); err != nil {
 		return err
 	}
-	if err = s.saveRows(x.ID, x.Policy.Revision, win, []historyRow{packageRow(ctx, dash, summary)}, false); err != nil {
+	// Turning off scheduling must not interrupt an in-flight manual query.
+	writeRev := x.Policy.Revision
+	if !p.Automatic {
+		writeRev = "manual:" + x.Policy.recordsRevision()
+	}
+	if err = s.saveRows(x.ID, writeRev, win, []historyRow{packageRow(ctx, dash, summary)}, false); err != nil {
 		return err
 	}
 	interval := s.history.interval
@@ -495,7 +493,7 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 			}
 			// A changed statistics page need not block independent reports.
 		} else {
-			if err = s.saveRows(x.ID, x.Policy.Revision, win, rows, p.Full); err != nil {
+			if err = s.saveRows(x.ID, writeRev, win, rows, p.Full); err != nil {
 				return err
 			}
 			p.officialAt = time.Now().Unix()
@@ -605,7 +603,7 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 					known = 0
 				}
 			}
-			if err = s.saveRows(x.ID, x.Policy.Revision, win, rows, p.Full); err != nil {
+			if err = s.saveRows(x.ID, writeRev, win, rows, p.Full); err != nil {
 				return err
 			}
 			p.Page = n
@@ -628,7 +626,7 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 					if e != nil {
 						return e
 					}
-					if current.Revision != x.Policy.Revision {
+					if !current.accepts(writeRev) {
 						return errHistoryChanged
 					}
 					if !persist {

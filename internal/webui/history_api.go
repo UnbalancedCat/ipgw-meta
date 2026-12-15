@@ -18,6 +18,7 @@ import (
 const historyPrefix = "/api/v1/account/history/"
 
 type historyRequest struct {
+	Source   string         `json:"source"`
 	Account  string         `json:"account"`
 	Revision string         `json:"revision"`
 	Action   string         `json:"action"`
@@ -132,6 +133,15 @@ func (s *Server) changeHistory(op, win string, x historyAccount, r historyReques
 		now := time.Now()
 		switch op {
 		case "settings":
+			if r.Action != "" && r.Action != "storage" && r.Action != "schedule" {
+				return errParams
+			}
+			if r.Action == "schedule" {
+				r.Months = p.Months
+			}
+			if r.Action == "storage" {
+				r.Hours = p.Hours
+			}
 			if r.Months == nil || r.Hours < 1 || r.Hours > 168 || p.Archived {
 				return errParams
 			}
@@ -140,37 +150,69 @@ func (s *Server) changeHistory(op, win string, x historyAccount, r historyReques
 					return errParams
 				}
 			}
-			if r.Auto {
-				cfg, _, e := s.opts.Store.Load()
-				if e != nil {
-					return e
+			if r.Action == "storage" && len(r.Months) > 0 {
+				// A retention edit never grants access to a changed credential
+				// or clears an existing pause.
+				if p.Auto {
+					for k := range r.Months {
+						if _, old := p.Months[k]; !old {
+							if !r.Consent {
+								return errParams
+							}
+							if k == "daily" {
+								p.OfficialAt = 0
+							}
+							if k == "bills" || k == "recharges" {
+								p.Daily = 0
+							}
+							p.Next = now.Unix()
+						}
+					}
 				}
-				src, exists := cfg.Profiles[r.Profile]
-				if !exists || src.Username != x.User || !unattended(src) || len(r.Months) == 0 || !r.Consent {
-					return errParams
-				}
-				b := sourceBinding(r.Profile, src)
-				_, hadDaily := p.Months["daily"]
-				_, wantDaily := r.Months["daily"]
-				if !p.Auto || b != p.Binding || p.Pause != "" {
-					p.Next = now.Unix()
-					p.Daily = 0
-					p.OfficialAt = 0
-				} else if wantDaily && !hadDaily {
-					p.Next = now.Unix()
-					p.OfficialAt = 0
-				}
-				p.Profile = r.Profile
-				p.Binding = b
 			} else {
-				p.Profile = ""
-				p.Binding = ""
-				p.Next = 0
+				if r.Action == "storage" {
+					r.Auto = false
+				}
+				if r.Auto {
+					cfg, _, e := s.opts.Store.Load()
+					if e != nil {
+						return e
+					}
+					src, exists := cfg.Profiles[r.Profile]
+					if !exists || src.Username != x.User || !unattended(src) || len(r.Months) == 0 || !r.Consent {
+						return errParams
+					}
+					b := sourceBinding(r.Profile, src)
+					_, hadDaily := p.Months["daily"]
+					_, wantDaily := r.Months["daily"]
+					if !p.Auto || b != p.Binding || p.Pause != "" {
+						p.Next = now.Unix()
+						p.Daily = 0
+						p.OfficialAt = 0
+					} else if wantDaily && !hadDaily {
+						p.Next = now.Unix()
+						p.OfficialAt = 0
+					}
+					p.Profile = r.Profile
+					p.Binding = b
+				} else {
+					p.Profile = ""
+					p.Binding = ""
+					p.Next = 0
+				}
+				p.Hours = r.Hours
+				p.Auto = r.Auto
+				p.Pause = ""
+				p.Failures = 0
 			}
-			p.Hours = r.Hours
-			p.Auto = r.Auto
-			p.Pause = ""
-			p.Failures = 0
+			if r.Action == "schedule" {
+				if _, err = tx.Exec("DELETE FROM vault.jobs WHERE a=? AND json_extract(body,'$.automatic')=1", a); err != nil {
+					return err
+				}
+				p.DataRevision = p.recordsRevision()
+				p.Revision = rand.Text()
+				return savePolicy(tx, a, p)
+			}
 			for _, k := range kinds {
 				_, was := p.Months[k]
 				n, enabled := r.Months[k]
@@ -259,6 +301,7 @@ func (s *Server) changeHistory(op, win string, x historyAccount, r historyReques
 		if _, err = tx.Exec("DELETE FROM vault.jobs WHERE a=?", a); err != nil {
 			return err
 		}
+		p.DataRevision = ""
 		p.Revision = rand.Text()
 		return savePolicy(tx, a, p)
 	})
@@ -268,6 +311,12 @@ func historyError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errInProgress):
 		writeErrorJSON(w, 409, "config", "该账号正在同步，请等待任务完成", false)
+	case errors.Is(err, errNoReading):
+		writeErrorJSON(w, 409, "config", "未取得有效用量，请确认当前出口在线且提供流量读数", false)
+	case errors.Is(err, errOtherAccount):
+		writeErrorJSON(w, 409, "session_conflict", "在线账号与所选账号不同，未记录", false)
+	case errors.Is(err, errCaptureFailed):
+		writeErrorJSON(w, 502, "network", "无法获取当前读数，请检查网络及所选配置", true)
 	case errors.Is(err, errParams):
 		writeErrorJSON(w, 400, "invalid_argument", "请检查账号、数据类型、保存设置或同步来源", false)
 	case errors.Is(err, errHistoryChanged):
@@ -342,6 +391,8 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	var data any = true
 	switch op {
+	case "capture":
+		data, err = s.captureHistory(r, x, req, win)
 	case "preview":
 		err = s.historyTx(false, func(tx *sql.Tx) error {
 			counts := map[string]int{}
@@ -371,6 +422,10 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 			case "statistics":
 				data, e = statistics(tx, x.ID, win, req.Filter)
 			case "snapshots":
+				if req.Action == "recent" {
+					data, e = recentPair(tx, x.ID, win, req.Filter)
+					break
+				}
 				data, e = compareRows(tx, x.ID, win, req.First, req.Second)
 			}
 			return e
@@ -378,7 +433,7 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	case "settings", "clear", "delete", "link":
 		err = s.changeHistory(op, win, x, req)
 		if err == nil {
-			s.stopHistory(x.ID)
+			s.cancelHistory(x.ID, op == "settings" && req.Action == "schedule")
 		}
 	case "sync":
 		if req.Password != "" && !s.isSecureTransport(r) {

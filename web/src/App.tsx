@@ -608,6 +608,7 @@ export default function App() {
         if (parsed?.data) setSmsStatus(parsed.data);
       } catch {}
     });
+    es.addEventListener("history_changed", () => window.dispatchEvent(new Event("history-local")));
     es.addEventListener("history_sync", () => window.dispatchEvent(new Event("history-progress")));
     es.addEventListener("dashboard_data", (ev) => {
       try {
@@ -3311,7 +3312,7 @@ export default function App() {
               </div>
             </Card>
 
-            <HistorySettings profiles={profiles} current={currentProfile} vault={vault} />
+            <HistorySettings secure={!!auth.secure_credential_transport} profiles={profiles} current={currentProfile} vault={vault} />
 
             {/* Clash Verge Style Directory, Runtime & Backup Card */}
             <Card className="overflow-hidden">
