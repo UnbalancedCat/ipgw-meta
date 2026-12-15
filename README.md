@@ -27,6 +27,8 @@ IPGW-Meta 是原版 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的新一代�
 
 ---
 
+**cli-dev 异机测试**　[构建并验证 CLI / SDK 1.9.2 和 GUI / WebUI 0.1.19-beta](docs/operations/cli-dev-testing.md)。终端控制台请单独检出 [tui-dev](https://github.com/UnbalancedCat/ipgw-meta/blob/tui-dev/docs/operations/v1.10-tui-verification.md)。
+
 ## 为什么选择 IPGW-Meta
 
 - **更安全**：全程 HTTPS 严格校验证书，密码默认存入操作系统凭据库（钥匙串 / Credential Manager）或 `0600` 权限文件，配置文件零明文密码；登录后精确核对网关返回的实际在线学号，不以“能访问公网”误判登录成功。
