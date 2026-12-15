@@ -1,14 +1,30 @@
+import { CredentialChoice } from "./CredentialChoice";
+import type { DeclarePassword } from "../lib/credentials";
 import { useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import type { ProfileItem } from "../lib/api";
-import { postHistory, type Account, type Filter, type HistoryRow, type Vault } from "../lib/vault";
+import {
+  postHistory,
+  afterDeclaration,
+  type Account,
+  type Filter,
+  type HistoryRow,
+  type Vault,
+} from "../lib/vault";
 import { formatDuration, formatBytes } from "../lib/utils";
 import { ExportCSV } from "./HistoryCenter";
 import { DatePicker } from "./DatePicker";
 import { Sheet } from "./Overlays";
 import { Checkbox, Select } from "./ui";
 
-type Props = { x: Account; profiles: ProfileItem[]; vault: Vault; secure: boolean; close: () => void };
+type Props = {
+  declarePassword: DeclarePassword;
+  x: Account;
+  profiles: ProfileItem[];
+  vault: Vault;
+  secure: boolean;
+  close: () => void;
+};
 const row = "flex flex-wrap gap-2 items-center";
 const sources = [
   { value: "package", label: "套餐" },
@@ -16,7 +32,7 @@ const sources = [
 ];
 const time = (r: HistoryRow) => r.at.slice(0, 19);
 type Page = { records: HistoryRow[]; total: number };
-export function SnapshotTool({ x, profiles, vault, secure, close }: Props) {
+export function SnapshotTool({ x, profiles, vault, secure, close, declarePassword }: Props) {
   const options = profiles.filter((p) => p.username === x.user && x.profiles?.includes(p.name));
   const [name, select] = useState(x.policy.profile || options[0]?.name);
   const profile = options.find((p) => p.name === name) ?? options[0];
@@ -24,19 +40,23 @@ export function SnapshotTool({ x, profiles, vault, secure, close }: Props) {
   const [busy, pending] = useState(false);
   const [asking, ask] = useState(false);
   const [message, show] = useState("");
-  const prompt = profile?.credential.provider === "prompt";
-  async function capture(password?: string) {
+  async function capture(password?: string, remember?: boolean) {
     if (!profile || busy) return;
     ask(false);
     pending(true);
     show("");
     try {
-      const r = await postHistory<{ saved: boolean; reading: HistoryRow }>("capture", x, {
-        profile: profile.name,
-        source,
-        consent: true,
-        password,
-      });
+      if (remember) await declarePassword(profile);
+      const r = await postHistory<{ saved: boolean; reading: HistoryRow }>(
+        "capture",
+        remember ? await afterDeclaration(x) : x,
+        {
+          profile: profile.name,
+          source,
+          consent: true,
+          password,
+        },
+      );
       show(formatBytes(r.reading.value) + " · " + (r.saved ? "已保存" : "仅本窗口"));
       await vault.reload();
     } catch (e) {
@@ -86,32 +106,15 @@ export function SnapshotTool({ x, profiles, vault, secure, close }: Props) {
         )}
       </div>
       {asking && profile && (
-        <form
-          className="v-panel space-y-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void capture(prompt ? String(new FormData(e.currentTarget).get("credential") ?? "") : undefined);
-          }}
-        >
-          <p>
-            {prompt
-              ? secure
-                ? "输入本次查询的 CAS 密码"
-                : "请通过安全连接输入密码"
-              : "使用「" + profile.name + "」配置的 CAS 密码读取套餐。Gateway Key 不适用于自助服务。"}
-          </p>
-          {prompt && secure && (
-            <input type="password" name="credential" required autoComplete="off" aria-label="CAS 密码" />
-          )}
-          <div className={row}>
-            <button type="submit" className="v-btn primary" disabled={prompt && !secure}>
-              确认查询
-            </button>
-            <button className="v-btn" type="button" onClick={() => ask(false)}>
-              取消
-            </button>
-          </div>
-        </form>
+        <div className="v-panel">
+          <CredentialChoice
+            profile={profile}
+            secure={secure}
+            busy={busy}
+            onConfirm={capture}
+            onCancel={() => ask(false)}
+          />
+        </div>
       )}
       {message && <p role="status">{message}</p>}
       <Readings key={source} x={x} source={source} epoch={vault.epoch} />

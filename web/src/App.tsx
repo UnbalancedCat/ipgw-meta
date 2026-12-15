@@ -1,3 +1,5 @@
+import { canAutoQuery, manualChoice, purposeLabels, purposeOf, verifiedLogin } from "./lib/credentials";
+import { CredentialChoice } from "./components/CredentialChoice";
 import { Help } from "./components/Overlays";
 import { HistorySettings } from "./components/HistorySettings";
 import { HistoryCenter, SyncIndicator, initialView, type Memory } from "./components/HistoryCenter";
@@ -66,6 +68,8 @@ import {
   type OnlineSession,
   type Preferences,
   type ProfileItem,
+  type ProfileChange,
+  type CredentialPurpose,
   type QRLoginStatus,
   type QRPromptPayload,
   type QRProvider,
@@ -84,7 +88,6 @@ import {
   Card,
   ConfirmDialog,
   Input,
-  PasswordPromptDialog,
   Select,
   Switch,
   ToastBanner,
@@ -116,7 +119,10 @@ type ThemeMode = "system" | "light" | "dark";
 
 interface PendingPromptAction {
   purpose: string;
-  run: (password: string) => Promise<void>;
+  method: "password" | "key";
+  profile: ProfileItem;
+  login: boolean;
+  run: (password?: string) => Promise<void>;
 }
 
 interface PendingConfirm {
@@ -288,7 +294,7 @@ export default function App() {
       profiles.map((p) => ({
         value: p.name,
         label: `${p.name} (${p.username})`,
-        description: `${p.credential.provider}${p.bind_ip ? ` · ${p.bind_ip}` : ""}${
+        description: `${p.credential.provider} · ${purposeLabels[purposeOf(p)]}${p.bind_ip ? ` · ${p.bind_ip}` : ""}${
           p.is_default ? " · 默认" : ""
         }`,
       })),
@@ -475,29 +481,19 @@ export default function App() {
     };
   }, [logoutMenuOpen]);
 
-  // Helper: if active profile uses provider="prompt", ask for a one-time password on loopback/HTTPS.
-  const runWithPromptIfNeeded = useCallback(
-    (purpose: string, action: (password?: string) => Promise<void>) => {
-      if (currentProfile?.credential.provider === "prompt") {
-        if (!auth?.secure_credential_transport) {
-          notify(
-            "error",
-            "当前为局域网明文 HTTP 连接，禁止网页输入密码；请切换为 env/file 托管配置、使用扫码登录或通过 HTTPS 访问"
-          );
-          return;
-        }
-        setPendingPrompt({
-          purpose,
-          run: async (password: string) => {
-            await action(password);
-          },
-        });
-        return;
-      }
-      void action(undefined);
-    },
-    [currentProfile, auth?.secure_credential_transport, notify]
-  );
+  const loginMethod = currentProfile && purposeOf(currentProfile) === "key" ? "key" : "password";
+
+  function runWithPromptIfNeeded(
+    purpose: string, action: (password?: string) => Promise<void>, loginMethod?: "password" | "key"
+  ) {
+    if (!currentProfile) {
+      notify("error", "请先选择账号配置。");
+      return;
+    }
+    const method = loginMethod ?? "password";
+    if (manualChoice(currentProfile, method) === "stored") return void action();
+    setPendingPrompt({ purpose, profile: currentProfile, method, login: !!loginMethod, run: action });
+  }
 
   const history = useAccountHistory(currentProfile, Boolean(auth?.authenticated), notify);
   const {account, setAccount, busy: accountLoading} = history;
@@ -617,7 +613,13 @@ export default function App() {
         if (parsed?.data) setSmsStatus(parsed.data);
       } catch {}
     });
-    es.addEventListener("history_changed", () => window.dispatchEvent(new Event("history-local")));
+    es.addEventListener("history_changed", (event) => {
+      window.dispatchEvent(new Event("history-local"));
+      try {
+        const {data} = JSON.parse((event as MessageEvent).data);
+        if (data?.profiles) void loadCoreData();
+      } catch { /* A later snapshot will refresh the profile list. */ }
+    });
     es.addEventListener("history_sync", () => window.dispatchEvent(new Event("history-progress")));
     es.addEventListener("dashboard_data", (ev) => {
       try {
@@ -737,6 +739,7 @@ export default function App() {
           notify("info", `登录成功 (${res.outcome || "ok"})`);
         }
       }
+      return res;
     } catch (e) {
       if (method === "qr") setQrOpen(false);
       notify("error", e instanceof Error ? e.message : "登录失败");
@@ -828,10 +831,10 @@ export default function App() {
   // Do not open self-service while displaying saved bills.
   useEffect(() => {
     if (tab !== "overview" || isTrayRoute || !auth?.authenticated || status?.session !== "online"
-      || status.summary || account || !currentProfile || currentProfile.credential.provider === "prompt"
+      || status.summary || account || !currentProfile || !canAutoQuery(currentProfile)
       || (status.username && currentProfile.username !== status.username)) return;
     void history.summary(undefined, false, true);
-  }, [tab, isTrayRoute, auth?.authenticated, status?.session, status?.summary, status?.username, account, history.scope]);
+  }, [tab, isTrayRoute, auth?.authenticated, status?.session, status?.summary, status?.username, account, history.scope, currentProfile?.purpose, currentProfile?.keyring_sync]);
 
   const handleLoginClick = (method: "password" | "key" | "qr") => {
     if (!selectedProfile) {
@@ -865,9 +868,8 @@ export default function App() {
       void executeLogin("qr");
       return;
     }
-    runWithPromptIfNeeded(method === "key" ? "Key 登录" : "校园网登录", (pw) =>
-      executeLogin(method, false, pw)
-    );
+    runWithPromptIfNeeded(method === "key" ? "Key 登录" : "校园网登录",
+      async (pw) => { await executeLogin(method, false, pw); }, method);
   };
 
   const handleOneTimeSubmit = async (payload: {
@@ -879,9 +881,6 @@ export default function App() {
     profileName?: string;
   }) => {
     setOneTimeDialog(null);
-    if (payload.username.trim()) {
-      localStorage.setItem("ipgw_last_username", payload.username.trim());
-    }
 
     if (payload.mode === "sms") {
       await handleStartSMSLogin(payload.username, payload.bindIP);
@@ -896,11 +895,19 @@ export default function App() {
       return;
     }
 
-    await executeLogin(payload.mode, false, payload.secret, undefined, payload.username, payload.bindIP);
+    const result = await executeLogin(payload.mode, false, payload.secret, undefined, payload.username, payload.bindIP);
+    if (!result) return;
+    if (!verifiedLogin(result.outcome, result.status, payload.username)) {
+      if (payload.rememberAsProfile) notify("info", result.outcome === "already_online"
+        ? "账号已在线，本次未验证凭据，未保存配置。" : "未确认登录结果，未保存配置。");
+      return;
+    }
     if (payload.rememberAsProfile && payload.secret && payload.profileName) {
       try {
         await api.upsertProfile({
           name: payload.profileName,
+          create_only: true,
+          purpose: payload.mode,
           username: payload.username,
           provider: auth?.desktop_mode ? "keyring" : "file",
           reference: "",
@@ -909,6 +916,7 @@ export default function App() {
           set_default: profiles.length === 0,
         });
         await loadCoreData();
+        localStorage.setItem("ipgw_last_username", payload.username);
         notify("info", `已将账号记住并保存为 Profile: ${payload.profileName}`);
       } catch (e) {
         notify("error", `登录已完成，但保存 Profile 失败：${e instanceof Error ? e.message : "未知错误"}`);
@@ -1025,7 +1033,7 @@ export default function App() {
         setTriggeringRule(null);
       }
     };
-    const switching = targets.filter((item) => item.rule.auto_switch);
+    const switching = targets.filter((item) => item.rule.auto_switch && (id || !item.pause_reason));
     if (switching.length === 0) return void run();
     setPendingConfirm({
       title: "确认检查并重连？",
@@ -1078,12 +1086,15 @@ export default function App() {
     }
   };
 
-  const handleSaveKeepAliveRule = async (rule: KeepAliveRule) => {
+  const handleSaveKeepAliveRule = async (rule: KeepAliveRule, authorization?: ProfileItem) => {
     setBusy(true);
     try {
       const isEdit = Boolean(ruleDialog.editing);
+      const source = authorization ? await declarePassword(authorization) : undefined;
+      if (source && !source.binding) throw new Error("请重新确认目标配置。");
       const snap = await api.upsertKeepAliveRule({
         ...rule,
+        ...(source && { authorize: true, binding: source.binding }),
         id: isEdit ? rule.id : "",
         enabled: isEdit ? rule.enabled : true,
         max_backoff_seconds: Math.max(300, rule.interval_seconds * 4),
@@ -1098,10 +1109,43 @@ export default function App() {
     }
   };
 
+  function profileFeedback(result: ProfileChange, success: string) {
+    const history = result.history_sync;
+    if (history || result.reconnect_paused) {
+      const changes = [
+        history === "archived" ? "自动同步已关闭，历史已归档" : history ? "自动同步已暂停" : "",
+        result.reconnect_paused ? "自动重连已暂停" : "",
+      ].filter(Boolean);
+      notify("error", changes.join("，") + (history === "archived" ? "。" : "，请重新授权。"),
+        history ? {label: "前往设置", run: () => openHistorySettings(result.history_account)}
+          : {label: "查看重连", run: () => selectTab("reconnect")});
+    } else notify("info", success);
+  }
+
+  // Declaring a purpose is a separate action from authorizing a background task.
+  async function declarePassword(profile: ProfileItem) {
+    if (purposeOf(profile) === "password") return profile;
+    if (!profile.binding || profile.purpose_unavailable || purposeOf(profile) === "key" || profile.credential.provider === "prompt")
+      throw new Error("请先在账号配置中确认凭据用途。");
+    const result = await api.setProfilePurpose(profile.name, profile.binding, "password");
+    const {profiles: fresh} = await api.listProfiles();
+    setProfiles(fresh);
+    if (result.history_sync || result.reconnect_paused) {
+      await vault.reload();
+      profileFeedback(result, "");
+    }
+    const next = fresh.find(p => p.name === profile.name && p.username === profile.username);
+    if (!next || purposeOf(next) !== "password" || next.credential.provider !== profile.credential.provider ||
+        next.credential.reference !== profile.credential.reference || next.bind_ip !== profile.bind_ip)
+      throw new Error("账号配置已变化，请重新确认。");
+    return next;
+  }
+
   const handleSaveProfileDialog = async (payload: {
     name: string;
     username: string;
     provider: "env" | "file" | "keyring" | "prompt";
+    purpose: CredentialPurpose;
     reference: string;
     secret?: string;
     bind_ip: string;
@@ -1109,20 +1153,22 @@ export default function App() {
   }) => {
     setBusy(true);
     try {
-      const isEdit = Boolean(profileDialog.editing);
-      const syncUser = profileDialog.syncUser;
-      await api.upsertProfile(syncUser
-        ? { ...payload, username: syncUser, create_only: true, set_default: false }
-        : payload);
+      const { editing, syncUser } = profileDialog;
+      const result = await api.upsertProfile({
+        ...payload, binding: editing?.binding, create_only: !editing, username: syncUser ?? payload.username, set_default: !syncUser && payload.set_default,
+        purpose: editing?.purpose_unavailable ? undefined : payload.purpose,
+        switch: editing?.switch, qr_provider: editing?.qr_provider,
+      });
       setProfileDialog({ open: false, editing: null });
       await loadCoreData();
-      if (isEdit) await vault.reload();
-      if (syncUser) {
-        notify("info", "已添加同步配置，请回到「账单与历史」确认授权。");
-        return;
-      }
-      notify("info", isEdit ? `已更新配置 ${payload.name}` : payload.secret ? "Profile 与凭据已安全保存" : `已保存配置 ${payload.name}`);
+      if (editing) await vault.reload();
+      profileFeedback(result, syncUser ? "已添加同步配置，请回到「账单与历史」确认授权。"
+        : editing ? "已更新配置 " + payload.name : "已保存配置 " + payload.name);
     } catch (err) {
+      if (err instanceof ApiError && err.status >= 500) {
+        await loadCoreData();
+        await vault.reload();
+      }
       notify("error", err instanceof Error ? err.message : "保存配置失败");
     } finally {
       setBusy(false);
@@ -1169,7 +1215,7 @@ export default function App() {
       const request = ++deviceRequest.current;
       setSessionsLoading(true);
       try {
-        const res = await api.listSessions(selectedProfile || undefined, password);
+        const res = await api.listSessions(selectedProfile || undefined, password, silent);
         if (deviceRequest.current !== request) return;
         setSessions(res.sessions ?? []);
         if (!silent) {
@@ -1191,7 +1237,7 @@ export default function App() {
       tab === "sessions" &&
       !sessionsAutoLoadedRef.current &&
       currentProfile &&
-      currentProfile.credential.provider !== "prompt"
+      canAutoQuery(currentProfile)
     ) {
       sessionsAutoLoadedRef.current = true;
       void executeLoadSessions(undefined, true);
@@ -1199,6 +1245,7 @@ export default function App() {
   }, [tab, currentProfile, executeLoadSessions]);
 
   const handleLoadSessionsClick = () => {
+    sessionsAutoLoadedRef.current = true;
     runWithPromptIfNeeded("查询在线设备", executeLoadSessions);
   };
 
@@ -1430,6 +1477,31 @@ export default function App() {
     }
   };
 
+  const credentialDialog = pendingPrompt && (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 backdrop-blur-xs">
+      <Card className="w-full sm:max-w-sm rounded-t-2xl rounded-b-none sm:rounded-xl p-5 safe-bottom-sheet max-h-[88dvh] overflow-y-auto space-y-4">
+        <h3 className="text-sm font-semibold">{pendingPrompt.login ? "本次网关登录" : pendingPrompt.purpose}</h3>
+        <CredentialChoice profile={pendingPrompt.profile} method={pendingPrompt.method}
+          login={pendingPrompt.login} secure={!!auth?.secure_credential_transport}
+          confirmLabel="确认继续" onCancel={() => setPendingPrompt(null)}
+          onConfirm={async (password, remember, method) => {
+            setPendingPrompt(null);
+            try {
+              if (pendingPrompt.login && method) {
+                await executeLogin(method, false, password);
+                return;
+              }
+              if (remember) await declarePassword(pendingPrompt.profile);
+              await pendingPrompt.run(password);
+            } catch (e) {
+              notify("error", e instanceof Error ? e.message : "请检查凭据用途后重试。");
+            }
+          }}
+        />
+      </Card>
+    </div>
+  );
+
   const isMainMiniMode = !isTrayRoute && Boolean(auth?.desktop_mode) && prefs.window_mode === "mini";
   const isMobileLayout = (!auth?.desktop_mode && mobileViewport) || isMobilePreview;
   const overlayOpen = qrOpen || smsOpen || oneTimeDialog !== null ||
@@ -1572,7 +1644,7 @@ export default function App() {
           }
           onCloseWindow={isMainMiniMode ? () => void api.windowAction("close") : undefined}
           onRefresh={() => void refreshStatus()}
-          onLogin={() => handleLoginClick("password")}
+          onLogin={() => handleLoginClick(loginMethod)}
           onQRLogin={() => handleLoginClick("qr")}
           onLogout={() => {
             if (isMainMiniMode) {
@@ -1599,23 +1671,13 @@ export default function App() {
           }}
           onClose={() => setQrOpen(false)}
         />
-        <PasswordPromptDialog
-          open={Boolean(pendingPrompt)}
-          profileName={currentProfile?.name ?? selectedProfile}
-          username={currentProfile?.username}
-          purpose={pendingPrompt?.purpose ?? ""}
-          onCancel={() => setPendingPrompt(null)}
-          onSubmit={(pw) => {
-            const action = pendingPrompt;
-            setPendingPrompt(null);
-            if (action) void action.run(pw);
-          }}
-        />
+        {credentialDialog}
         <ProfileEditDialog
         open={profileDialog.open}
         profile={profileDialog.editing}
         syncUser={profileDialog.syncUser}
         suggestedName={profileDialog.suggestedName}
+        keyringSync={!!auth.keyring_sync}
         interfaces={interfaces}
         runtimeMode={systemInfo?.runtime_mode}
         secureTransport={Boolean(auth.secure_credential_transport)}
@@ -1629,6 +1691,8 @@ export default function App() {
         editingRule={ruleDialog.editing}
         interfaces={interfaces}
         profileOptions={profileSelectOptions}
+        profiles={profiles}
+        reason={keepAlive?.rules.find(item => item.rule.id === ruleDialog.editing?.id)?.pause_reason}
         defaultProfile={selectedProfile}
         busy={busy}
         onSave={handleSaveKeepAliveRule}
@@ -1641,6 +1705,7 @@ export default function App() {
         bindIP={oneTimeDialog?.bindIP}
         interfaces={interfaces}
         allowModeSwitch={oneTimeDialog?.allowModeSwitch}
+        desktop={!!auth.desktop_mode}
         canSaveSecret={Boolean(auth.secure_credential_transport)}
         defaultUsername={
           currentProfile?.username || localStorage.getItem("ipgw_last_username") || status?.username || ""
@@ -2239,12 +2304,12 @@ export default function App() {
                     <Button
                       size="sm"
                       className={isMobileLayout ? "w-full justify-center" : undefined}
-                      onClick={() => handleLoginClick("password")}
+                      onClick={() => handleLoginClick(loginMethod)}
                       disabled={busy}
                     >
                       <LogIn className="h-3.5 w-3.5 shrink-0" />
-                      {currentProfile?.credential.provider === "prompt" ? (
-                        "输入密码登录"
+                      {loginMethod === "key" ? "Key 登录" : currentProfile?.credential.provider === "prompt" ? (
+                        "临时输入登录"
                       ) : isMobileLayout ? (
                         "托管登录"
                       ) : (
@@ -2575,7 +2640,7 @@ export default function App() {
                         {p.is_default && <Badge tone="success">默认</Badge>}
                       </div>
                       <div className="text-xs text-muted-foreground leading-relaxed break-all">
-                        凭据托管：{p.credential.provider}
+                        {p.credential.provider === "prompt" ? "每次临时输入" : (p.purpose_unavailable ? "用途不可用" : purposeLabels[purposeOf(p)])} · {p.credential.provider}
                         {p.credential.reference ? ` (${p.credential.reference})` : ""}
                         {p.bind_ip ? ` · 绑定 IP: ${p.bind_ip}` : ""}
                       </div>
@@ -2590,9 +2655,9 @@ export default function App() {
                           onClick={async () => {
                             setBusy(true);
                             try {
-                              await api.setDefaultProfile(p.name);
+                              const result = await api.setDefaultProfile(p.name);
                               await loadCoreData();
-                              notify("info", `已将 ${p.name} 设为默认`);
+                              profileFeedback(result, `已将 ${p.name} 设为默认`);
                             } catch (err) {
                               notify("error", err instanceof Error ? err.message : "设置默认失败");
                             } finally {
@@ -2641,15 +2706,8 @@ export default function App() {
                                   await discardOrphan(p.username);
                                   await vault.reload();
                                   notify("info", result.history_sync ? "配置和本机历史已删除，自动同步已关闭。" : "配置和本机历史已删除。");
-                                } else if (result.history_sync) {
-                                  notify("error", result.history_sync === "archived"
-                                    ? "最后一个配置已删除，自动同步已关闭，历史已归档。"
-                                    : "同步配置已删除，自动同步已暂停。请重新授权。", {
-                                    label: "前往设置",
-                                    run: () => openHistorySettings(result.history_account),
-                                  });
                                 } else {
-                                  notify("info", `已删除 ${p.name}`);
+                                  profileFeedback(result, "已删除 " + p.name);
                                 }
                               } catch (err) {
                                 notify("error", err instanceof Error ? err.message : "删除失败");
@@ -2870,7 +2928,7 @@ export default function App() {
             </Card>
 
             <Card className="min-w-0 p-3 sm:p-5">
-              <HistoryCenter memory={historyMemory} vault={vault} profile={currentProfile} prompt={runWithPromptIfNeeded} view={historyView} change={setHistoryView} />
+              <HistoryCenter memory={historyMemory} vault={vault} profile={currentProfile} declarePassword={declarePassword} secure={!!auth.secure_credential_transport} view={historyView} change={setHistoryView} />
             </Card>
           </div>
         )}
@@ -3119,7 +3177,9 @@ export default function App() {
                           <p>{recovery(item, keepAlive)}</p>
                           <p className="text-muted-foreground">{item.lock_reason
                             ? "未占用出口。网络变化不会自动重试。"
-                            : "定时检查已暂停，网络变化时可能重新检查。当前仍占用出口，关闭规则可释放。"}
+                            : item.pause_reason
+                              ? (item.wake_retry ? "系统唤醒后最多自动重试一次。" : "请手动处理，网络变化不会自动重试。") + "关闭规则可释放出口。"
+                              : "定时检查已暂停，网络变化时可能重新检查。当前仍占用出口，关闭规则可释放。"}
                           </p>
                           {item.last_help_id && <code>{item.last_help_id}</code>}
                         </div>
@@ -3152,10 +3212,12 @@ export default function App() {
                         variant="outline"
                         className="h-7 px-2.5 text-xs"
                         disabled={!item.rule.enabled || triggeringRule !== null}
-                        onClick={() => requestCheck(item.rule.id)}
+                        onClick={() => item.pause_reason === "reauthorize"
+                          ? setRuleDialog({ open: true, editing: item.rule })
+                          : requestCheck(item.rule.id)}
                       >
                         <RefreshCw className={`h-3.5 w-3.5 ${triggeringRule === item.rule.id ? "animate-spin" : ""}`} />
-                        检查并重连
+                        {item.pause_reason === "reauthorize" ? "重新授权" : "检查并重连"}
                       </Button>
                       {keepAlive.rules.length > 1 && (
                         <Button
@@ -3389,6 +3451,9 @@ export default function App() {
             </Card>
 
             <HistorySettings
+              keyringSync={!!auth.keyring_sync}
+              declarePassword={declarePassword}
+              editProfile={editing => setProfileDialog({ open: true, editing })}
               secure={!!auth.secure_credential_transport}
               profiles={profiles}
               current={currentProfile}
@@ -3755,6 +3820,7 @@ export default function App() {
         bindIP={oneTimeDialog?.bindIP}
         interfaces={interfaces}
         allowModeSwitch={oneTimeDialog?.allowModeSwitch}
+        desktop={!!auth.desktop_mode}
         canSaveSecret={Boolean(auth.secure_credential_transport)}
         defaultUsername={
           currentProfile?.username || localStorage.getItem("ipgw_last_username") || status?.username || ""
@@ -3778,24 +3844,14 @@ export default function App() {
         }}
       />
 
-      <PasswordPromptDialog
-        open={Boolean(pendingPrompt)}
-        profileName={currentProfile?.name ?? selectedProfile}
-        username={currentProfile?.username}
-        purpose={pendingPrompt?.purpose ?? ""}
-        onCancel={() => setPendingPrompt(null)}
-        onSubmit={(pw) => {
-          const action = pendingPrompt;
-          setPendingPrompt(null);
-          if (action) void action.run(pw);
-        }}
-      />
+      {credentialDialog}
 
       <ProfileEditDialog
         open={profileDialog.open}
         profile={profileDialog.editing}
         syncUser={profileDialog.syncUser}
         suggestedName={profileDialog.suggestedName}
+        keyringSync={!!auth.keyring_sync}
         interfaces={interfaces}
         runtimeMode={systemInfo?.runtime_mode}
         secureTransport={Boolean(auth.secure_credential_transport)}
@@ -3809,6 +3865,8 @@ export default function App() {
         editingRule={ruleDialog.editing}
         interfaces={interfaces}
         profileOptions={profileSelectOptions}
+        profiles={profiles}
+        reason={keepAlive?.rules.find(item => item.rule.id === ruleDialog.editing?.id)?.pause_reason}
         defaultProfile={selectedProfile}
         busy={busy}
         onSave={handleSaveKeepAliveRule}

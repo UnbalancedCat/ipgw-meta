@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Pencil, Plus, X } from "lucide-react";
-import type { NetworkInterface, ProfileItem } from "../lib/api";
+import { purposeLabels, purposeOf } from "../lib/credentials";
+import type { CredentialPurpose, NetworkInterface, ProfileItem } from "../lib/api";
 import { BindIPField } from "./BindIPField";
 import { Button, Card, Switch, Input, Select } from "./ui";
 
@@ -38,6 +39,7 @@ export function ProfileEditDialog({
   interfaces,
   runtimeMode,
   secureTransport,
+  keyringSync,
   busy,
   onSave,
   onCancel,
@@ -49,11 +51,13 @@ export function ProfileEditDialog({
   interfaces: NetworkInterface[];
   runtimeMode?: "desktop" | "docker" | "local_web";
   secureTransport: boolean;
+  keyringSync: boolean;
   busy: boolean;
   onSave: (payload: {
     name: string;
     username: string;
     provider: EditableProvider;
+    purpose: CredentialPurpose;
     reference: string;
     secret?: string;
     bind_ip: string;
@@ -65,14 +69,16 @@ export function ProfileEditDialog({
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
   const [provider, setProvider] = useState<EditableProvider>("keyring");
+  const [purpose, setPurpose] = useState<CredentialPurpose>("unknown");
   const [reference, setReference] = useState("");
   const [newSecret, setNewSecret] = useState("");
   const [bindIP, setBindIP] = useState("");
   const [isDefault, setIsDefault] = useState(true);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) { setNewSecret(""); return; }
     if (profile) {
+      setPurpose(purposeOf(profile));
       setName(profile.name);
       setUsername(profile.username);
       setProvider(profile.credential.provider);
@@ -83,13 +89,14 @@ export function ProfileEditDialog({
     } else {
       setName(suggestedName ?? "");
       setUsername(syncUser ?? "");
-      setProvider(syncUser || runtimeMode === "docker" ? "file" : "keyring");
+      setPurpose(syncUser ? "password" : "unknown");
+      setProvider(syncUser ? (keyringSync ? "keyring" : "file") : runtimeMode === "docker" ? "file" : "keyring");
       setReference("");
       setNewSecret("");
       setBindIP("");
       setIsDefault(!syncUser);
     }
-  }, [open, profile, runtimeMode, syncUser, suggestedName]);
+  }, [open, profile, runtimeMode, syncUser, suggestedName, keyringSync]);
 
   if (!open) return null;
 
@@ -100,6 +107,7 @@ export function ProfileEditDialog({
     await onSave({
       name: resolvedName,
       username: username.trim(),
+      purpose: provider === "prompt" ? "unknown" : purpose,
       provider,
       reference: reference.trim(),
       secret: provider === "env" || provider === "prompt" ? undefined : newSecret || undefined,
@@ -156,13 +164,13 @@ export function ProfileEditDialog({
             <div className="space-y-1">
               <label className="text-[11px] font-medium text-muted-foreground">凭据托管方式</label>
               <Select
+                ariaLabel="凭据托管方式"
                 value={provider}
                 onValueChange={(v) => {
                   setProvider(v as EditableProvider);
-                  if (syncUser) {
-                    setReference("");
-                    setNewSecret("");
-                  }
+                  setReference("");
+                  setNewSecret("");
+                  if (!syncUser) setPurpose("unknown");
                 }}
                 options={[
                   {
@@ -185,10 +193,24 @@ export function ProfileEditDialog({
                     label: "prompt（每次临时输入）",
                     description: "不保存密码",
                   },
-                ].filter((opt) => !syncUser || opt.value === "file" || opt.value === "env")}
+                ].filter((opt) => !syncUser || opt.value === "file" || opt.value === "env" || (keyringSync && opt.value === "keyring"))}
                 className="w-full"
               />
             </div>
+
+            {provider !== "prompt" && (
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium text-muted-foreground">凭据用途（仅本机 UI）</label>
+                <Select
+                  ariaLabel="凭据用途"
+                  value={purpose}
+                  onValueChange={(v) => setPurpose(v as CredentialPurpose)}
+                  options={Object.entries(purposeLabels).map(([value,label]) => ({value,label}))}
+                  disabled={!!syncUser || !!profile?.purpose_unavailable}
+                  className="w-full"
+                />
+              </div>
+            )}
 
             {provider !== "prompt" && (
               <div className="space-y-1">
@@ -218,15 +240,15 @@ export function ProfileEditDialog({
             {provider !== "env" && provider !== "prompt" && (
               <div className="space-y-1">
                 <label className="text-[11px] font-medium text-muted-foreground">
-                  {isEdit ? "更新密码（可选，不回显旧密码）" : "直接录入密码（可选）"}
+                  {purpose === "key" ? "Gateway Key" : purpose === "password" ? "CAS 密码" : "凭据"}（可选）
                 </label>
                 <Input
                   type="password"
                   placeholder={
                     secureTransport
                       ? isEdit
-                        ? "留空则保留原托管密码"
-                        : "可选：写入托管存储，零明文"
+                        ? "留空使用所选引用"
+                        : "可留空并使用现有引用"
                       : "非安全 HTTP 下禁止录入"
                   }
                   value={newSecret}
@@ -243,11 +265,24 @@ export function ProfileEditDialog({
           </div>
 
           <div className="rounded-lg bg-muted/50 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
+            {provider !== "prompt" && (
+              <p className="mb-1">
+                {profile?.purpose_unavailable ? "无法读取本机用途，自动任务需检查本机存储后再授权。" :
+                  purpose === "key" ? "Gateway Key 仅用于网关 Key 登录，不能查询自助服务或用于密码自动任务。" :
+                  purpose === "password" ? "用途声明不会开启自动同步或自动重连。" :
+                  "未声明的凭据只按你的明确选择使用，不会用于自动查询。"}
+              </p>
+            )}
             {syncUser && provider === "file" && secureTransport
               ? "填写现有受限文件路径，或只输入 CAS 密码并创建新的私有文件。文件保存在服务端配置目录的 secrets 下，内容未加密。"
               : providerHelpText(provider, runtimeMode, secureTransport)}
           </div>
 
+          {profile && (profile.username !== username.trim() || profile.credential.provider !== provider ||
+            profile.credential.reference !== (reference.trim() || undefined) || (profile.bind_ip || "") !== bindIP.trim() ||
+            newSecret || purposeOf(profile) !== purpose) && (
+            <p className="text-xs text-amber-700 dark:text-amber-300">更换账号、凭据或用途可能暂停已有后台任务，需重新授权。</p>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             {!syncUser && <label className="inline-flex items-center gap-2 text-xs"><Switch ariaLabel="设为默认 Profile" checked={isDefault} onCheckedChange={setIsDefault} />设为默认 Profile</label>}
             <div className="flex items-center gap-2">

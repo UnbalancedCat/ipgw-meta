@@ -43,6 +43,7 @@ export interface AuthStatus {
   authenticated: boolean;
   secure_credential_transport: boolean;
   desktop_mode?: boolean;
+  keyring_sync?: boolean;
   version: string;
   core_version?: string;
   source_build?: boolean;
@@ -141,7 +142,19 @@ export interface ConfigBackup {
   keepalive_rules?: KeepAliveRule[];
 }
 
+export type CredentialPurpose = "password" | "key" | "unknown";
+
+export interface ProfileChange {
+  history_sync?: "paused" | "archived";
+  history_account?: string;
+  reconnect_paused?: boolean;
+}
+
 export interface ProfileItem {
+  purpose?: CredentialPurpose;
+  binding?: string;
+  keyring_sync?: boolean;
+  purpose_unavailable?: boolean;
   name: string;
   username: string;
   credential: {
@@ -212,6 +225,8 @@ export type KeepAliveState =
   | "error";
 
 export interface KeepAliveRuleStatus {
+  pause_reason?: string;
+  wake_retry?: boolean;
   rule: KeepAliveRule;
   state: KeepAliveState;
   username?: string;
@@ -480,6 +495,8 @@ export const api = {
   listProfiles: () => request<ProfilesResponse>("/api/v1/profiles"),
   upsertProfile: (payload: {
     create_only?: boolean;
+    binding?: string;
+    purpose?: CredentialPurpose;
     name: string;
     username: string;
     provider: "keyring" | "env" | "file" | "prompt";
@@ -490,24 +507,29 @@ export const api = {
     qr_provider?: QRProvider | "";
     set_default?: boolean;
   }) =>
-    request<{ name: string; reference?: string }>("/api/v1/profiles", {
+    request<ProfileChange & { name: string; reference?: string }>("/api/v1/profiles", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  setProfilePurpose: (name: string, binding: string, purpose: CredentialPurpose) =>
+    request<ProfileChange & { name: string }>("/api/v1/profiles/purpose", {
+      method: "POST",
+      body: JSON.stringify({ name, binding, purpose }),
+    }),
   deleteProfile: (name: string) =>
-    request<{ deleted: string; history_sync?: "paused" | "archived"; history_account?: string }>(`/api/v1/profiles/${encodeURIComponent(name)}`, {
+    request<ProfileChange & { deleted: string }>(`/api/v1/profiles/${encodeURIComponent(name)}`, {
       method: "DELETE",
     }),
   setDefaultProfile: (name: string) =>
-    request<{ default_profile: string }>(`/api/v1/profiles/${encodeURIComponent(name)}/default`, {
+    request<ProfileChange & { default_profile: string }>(`/api/v1/profiles/${encodeURIComponent(name)}/default`, {
       method: "POST",
     }),
 
-  listSessions: (profile?: string, password?: string) => {
-    if (password) {
+  listSessions: (profile?: string, password?: string, automatic = false) => {
+    if (password || automatic) {
       return request<{ sessions: OnlineSession[] }>("/api/v1/sessions", {
         method: "POST",
-        body: JSON.stringify({ profile: profile ?? "", password }),
+        body: JSON.stringify({ profile: profile ?? "", password, automatic: automatic || undefined }),
       });
     }
     const q = profile ? `?profile=${encodeURIComponent(profile)}` : "";
@@ -525,11 +547,11 @@ export const api = {
       body: JSON.stringify(params),
     }),
 
-  accountSummary: (profile?: string, password?: string) => {
-    if (password) {
+  accountSummary: (profile?: string, password?: string, automatic = false) => {
+    if (password || automatic) {
       return request<AccountSummary>("/api/v1/account/summary", {
         method: "POST",
-        body: JSON.stringify({ profile: profile ?? "", password }),
+        body: JSON.stringify({ profile: profile ?? "", password, automatic: automatic || undefined }),
       });
     }
     const q = profile ? `?profile=${encodeURIComponent(profile)}` : "";
@@ -549,7 +571,7 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(cfg),
     }),
-  upsertKeepAliveRule: (rule: KeepAliveRule) =>
+  upsertKeepAliveRule: (rule: KeepAliveRule & { authorize?: boolean; binding?: string }) =>
     request<KeepAliveSnapshot>("/api/v1/keepalive/rules", {
       method: "POST",
       body: JSON.stringify(rule),

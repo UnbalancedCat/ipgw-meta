@@ -12,6 +12,7 @@ export function OneTimeLoginDialog({
   interfaces = [],
   allowModeSwitch = false,
   canSaveSecret,
+  desktop,
   defaultUsername,
   onSubmit,
   onCancel,
@@ -22,6 +23,7 @@ export function OneTimeLoginDialog({
   interfaces?: NetworkInterface[];
   allowModeSwitch?: boolean;
   canSaveSecret: boolean;
+  desktop: boolean;
   defaultUsername?: string;
   onSubmit: (payload: {
     mode: OneTimeMode;
@@ -41,7 +43,9 @@ export function OneTimeLoginDialog({
   const [profileName, setProfileName] = useState("");
 
   useEffect(() => {
-    if (open) {
+    if (!open) {
+      setSecret("");
+    } else {
       setActiveMode(mode);
       setUsername(defaultUsername || localStorage.getItem("ipgw_last_username") || "");
       setSecret("");
@@ -76,8 +80,7 @@ export function OneTimeLoginDialog({
     e.preventDefault();
     const u = username.trim();
     if (!u) return;
-    if (needsSecret && !secret) return;
-    localStorage.setItem("ipgw_last_username", u);
+    if (needsSecret && (!canSaveSecret || !secret)) return;
     const resolvedBindIP = selectedBindIP === "__default__" ? undefined : selectedBindIP;
     onSubmit({
       mode: activeMode,
@@ -116,7 +119,8 @@ export function OneTimeLoginDialog({
               <button
                 key={k}
                 type="button"
-                onClick={() => setActiveMode(k)}
+                onClick={() => {setActiveMode(k); setSecret(""); setRemember(false);}}
+                disabled={!canSaveSecret && (k === "password" || k === "key")}
                 className={`rounded-md py-1 font-medium transition-colors cursor-pointer ${
                   activeMode === k
                     ? "bg-card text-foreground shadow-2xs"
@@ -145,6 +149,8 @@ export function OneTimeLoginDialog({
           {needsSecret && (
             <Input
               type="password"
+            disabled={!canSaveSecret}
+            autoComplete="off"
               placeholder={activeMode === "key" ? "官方 Gateway Key (ipgw-key)" : "校园网密码"}
               value={secret}
               onChange={(e) => setSecret(e.target.value)}
@@ -168,7 +174,7 @@ export function OneTimeLoginDialog({
                 id="onetime-remember"
                 checked={remember}
                 onCheckedChange={setRemember}
-                label="记住此账号并保存为配置（写入系统钥匙串）"
+                label={`登录验证成功后保存为配置（` + (desktop ? "系统钥匙串" : "服务端受限文件") + "）"}
               />
               {remember && (
                 <Input
@@ -187,7 +193,7 @@ export function OneTimeLoginDialog({
             <Button
               type="submit"
               size="sm"
-              disabled={!username.trim() || (needsSecret && !secret)}
+              disabled={!username.trim() || (needsSecret && (!canSaveSecret || !secret))}
             >
               继续登录
             </Button>

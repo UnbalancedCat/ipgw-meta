@@ -1,3 +1,13 @@
+import {
+  canShortenRetention,
+  providerLabels,
+  purposeLabels,
+  purposeOf,
+  syncSource,
+  scheduleRequiresDeclaration,
+  pauseGuidance,
+  type DeclarePassword,
+} from "../lib/credentials";
 import { HistoryView, initialView } from "./HistoryCenter";
 import { useState, useRef } from "react";
 import { Database, ChevronDown, GitCompare } from "lucide-react";
@@ -6,6 +16,7 @@ import {
   categories,
   kinds,
   postHistory,
+  afterDeclaration,
   upload,
   download,
   type Vault,
@@ -26,6 +37,9 @@ type Props = {
   profiles: ProfileItem[];
   current: ProfileItem | null;
   secure: boolean;
+  keyringSync: boolean;
+  declarePassword: DeclarePassword;
+  editProfile: (profile: ProfileItem) => void;
   id: string;
   choose: (id: string) => void;
   addSource: (username: string) => void;
@@ -35,7 +49,18 @@ const defaultMonths = (k: HistoryKind) => (k === "daily" ? 12 : 24);
 function allMonths(draft: Retention, saved: Retention): Retention {
   return Object.fromEntries(historyKinds.map((k) => [k, draft[k] ?? saved[k] ?? defaultMonths(k)]));
 }
-export function HistorySettings({ vault, profiles, current, secure, id, choose, addSource }: Props) {
+export function HistorySettings({
+  vault,
+  profiles,
+  current,
+  secure,
+  id,
+  choose,
+  addSource,
+  keyringSync,
+  declarePassword,
+  editProfile,
+}: Props) {
   // Policy changes intentionally remount the editor, not its disclosure state.
   const [expandedByAccount, remember] = useState<Record<string, boolean>>({});
   const x = vault.accounts[id] ?? vault.list.find((a) => a.user === current?.username) ?? vault.list[0];
@@ -73,7 +98,7 @@ export function HistorySettings({ vault, profiles, current, secure, id, choose, 
           key={x.id + x.policy.revision}
           expanded={!!expandedByAccount[x.id]}
           expand={(value) => remember((prev) => ({ ...prev, [x.id]: value }))}
-          {...{ x, vault, profiles, show, secure, addSource }}
+          {...{ x, vault, profiles, show, secure, addSource, keyringSync, declarePassword, editProfile }}
         />
       ) : (
         <p>暂无可管理的账号</p>
@@ -93,6 +118,9 @@ function Editor({
   expanded,
   expand,
   addSource,
+  keyringSync,
+  declarePassword,
+  editProfile,
 }: Omit<Props, "current" | "id" | "choose"> & {
   x: Account;
   show: (s: string) => void;
@@ -101,16 +129,25 @@ function Editor({
 }) {
   const p = x.policy;
   const [view, change] = useState(initialView);
-  const sources = profiles.filter(
-    (v) =>
-      v.username === x.user &&
-      x.profiles?.includes(v.name) &&
-      ["env", "file"].includes(v.credential.provider),
+  const remote = p.auto && p.scope === "windows_desktop" && !keyringSync;
+  const accountProfiles = profiles.filter((v) => v.username === x.user && x.profiles?.includes(v.name));
+  const original = accountProfiles.find((v) => v.name === p.profile);
+  const sources = accountProfiles.filter(
+    (v) => syncSource(v) && purposeOf(v) !== "key" && !v.purpose_unavailable,
   );
+  const supported = keyringSync ? "系统钥匙串、环境变量或受限文件" : "环境变量或受限文件";
   const [months, set] = useState<Retention>({ ...p.months });
   const [hours, setHours] = useState(p.hours);
   const [chosen, select] = useState(p.profile);
   const source = sources.find((v) => v.name === chosen) ?? sources[0];
+  const reauthorize =
+    !!p.pause &&
+    (!p.pause_reason ||
+      p.pause_reason === "reauthorize" ||
+      p.pause_reason === "authorization_changed" ||
+      source?.name !== p.profile ||
+      hours !== p.hours);
+  const [declared, checkDeclaration] = useState(false);
   const [setup, openSetup] = useState(false);
   const [busy, pending] = useState(false);
   const [confirm, ask] = useState<{
@@ -118,6 +155,7 @@ function Editor({
     run: () => Promise<void>;
     title?: string;
     initial?: Retention;
+    declaration?: string;
   }>();
   const [error, fail] = useState("");
   const [tool, openTool] = useState(false);
@@ -168,6 +206,7 @@ function Editor({
   }
   function savedContent(items: Retention) {
     return (
+      "本次手动拉取后续返回的所选记录也会保存。" +
       privacy +
       (items.daily != null ? "每日流量仅保存官方日期、用量和查询时间。" : "") +
       (items.usage != null ? "上网明细包含 IP 和上下线时间。" : "") +
@@ -214,6 +253,7 @@ function Editor({
       });
       return;
     }
+    if (remote) return;
     if (!source) {
       openSetup(true);
       return;
@@ -223,37 +263,56 @@ function Editor({
       expand(true);
       return;
     }
-    const profile = source.name;
-    const payload = { auto: true, profile, hours, consent: true };
-    const access =
+    const declaration = scheduleRequiresDeclaration(source, p);
+    const keyring = source.credential.provider === "keyring";
+    const access = [
       "授权「" +
-      profile +
-      "」使用" +
-      (source.credential.provider === "env" ? "环境变量" : "受限文件") +
-      "中的 CAS 密码，每 " +
-      hours +
-      " 小时同步 " +
-      x.user +
-      " 的已保存类别。官方每日流量、账单和缴费每天最多自动更新一次。应用退出后停止。";
-    if (saved) {
-      update(
-        "settings",
-        access,
-        { ...payload, action: "schedule" },
-        p.pause ? "重新授权自动同步" : "确认自动同步",
-      );
-      return;
-    }
+        source.name +
+        "」使用" +
+        providerLabels[source.credential.provider] +
+        "中的 CAS 密码，每 " +
+        hours +
+        " 小时同步 " +
+        x.user +
+        " 的已保存类别。",
+      keyring ? "仅由 Windows 桌面执行。后台只静默读取，5 秒内无法读取会暂停，不会复制密码到文件。" : "",
+      !p.auto || p.pause || source.name !== p.profile
+        ? "授权后立即进行首次增量校验。已有手动拉取时会等待它结束。"
+        : "",
+      "官方每日流量、账单和缴费每天最多自动更新一次。应用退出后停止。",
+    ]
+      .filter(Boolean)
+      .join("\n");
     void run(async () => {
-      const initial = selected ? months : allMonths(months, p.months);
-      const count = await preview(initial);
-      update(
-        "settings",
-        "将纳入本窗口 " + count + " 条记录。\n" + access + "\n\n" + savedContent(initial),
-        { ...payload, months: initial },
-        "开启自动同步",
+      const initial = saved ? undefined : selected ? months : allMonths(months, p.months);
+      const count = initial ? await preview(initial) : 0;
+      checkDeclaration(false);
+      ask({
+        title: initial
+          ? "开启自动同步"
+          : reauthorize
+            ? "重新授权自动同步"
+            : p.pause
+              ? "重试自动同步"
+              : "确认自动同步",
+        text: initial ? access + "\n\n将纳入本窗口 " + count + " 条记录。" + savedContent(initial) : access,
         initial,
-      );
+        declaration: declaration ? source.name : undefined,
+        run: async () => {
+          const confirmed = declaration ? await declarePassword(source) : source;
+          const target = declaration ? await afterDeclaration(x) : x;
+          await postHistory("settings", target, {
+            ...(initial ? { months: initial } : { action: "schedule" }),
+            auto: true,
+            profile: confirmed.name,
+            hours,
+            binding: confirmed.binding,
+            consent: true,
+          });
+          await vault.reload();
+          show("本机历史设置已更新");
+        },
+      });
     });
   }
   function importFile(file: File) {
@@ -317,59 +376,100 @@ function Editor({
             <div className={row}>
               <span className="font-medium">自动同步</span>
               <Help label="自动同步说明" info>
-                只用 env 或受限文件中的 CAS
-                密码同步已保存类别。系统钥匙串可能弹窗等待解锁，后台无法确认或取消。本次手动查询仍可用钥匙串。
+                仅使用{supported}中的 CAS 密码。Gateway Key 无法用于自助服务。
+                {keyringSync
+                  ? "系统钥匙串仅由 Windows 桌面静默读取。"
+                  : "当前环境不支持钥匙串自动同步，手动查询不受影响。"}
               </Help>
               <span className="ml-auto text-muted-foreground">
                 {p.pause
                   ? "已暂停"
-                  : p.auto && p.next
-                    ? "下次 " + campusTime(new Date(p.next * 1000))
-                    : p.auto
-                      ? "已开启"
-                      : "已关闭"}
+                  : p.auto && p.waiting_manual
+                    ? "等待手动拉取结束"
+                    : remote
+                      ? "已授权"
+                      : p.auto && p.next
+                        ? "下次 " + campusTime(new Date(p.next * 1000))
+                        : p.auto
+                          ? "已开启"
+                          : "已关闭"}
               </span>
               <Switch ariaLabel="自动同步" checked={p.auto} disabled={locked} onCheckedChange={schedule} />
             </div>
-            {p.pause && <p role="alert">{p.pause}</p>}
-            {!source ? (
+            {p.scope === "windows_desktop" && p.auto && (
+              <p className="text-muted-foreground break-words">
+                「{p.profile}」由 Windows 桌面执行 · 每 {p.hours} 小时
+                {remote && "。请在 Windows 桌面修改或恢复授权。此处可关闭同步、缩减保存范围或清理记录。"}
+              </p>
+            )}
+            {p.pause && (
               <div className={row}>
-                <p className="text-muted-foreground flex-1 min-w-44">
-                  钥匙串解锁或手动输入需要交互。请为同一账号添加使用环境变量或受限文件的 CAS 密码配置。
+                <p role="alert" className="flex-1 min-w-44">
+                  {pauseGuidance(p.pause_reason) || p.pause}
+                  {p.wake_retry && "系统唤醒后最多自动重试一次。"}
                 </p>
-                <button className="v-btn" disabled={locked} onClick={() => openSetup(true)}>
-                  {p.pause ? "重新授权" : "配置同步来源"}
-                </button>
-              </div>
-            ) : (
-              <div className={row}>
-                <Select
-                  ariaLabel="同步配置"
-                  className="max-w-full [&>span:first-child]:truncate"
-                  value={source.name}
-                  onValueChange={select}
-                  options={sources.map((v) => ({
-                    value: v.name,
-                    label: v.name === v.credential.provider ? v.name : v.name + " · " + v.credential.provider,
-                  }))}
-                />
-                <div className="flex items-center gap-2 whitespace-nowrap">
-                  每
-                  <div className="flex w-40">
-                    <NumberStepper value={hours} onChange={setHours} min={1} max={168} step={1} unit="小时" />
-                  </div>
-                </div>
-                {p.auto && (
-                  <button
-                    className="v-btn ml-auto"
-                    onClick={() => schedule(true)}
-                    disabled={locked || (!p.pause && source.name === p.profile && hours === p.hours)}
-                  >
-                    {p.pause ? "重新授权" : "应用同步设置"}
+                {!remote && original && (
+                  <button className="v-btn" disabled={locked} onClick={() => editProfile(original)}>
+                    编辑配置
                   </button>
                 )}
               </div>
             )}
+            {!remote &&
+              (source ? (
+                <div className={row}>
+                  <Select
+                    ariaLabel="同步配置"
+                    className="max-w-full [&>span:first-child]:truncate"
+                    value={source.name}
+                    onValueChange={select}
+                    options={sources.map((v) => ({
+                      value: v.name,
+                      label:
+                        v.name +
+                        " · " +
+                        providerLabels[v.credential.provider] +
+                        " · " +
+                        purposeLabels[purposeOf(v)],
+                    }))}
+                  />
+                  <div className="flex items-center gap-2 whitespace-nowrap">
+                    每
+                    <div className="flex w-40">
+                      <NumberStepper
+                        value={hours}
+                        onChange={setHours}
+                        min={1}
+                        max={168}
+                        step={1}
+                        unit="小时"
+                      />
+                    </div>
+                  </div>
+                  {p.auto && (
+                    <button
+                      className="v-btn ml-auto"
+                      onClick={() => schedule(true)}
+                      disabled={locked || (!p.pause && source.name === p.profile && hours === p.hours)}
+                    >
+                      {reauthorize ? "重新授权" : p.pause ? "重试同步" : "应用同步设置"}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className={row}>
+                  <p className="text-muted-foreground flex-1 min-w-44">
+                    {accountProfiles.some((v) => v.purpose_unavailable)
+                      ? "本机用途暂不可用，请检查配置目录。"
+                      : !keyringSync && accountProfiles.some((v) => v.credential.provider === "keyring")
+                        ? "此环境无法在后台静默读取钥匙串。请使用环境变量或受限文件中的 CAS 密码。"
+                        : "请为同一账号添加使用" + supported + "的 CAS 密码配置。"}
+                  </p>
+                  <button className="v-btn" disabled={locked} onClick={() => openSetup(true)}>
+                    {p.pause ? "重新授权" : "配置同步来源"}
+                  </button>
+                </div>
+              ))}
           </div>
           <div className="v-panel">
             <div className={row}>
@@ -391,7 +491,7 @@ function Editor({
               <Switch
                 ariaLabel="全部持久保存"
                 checked={selected === historyKinds.length}
-                disabled={locked}
+                disabled={locked || (remote && selected !== historyKinds.length)}
                 onCheckedChange={(on) => set(on ? allMonths(months, p.months) : {})}
               />
             </div>
@@ -405,15 +505,17 @@ function Editor({
                       value={String(months[k] ?? defaultMonths(k))}
                       disabled={locked || months[k] == null}
                       onValueChange={(v) => set({ ...months, [k]: Number(v) })}
-                      options={[3, 6, 12, 24, 36, 48, 0].map((n) => ({
-                        value: String(n),
-                        label: n ? n + " 个月" : "永久",
-                      }))}
+                      options={[3, 6, 12, 24, 36, 48, 0]
+                        .filter((n) => !remote || p.months[k] == null || canShortenRetention(p.months[k], n))
+                        .map((n) => ({
+                          value: String(n),
+                          label: n ? n + " 个月" : "永久",
+                        }))}
                     />
                     <Switch
                       ariaLabel={"保存" + historyLabels[k]}
                       checked={months[k] != null}
-                      disabled={locked}
+                      disabled={locked || (remote && p.months[k] == null)}
                       onCheckedChange={(value) => {
                         const next = { ...months };
                         if (value) next[k] = p.months[k] ?? defaultMonths(k);
@@ -470,7 +572,7 @@ function Editor({
               </button>
               {!p.archived && (
                 <button
-                  disabled={!saved}
+                  disabled={!saved || remote}
                   onClick={() => {
                     close();
                     input.current?.click();
@@ -521,7 +623,7 @@ function Editor({
       {setup && (
         <Sheet title={p.pause ? "重新授权自动同步" : "配置自动同步"} close={() => openSetup(false)}>
           <p>
-            账号 {x.user} 暂无可在后台使用的配置。请添加使用环境变量或受限文件的 CAS 密码配置，网关 Key
+            账号 {x.user} 暂无可在后台使用的配置。请添加使用{supported}的 CAS 密码配置，网关 Key
             无法用于自助服务。
           </p>
           <p className="text-muted-foreground">
@@ -568,6 +670,12 @@ function Editor({
             </>
           )}
           <p className="whitespace-pre-line leading-relaxed">{confirm.text}</p>
+          {confirm.declaration && (
+            <label className={row}>
+              <Switch ariaLabel="这是 CAS 密码" checked={declared} onCheckedChange={checkDeclaration} />「
+              {confirm.declaration}」这是 CAS 密码，记住本机用途
+            </label>
+          )}
           <div className={row + " justify-end"}>
             {confirm.initial && (
               <button
@@ -585,7 +693,7 @@ function Editor({
             </button>
             <button
               className="v-btn primary"
-              disabled={busy}
+              disabled={busy || (!!confirm.declaration && !declared)}
               onClick={() => {
                 ask(undefined);
                 void run(confirm.run);
@@ -596,7 +704,9 @@ function Editor({
           </div>
         </Sheet>
       )}
-      {tool && <SnapshotTool {...{ x, vault, profiles, secure }} close={() => openTool(false)} />}
+      {tool && (
+        <SnapshotTool {...{ x, vault, profiles, secure, declarePassword }} close={() => openTool(false)} />
+      )}
       {error && <p role="alert">{error}</p>}
     </>
   );

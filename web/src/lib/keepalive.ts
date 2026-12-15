@@ -1,4 +1,5 @@
-import type { KeepAliveRuleStatus, KeepAliveSnapshot } from "./api";
+import { pauseGuidance } from "./credentials.ts";
+import type { KeepAliveRule, KeepAliveRuleStatus, KeepAliveSnapshot } from "./api";
 
 export const paused = (item: KeepAliveRuleStatus) =>
   item.rule.enabled && (item.state.startsWith("paused_") || item.state === "error");
@@ -38,6 +39,8 @@ export function recovery(item: KeepAliveRuleStatus, snap: KeepAliveSnapshot): st
       return owner ? `请先关闭同出口规则「${owner.name || owner.id}」，再手动重试。` : "原规则已释放出口，请手动检查并重连。";
     }
     default:
+      if (item.pause_reason === "reauthorize") return "请确认当前账号和凭据用途，再单独授权本条规则。";
+      if (item.pause_reason) return pauseGuidance(item.pause_reason) || item.last_message || "请检查账号配置。";
       return help[item.last_help_id || ""] || help[item.last_error_code || ""] || "请检查客户端版本及脱敏诊断信息。";
   }
 }
@@ -47,7 +50,16 @@ export const triggerTargets = (snap: KeepAliveSnapshot, id?: string) =>
 
 export function triggerResult(snap: KeepAliveSnapshot, id?: string) {
   const targets = triggerTargets(snap, id);
-  const blocked = targets.filter((item) => item.lock_reason).length;
+  const blocked = targets.filter((item) => item.lock_reason || item.pause_reason).length;
   return id && blocked ? ruleTitle(targets[0]) + "，请查看规则指引"
     : `已受理 ${targets.length - blocked} 条，受阻 ${blocked} 条。请查看规则状态。`;
+}
+
+export function ruleNeedsGrant(
+  old: KeepAliveRule | null,
+  target: Pick<KeepAliveRule, "auto_switch" | "profile" | "bind_ip">,
+  reason?: string,
+) {
+  return !old || reason === "reauthorize" || (old.profile || "") !== (target.profile || "") ||
+    (old.bind_ip || "") !== (target.bind_ip || "") || old.auto_switch !== target.auto_switch;
 }

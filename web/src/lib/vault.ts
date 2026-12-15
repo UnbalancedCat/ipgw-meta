@@ -13,6 +13,10 @@ export type HistoryKind = keyof typeof historyLabels;
 export const historyKinds = Object.keys(historyLabels) as HistoryKind[];
 export type Retention = Partial<Record<HistoryKind, number>>;
 export type Policy = {
+  scope?: "windows_desktop";
+  pause_reason?: string;
+  wake_retry?: boolean;
+  waiting_manual?: boolean;
   revision: string;
   data_revision?: string;
   months: Retention;
@@ -226,6 +230,18 @@ export function useVault(active: boolean, profiles: ProfileItem[]) {
 }
 export type Vault = ReturnType<typeof useVault>;
 
+// Declaring a credential may pause an existing policy and rotate its revision.
+// Never continue against a different account or silently widen a storage consent.
+export async function afterDeclaration(x: Account) {
+  const { accounts } = await request<Index>(root + "accounts");
+  const next = accounts[x.id];
+  if (!next || next.user !== x.user || next.policy.archived || next.policy.auto !== x.policy.auto ||
+      next.policy.profile !== x.policy.profile || next.policy.hours !== x.policy.hours ||
+      historyKinds.some((k) => next.policy.months[k] !== x.policy.months[k]) ||
+      (next.policy.data_revision ?? next.policy.revision) !== (x.policy.data_revision ?? x.policy.revision))
+    throw new Error("历史设置已变化，请重新确认。");
+  return next;
+}
 export async function discardOrphan(user: string) {
   const { accounts } = await request<Index>(root + "accounts");
   const orphan = Object.values(accounts).find(

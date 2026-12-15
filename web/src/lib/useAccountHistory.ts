@@ -21,7 +21,7 @@ export function useAccountHistory(profile: ProfileItem | null, authenticated: bo
     const id = ++generation.current;
     setBusy(true);
     try {
-      const data = await api.accountSummary(profile.name, password);
+      const data = await api.accountSummary(profile.name, password, silent);
       if (id !== generation.current || data.identity.username !== profile.username) return;
       expires.current = Date.now() + CACHE_MS;
       setAccount(data);

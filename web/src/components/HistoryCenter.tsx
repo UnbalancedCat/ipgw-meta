@@ -1,3 +1,5 @@
+import { CredentialChoice } from "./CredentialChoice";
+import type { DeclarePassword } from "../lib/credentials";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Download, RefreshCw, History, RotateCcw, Clock3, X } from "lucide-react";
 import {
@@ -5,6 +7,7 @@ import {
   kinds,
   historyLabels,
   postHistory,
+  afterDeclaration,
   download,
   type Account,
   type HistoryRow,
@@ -50,7 +53,8 @@ export const initialView: ViewState = { kind: "usage", mode: "day", line: {}, co
 type Props = {
   vault: Vault;
   profile: ProfileItem | null;
-  prompt: (purpose: string, cb: (pw?: string) => Promise<void>) => void;
+  declarePassword: DeclarePassword;
+  secure: boolean;
   view: ViewState;
   change: (v: ViewState) => void;
   memory: Memory;
@@ -87,7 +91,8 @@ function AccountHistory({
   x,
   profile,
   vault,
-  prompt,
+  declarePassword,
+  secure,
   view,
   change,
   memory,
@@ -104,11 +109,12 @@ function AccountHistory({
     setScope(full ? "all" : kind);
     setAction(full ? "full" : "refresh");
   }
-  async function run(password?: string) {
+  async function run(password?: string, remember?: boolean) {
     setBusy(true);
     setError("");
     try {
-      await vault.sync(x, {
+      if (remember) await declarePassword(profile);
+      await vault.sync(remember ? await afterDeclaration(x) : x, {
         filter: { kind: scope === "all" ? "" : scope },
         profile: profile.name,
         consent: true,
@@ -192,30 +198,22 @@ function AccountHistory({
               ]}
             />
           </div>
-          <p>
-            使用 {profile.name} 的{profile.credential.provider === "prompt" ? "本次输入" : "已配置凭据"}作为
-            CAS 密码查询自助服务。Gateway Key 不适用。
-          </p>
           <p className="text-muted-foreground">
             {action === "full"
               ? "获取官网仍可见的记录，可能重新获取清空过的数据。"
               : "合并最近的记录，保留已加载历史。"}
             未开启保存的类别仅在当前窗口可见。
           </p>
-          <div className={header + " justify-end"}>
-            <Button variant="ghost" onClick={() => setAction(null)}>
-              取消
-            </Button>
-            <Button
-              disabled={busy || running}
-              onClick={() => {
-                setAction(null);
-                prompt("同步自助服务历史", run);
-              }}
-            >
-              确认查询
-            </Button>
-          </div>
+          <CredentialChoice
+            profile={profile}
+            secure={secure}
+            busy={busy || running}
+            onCancel={() => setAction(null)}
+            onConfirm={(password, remember) => {
+              setAction(null);
+              void run(password, remember);
+            }}
+          />
         </Sheet>
       )}
       {error && (
