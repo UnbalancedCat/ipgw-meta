@@ -7,10 +7,10 @@ import (
 )
 
 // DefaultCoreVersion is the bundled protocol version shipped by the UI.
-const DefaultCoreVersion = "v1.9.1"
+const DefaultCoreVersion = "v1.9.2"
 
 // The local preview label must not turn a dev build into a trackable release.
-const DevUIVersion = "0.1.18-beta"
+const DevUIVersion = "0.1.19-beta"
 const historyIntroVersion = "0.2.0-beta"
 
 func isHistoryIntro(version string) bool {

@@ -300,3 +300,28 @@ func TestRecoveryDoesNotResurrectUnboundAccount(t *testing.T) {
 		t.Fatal("stale account retained")
 	}
 }
+
+func TestRecoveryRespectsClearByAnotherInstance(t *testing.T) {
+	dir, store := t.TempDir(), newFakeStore()
+	first := testBillServer(t, dir, store, &fakeGateway{})
+	second := testBillServer(t, dir, store, &fakeGateway{})
+	defer first.closeHistory()
+	defer second.closeHistory()
+	grant := applyHistoryGrant(t, second, historyRequest{Action: "storage", Months: map[string]int{"bills": 12}}, nil)
+	first.archive.temporary.Store(true)
+	tmp := activeHistory(t, first)
+	r := historyRow{Kind: "bills", Number: "previous", At: "unknown", Observed: time.Now().Add(-time.Minute).UnixMilli()}
+	r.Key = r.identity()
+	if err := first.saveRows(tmp.ID, tmp.Policy.Revision, "test", []historyRow{r}, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := second.changeHistory("clear", "other", grant, historyRequest{Revision: grant.Policy.Revision, Filter: historyFilter{Kind: "bills"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.retryHistoryStorage(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(privateRows(t, first, tmp.ID, "test", "bills")) != 0 {
+		t.Fatal("recovered a record cleared by another instance")
+	}
+}
