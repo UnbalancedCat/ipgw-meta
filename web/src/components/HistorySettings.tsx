@@ -1,5 +1,10 @@
-import { canShortenRetention, providerLabels, purposeLabels, purposeOf, pauseGuidance } from "../lib/credentials";
-import { HistoryView } from "./HistoryView";
+import {
+  canShortenRetention,
+  providerLabels,
+  purposeLabels,
+  purposeOf,
+  pauseGuidance,
+} from "../lib/credentials";
 import { useState } from "react";
 import { Database, ChevronDown, GitCompare } from "lucide-react";
 import { categories, kinds, historyKinds, historyLabels } from "../lib/vault";
@@ -8,7 +13,6 @@ import { formatFileSize } from "../lib/utils";
 import { Switch, Select, NumberStepper } from "./ui";
 import { Menu, Sheet, Help } from "./Overlays";
 import { StorageNotice } from "./StorageNotice";
-import { SnapshotTool } from "./SnapshotTool";
 import {
   useHistoryEditor,
   type HistorySettingsProps,
@@ -17,6 +21,14 @@ import {
   defaultMonths,
   allMonths,
 } from "./useHistoryEditor";
+import { deferred } from "../app/deferred";
+
+const HistoryView = deferred(() => import("./HistoryView").then((m) => m.HistoryView));
+const SnapshotTool = deferred(
+  () => import("./SnapshotTool").then((m) => m.SnapshotTool),
+  (p) => p.close(),
+);
+
 const row = "flex items-center gap-2 flex-wrap";
 export function HistorySettings({
   vault,
@@ -227,7 +239,14 @@ function Editor(props: AccountSettingsProps & { openTool: () => void }) {
                   <div className="flex items-center gap-2 whitespace-nowrap">
                     每
                     <div className="flex w-40">
-                      <NumberStepper value={hours} onChange={setHours} min={1} max={168} step={1} unit="小时" />
+                      <NumberStepper
+                        value={hours}
+                        onChange={setHours}
+                        min={1}
+                        max={168}
+                        step={1}
+                        unit="小时"
+                      />
                     </div>
                   </div>
                   <Select

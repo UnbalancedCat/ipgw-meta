@@ -2,13 +2,22 @@ import { suggestProfileName } from "../lib/credentials";
 import { CredentialChoice } from "../components/CredentialChoice";
 import { api } from "../lib/api";
 import { Card, ConfirmDialog } from "../components/ui";
-import { KeepAliveRuleDialog } from "../components/KeepAliveRuleDialog";
-import { ProfileEditDialog } from "../components/ProfileEditDialog";
 import { WhatsNewModal } from "../components/WhatsNewModal";
 import { QrModal } from "../components/QrModal";
 import { SmsModal } from "../components/SmsModal";
 import { OneTimeLoginDialog } from "../components/OneTimeLoginDialog";
 import { type AppView } from "./useApplication";
+
+import { deferred } from "./deferred";
+
+const ProfileEditDialog = deferred(
+  () => import("../components/ProfileEditDialog").then((m) => m.ProfileEditDialog),
+  (p) => p.onCancel(),
+);
+const KeepAliveRuleDialog = deferred(
+  () => import("../components/KeepAliveRuleDialog").then((m) => m.KeepAliveRuleDialog),
+  (p) => p.onCancel(),
+);
 
 export function GlobalDialogs({ app, compact = false }: { app: AppView; compact?: boolean }) {
   const {
@@ -70,7 +79,9 @@ export function GlobalDialogs({ app, compact = false }: { app: AppView; compact?
   const credentialDialog = pendingPrompt && (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 backdrop-blur-xs">
       <Card className="w-full sm:max-w-sm rounded-t-2xl rounded-b-none sm:rounded-xl p-5 safe-bottom-sheet max-h-[88dvh] overflow-y-auto space-y-4">
-        <h3 className="text-sm font-semibold">{pendingPrompt.login ? "本次网关登录" : pendingPrompt.purpose}</h3>
+        <h3 className="text-sm font-semibold">
+          {pendingPrompt.login ? "本次网关登录" : pendingPrompt.purpose}
+        </h3>
         <CredentialChoice
           profile={pendingPrompt.profile}
           method={pendingPrompt.method}
@@ -189,45 +200,49 @@ export function GlobalDialogs({ app, compact = false }: { app: AppView; compact?
 
       {credentialDialog}
 
-      <ProfileEditDialog
-        open={profileDialog.open}
-        profile={profileDialog.editing}
-        syncUser={profileDialog.syncUser || profileDialog.reconnectUser}
-        reconnect={!!profileDialog.reconnectUser}
-        first={!profiles.length}
-        onlineUser={!profiles.length && status?.session === "online" ? status.username : undefined}
-        defaultImpact={defaultImpact}
-        suggestedName={profileDialog.suggestedName || suggestProfileName(profiles)}
-        keyringSync={!!auth.keyring_sync}
-        interfaces={interfaces}
-        runtimeMode={auth.desktop_mode ? "desktop" : systemInfo?.runtime_mode}
-        secureTransport={Boolean(auth.secure_credential_transport)}
-        busy={busy}
-        onSave={handleSaveProfileDialog}
-        onCancel={() => setProfileDialog({ open: false, editing: null })}
-      />
+      {profileDialog.open && (
+        <ProfileEditDialog
+          open={profileDialog.open}
+          profile={profileDialog.editing}
+          syncUser={profileDialog.syncUser || profileDialog.reconnectUser}
+          reconnect={!!profileDialog.reconnectUser}
+          first={!profiles.length}
+          onlineUser={!profiles.length && status?.session === "online" ? status.username : undefined}
+          defaultImpact={defaultImpact}
+          suggestedName={profileDialog.suggestedName || suggestProfileName(profiles)}
+          keyringSync={!!auth.keyring_sync}
+          interfaces={interfaces}
+          runtimeMode={auth.desktop_mode ? "desktop" : systemInfo?.runtime_mode}
+          secureTransport={Boolean(auth.secure_credential_transport)}
+          busy={busy}
+          onSave={handleSaveProfileDialog}
+          onCancel={() => setProfileDialog({ open: false, editing: null })}
+        />
+      )}
 
-      <KeepAliveRuleDialog
-        open={ruleDialog.open}
-        editingRule={ruleDialog.editing}
-        interfaces={interfaces}
-        profileOptions={profileSelectOptions}
-        addPassword={(username) => {
-          setRuleDialog({ open: false, editing: null });
-          setProfileDialog({
-            open: true,
-            editing: null,
-            reconnectUser: username,
-            suggestedName: suggestProfileName(profiles),
-          });
-        }}
-        profiles={profiles}
-        reason={keepAlive?.rules.find((item) => item.rule.id === ruleDialog.editing?.id)?.pause_reason}
-        defaultProfile={selectedProfile}
-        busy={busy}
-        onSave={handleSaveKeepAliveRule}
-        onCancel={() => setRuleDialog({ open: false, editing: null })}
-      />
+      {ruleDialog.open && (
+        <KeepAliveRuleDialog
+          open={ruleDialog.open}
+          editingRule={ruleDialog.editing}
+          interfaces={interfaces}
+          profileOptions={profileSelectOptions}
+          addPassword={(username) => {
+            setRuleDialog({ open: false, editing: null });
+            setProfileDialog({
+              open: true,
+              editing: null,
+              reconnectUser: username,
+              suggestedName: suggestProfileName(profiles),
+            });
+          }}
+          profiles={profiles}
+          reason={keepAlive?.rules.find((item) => item.rule.id === ruleDialog.editing?.id)?.pause_reason}
+          defaultProfile={selectedProfile}
+          busy={busy}
+          onSave={handleSaveKeepAliveRule}
+          onCancel={() => setRuleDialog({ open: false, editing: null })}
+        />
+      )}
       {!compact && (
         <WhatsNewModal
           open={whatsNewOpen}

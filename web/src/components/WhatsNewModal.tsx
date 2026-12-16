@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpRight, ChevronDown, History, RefreshCw, Sparkles, X } from "lucide-react";
 import type { ChangelogResponse, ReleaseNoteItem } from "../lib/api";
 import bundledNotes from "../release-notes.md?raw";
@@ -206,7 +206,8 @@ export function WhatsNewModal({
     setExpandedTags({ [firstTag]: true });
   }, [open, releases.map((r) => r.tag_name).join("|")]);
 
-  useEffect(() => {
+  // Escape must work from the first visible frame of the dialog.
+  useLayoutEffect(() => {
     if (!open) return;
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();

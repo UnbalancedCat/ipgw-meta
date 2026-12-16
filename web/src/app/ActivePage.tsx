@@ -1,13 +1,16 @@
 import { type AppView } from "./useApplication";
 import { OverviewPage } from "../pages/OverviewPage";
-import { ProfilesPage } from "../pages/ProfilesPage";
-import { SessionsPage } from "../pages/SessionsPage";
-import { AccountPage } from "../pages/AccountPage";
-import { NetworkPage } from "../pages/NetworkPage";
-import { ReconnectPage } from "../pages/ReconnectPage";
-import { LogsPage } from "../pages/LogsPage";
-import { SettingsPage } from "../pages/SettingsPage";
-import { AboutPage } from "../pages/AboutPage";
+
+import { deferred } from "./deferred";
+
+const ProfilesPage = deferred(() => import("../pages/ProfilesPage").then((m) => m.ProfilesPage));
+const SessionsPage = deferred(() => import("../pages/SessionsPage").then((m) => m.SessionsPage));
+const AccountPage = deferred(() => import("../pages/AccountPage").then((m) => m.AccountPage));
+const NetworkPage = deferred(() => import("../pages/NetworkPage").then((m) => m.NetworkPage));
+const ReconnectPage = deferred(() => import("../pages/ReconnectPage").then((m) => m.ReconnectPage));
+const LogsPage = deferred(() => import("../pages/LogsPage").then((m) => m.LogsPage));
+const SettingsPage = deferred(() => import("../pages/SettingsPage").then((m) => m.SettingsPage));
+const AboutPage = deferred(() => import("../pages/AboutPage").then((m) => m.AboutPage));
 
 export function ActivePage({ app }: { app: AppView }) {
   switch (app.tab) {
