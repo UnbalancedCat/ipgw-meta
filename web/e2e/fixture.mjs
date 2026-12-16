@@ -157,11 +157,14 @@ export const test = base.extend({
           claim: mode === "upgrade" ? "local" : undefined,
         },
         "update/changelog/seen": { last_seen_version: version },
+        ...options.fixtures,
       };
       if (!(op in fixtures) || (op === "account/history/sync" && request.method() !== "GET")) {
         problems.push("unexpected API operation " + op);
         return route.abort();
       }
+      const failure = await options.failure?.(op, request);
+      if (failure) return route.fulfill({ status: failure.status, json: { ok: false, error: failure.error } });
       const data = (await options.response?.(op, request, fixtures[op])) ?? fixtures[op];
       return route.fulfill({ json: { ok: true, data } });
     });

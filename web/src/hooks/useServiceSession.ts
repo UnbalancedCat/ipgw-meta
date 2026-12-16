@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { api, type LogEntry, type SelfUpdateStatus } from "../lib/api";
+import { api, statusWindow, type LogEntry, type SelfUpdateStatus } from "../lib/api";
 import { type Core } from "../app/useCore";
 
 export function useServiceSession(core: Core) {
@@ -10,6 +10,7 @@ export function useServiceSession(core: Core) {
     setTokenInput,
     setAuthError,
     setStatus,
+    probeStatus,
     setStatusError,
     setKeepAlive,
     setActivities,
@@ -41,21 +42,13 @@ export function useServiceSession(core: Core) {
   useEffect(() => {
     if (!auth?.authenticated) return;
     void loadCoreData();
-    api
-      .status()
-      .then((st) => {
-        setStatus(st);
-        setStatusError("");
-      })
-      .catch((e) => {
-        setStatusError(e instanceof Error ? e.message : "状态探测失败");
-      });
+    void probeStatus("startup");
 
     const es = new EventSource("/api/v1/events");
     es.addEventListener("status", (ev) => {
       try {
         const parsed = JSON.parse((ev as MessageEvent).data);
-        if (parsed?.data) {
+        if (parsed?.data && parsed.data.probe_window !== statusWindow) {
           setStatus(parsed.data);
           setStatusError("");
         }
@@ -175,7 +168,7 @@ export function useServiceSession(core: Core) {
       } catch {}
     });
     return () => es.close();
-  }, [auth?.authenticated, loadCoreData]);
+  }, [auth?.authenticated, loadCoreData, probeStatus]);
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

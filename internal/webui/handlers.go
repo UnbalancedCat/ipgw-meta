@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,6 +33,7 @@ type apiErrorBody struct {
 	Code      string `json:"code"`
 	Message   string `json:"message"`
 	Retryable bool   `json:"retryable,omitempty"`
+	Succeeded int    `json:"succeeded,omitempty"` // Completed device removals before a batch error.
 }
 
 func writeOKJSON(w http.ResponseWriter, status int, data any) {
@@ -42,17 +44,14 @@ func writeOKJSON(w http.ResponseWriter, status int, data any) {
 }
 
 func writeErrorJSON(w http.ResponseWriter, status int, code, message string, retryable bool) {
+	writeAPIError(w, status, apiErrorBody{Code: code, Message: message, Retryable: retryable})
+}
+
+func writeAPIError(w http.ResponseWriter, status int, body apiErrorBody) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(apiEnvelope{
-		OK: false,
-		Error: &apiErrorBody{
-			Code:      code,
-			Message:   message,
-			Retryable: retryable,
-		},
-	})
+	_ = json.NewEncoder(w).Encode(apiEnvelope{OK: false, Error: &body})
 }
 
 func decodeJSONBody(r *http.Request, dst any) error {
@@ -322,7 +321,13 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, st, code, msg, retryable)
 		return
 	}
-	s.broker.Publish(EventStatus, payload)
+	// The initiating window applies its HTTP response in request order. Tag
+	// its SSE echo so it cannot bypass that check. Other consumers still see it.
+	event := payload
+	if id, err := strconv.ParseUint(r.Header.Get("X-Status-Window"), 10, 32); err == nil {
+		event.ProbeWindow = uint32(id)
+	}
+	s.broker.Publish(EventStatus, event)
 	writeOKJSON(w, http.StatusOK, payload)
 }
 
@@ -1010,8 +1015,11 @@ func (s *Server) handleSessionsKick(w http.ResponseWriter, r *http.Request) {
 		result, err = dash.KickSessions(r.Context(), req.IDs)
 	}
 	if err != nil {
+		// The SDK can return both completed removals and the first error.
 		st, code, msg, retryable := httpStatusForError(err)
-		writeErrorJSON(w, st, code, msg, retryable)
+		writeAPIError(w, st, apiErrorBody{
+			Code: code, Message: msg, Retryable: retryable, Succeeded: result.Succeeded,
+		})
 		return
 	}
 	s.broker.RecordActivity("session_kick", "ok", "", fmt.Sprintf("kicked %d session(s) (%d failed)", result.Succeeded, result.Failed))

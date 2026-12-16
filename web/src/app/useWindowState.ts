@@ -6,7 +6,6 @@ import {
   type AuthStatus,
   type AuthRecovery,
   type ChangelogResponse,
-  type GatewayStatus,
   type KeepAliveRule,
   type KeepAliveSnapshot,
   type LogSnapshot,
@@ -29,6 +28,7 @@ import { type ToastMessage } from "../components/ui";
 import { type Preview } from "../components/WhatsNewModal";
 import { type OneTimeMode } from "../components/OneTimeLoginDialog";
 import { useNavigation } from "./useNavigation";
+import { useGatewayStatus } from "./useGatewayStatus";
 
 interface PendingPromptAction {
   purpose: string;
@@ -137,8 +137,6 @@ export function useWindowState() {
   const [tokenInput, setTokenInput] = useState("");
   const [authError, setAuthError] = useState("");
 
-  const [status, setStatus] = useState<GatewayStatus | null>(null);
-  const [statusError, setStatusError] = useState<string>("");
   const [authRecovery, setAuthRecovery] = useState<AuthRecovery>();
   const coreRequest = useRef(0);
   const profileRequest = useRef(0);
@@ -220,6 +218,14 @@ export function useWindowState() {
     [profiles, selectedProfile],
   );
 
+  const notify = useCallback((tone: "info" | "error", text: string, action?: ToastMessage["action"]) => {
+    const next = { tone, text, action };
+    setToast(next);
+    window.setTimeout(() => setToast((cur) => (cur === next ? null : cur)), action ? 12000 : 5500);
+  }, []);
+
+  const gateway = useGatewayStatus(!!auth?.authenticated, selectedProfile, currentProfile, notify);
+  const { status } = gateway;
   const localIPSet = useMemo(() => {
     const set = new Set<string>();
     for (const iface of interfaces) {
@@ -240,12 +246,6 @@ export function useWindowState() {
       })),
     [profiles],
   );
-
-  const notify = useCallback((tone: "info" | "error", text: string, action?: ToastMessage["action"]) => {
-    const next = { tone, text, action };
-    setToast(next);
-    window.setTimeout(() => setToast((cur) => (cur === next ? null : cur)), action ? 12000 : 5500);
-  }, []);
 
   function openHistorySettings(account = "") {
     setHistoryTarget(account);
@@ -305,10 +305,7 @@ export function useWindowState() {
     setTokenInput,
     authError,
     setAuthError,
-    status,
-    setStatus,
-    statusError,
-    setStatusError,
+    ...gateway,
     authRecovery,
     setAuthRecovery,
     coreRequest,
@@ -360,7 +357,7 @@ export function useWindowState() {
     updateChecking,
     setUpdateChecking,
     updateRequestRef,
-    busy,
+    busy: busy || gateway.refreshing,
     setBusy,
     logoutMenuOpen,
     setLogoutMenuOpen,

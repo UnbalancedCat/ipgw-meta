@@ -350,6 +350,7 @@ interface ApiEnvelope<T> {
     code: string;
     message: string;
     retryable?: boolean;
+    succeeded?: number;
   };
 }
 
@@ -379,12 +380,14 @@ export class ApiError extends Error {
   code: string;
   status: number;
   retryable: boolean;
+  succeeded: number;
 
-  constructor(code: string, message: string, status: number, retryable = false) {
+  constructor(code: string, message: string, status: number, retryable = false, succeeded = 0) {
     super(message);
     this.code = code;
     this.status = status;
     this.retryable = retryable;
+    this.succeeded = succeeded;
   }
 }
 
@@ -424,7 +427,8 @@ async function readEnvelope<T>(res: Response, session: string): Promise<T> {
       body?.error?.code ?? "http_error",
       body?.error?.message ?? `HTTP ${res.status}`,
       res.status,
-      Boolean(body?.error?.retryable)
+      Boolean(body?.error?.retryable),
+      body?.error?.succeeded,
     );
   }
   return body.data as T;
@@ -450,13 +454,16 @@ async function changeSession(init: RequestInit) {
   return result;
 }
 
+// Public per-page correlation tag. Independent of the management and history sessions.
+export const statusWindow = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
+
 export const api = {
   authStatus: () => request<AuthStatus>("/api/v1/auth/status"),
   loginSession: (token: string) => changeSession({ method: "POST", body: JSON.stringify({ token }) }),
   logoutSession: () => changeSession({ method: "DELETE" }),
   status: (profile?: string) => {
     const q = profile ? `?profile=${encodeURIComponent(profile)}` : "";
-    return request<GatewayStatus>(`/api/v1/status${q}`);
+    return request<GatewayStatus>(`/api/v1/status${q}`, { headers: { "X-Status-Window": String(statusWindow) } });
   },
   login: (params: {
     profile?: string;

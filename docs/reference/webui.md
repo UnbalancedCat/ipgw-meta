@@ -174,7 +174,7 @@ location ~ ^/ {
 - `GET /api/v1/health`：健康检查（免鉴权）
 - `GET /api/v1/auth/status`、`POST /api/v1/auth/session`、`DELETE /api/v1/auth/session` 提供 WebUI Token 鉴权与 `HttpOnly; SameSite=Strict` 会话管理。状态接口通过 `version` 和 `core_version` 分别返回客户端与内置内核版本。源码构建附 `source_build: true`，有 Git 构建信息时附 12 位 `build_revision`。
 - `GET /api/v1/events`：SSE 实时推送（`status`、`keepalive`、`autostart`、`preferences`、`qr_prompt`、`qr_status`、`sms_captcha`、`sms_status`、`dashboard_data`、`activity`）。桌面连接与重连时会收到当前 `preferences` 快照。
-- `GET /api/v1/status`：网关实时状态探测
+- `GET /api/v1/status` 探测当前网关状态。可选请求头 `X-Status-Window` 为页面随机生成的非零 32 位无符号整数，使用十进制。服务端仅在对应的 `status` 推送中附加 `data.probe_window`，HTTP 响应不变。发起窗口按请求顺序处理 HTTP 结果，忽略同一窗口的推送副本。其他窗口和托盘仍可接收。此标记只用于去重，不参与鉴权。
 - `POST /api/v1/login`（支持 `password` / `qr` + `qr_provider: neu|wechat` / `key`）、`GET /api/v1/login/qr/status`、`DELETE /api/v1/login/qr`、`POST /api/v1/logout`
 - `POST /api/v1/logout/all` 逐个注销本机可用 IPv4 出口，按地址去重。无法枚举或没有可用出口时使用系统默认路由。单出口失败后继续执行，返回 `total`、`succeeded`、`failed` 和 `results`。默认路由的后续状态探测成功时还会返回 `status` 并广播状态。
 - `POST /api/v1/login/sms/start`、`POST /api/v1/login/sms/captcha`、`POST /api/v1/login/sms/code`、`GET /api/v1/login/sms/status`、`DELETE /api/v1/login/sms`：1.7.0 人工交互式 CAS 短信登录（`ADR-0032`，仅回环或 HTTPS）
@@ -182,7 +182,8 @@ location ~ ^/ {
   - 新增同步配置时传 `create_only=true`，同名返回 HTTP 409，避免覆盖现有 Profile。此模式写入新文件时由服务生成独立文件名。未指定该字段时保留现有新增和编辑行为。
   - 删除正在使用的同步来源时，成功响应在 `deleted` 外附带 `history_account` 和 `history_sync`。`paused` 表示仍有同账号配置，`archived` 表示已删除最后一个配置。删除无关配置时省略这两个字段。
 - `POST /api/v1/dashboard/qr/start`：通过扫码认证拉取自助服务概况与在线设备（免存 CAS 密码，适配 Gateway Key 用户）
-- `GET/POST /api/v1/sessions`、`POST /api/v1/sessions/kick`
+- `GET/POST /api/v1/sessions` 查询在线设备。`POST /api/v1/sessions/kick` 下线指定设备或经确认的全部设备。批量操作中部分设备已下线又遇到错误时，保留原 HTTP 状态、`ok: false` 和错误分类，在 `error.succeeded` 中返回已确认的成功数量。没有成功记录时省略该字段。
+  - GUI 和 WebUI 在 `data.succeeded` 或 `error.succeeded` 大于零时，按所选配置单独查询一次网关。首页以实际探测结果为准。设备列表回读与探测独立，部分失败后可手动重新查询列表。
 - `GET/POST /api/v1/account/summary`、`GET/POST /api/v1/account/usage?page=N`、`GET/POST /api/v1/account/bills?page=N`、`GET/POST /api/v1/account/recharges?page=N`
 - `GET /api/v1/network/interfaces`、`POST /api/v1/network/scan`
 - `GET /api/v1/update/check` 仅通过 HTTPS 检查客户端界面 `ui-v*`。响应保留旧 `core` 对象以兼容调用方，返回 `current_version`、`platform` 和固定为 `false` 的 `update_available`，省略内核候选版本、发布链接及错误。

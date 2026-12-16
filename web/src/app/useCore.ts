@@ -13,14 +13,12 @@ export function useCore(state: WindowState) {
     setAuth,
     isDev,
     setStatus,
-    setStatusError,
     setAuthRecovery,
     coreRequest,
     profileRequest,
     setProfileLoad,
     profiles,
     setProfiles,
-    selectedProfile,
     setSelectedProfile,
     followDefault,
     setKeepAlive,
@@ -33,7 +31,6 @@ export function useCore(state: WindowState) {
     setSessions,
     setSessionsLoading,
     setInterfaces,
-    setBusy,
     logoutMenuOpen,
     setLogoutMenuOpen,
     logoutMenuRef,
@@ -105,26 +102,6 @@ export function useCore(state: WindowState) {
       }
     }
   }, [checkUIUpdate, isDev, notify]);
-
-  const refreshStatus = useCallback(
-    async (profileOverride?: string) => {
-      setBusy(true);
-      setStatusError("");
-      try {
-        const target = profileOverride ?? (selectedProfile || undefined);
-        const st = await api.status(target);
-        setStatus(st);
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : "状态查询失败";
-        setStatus(null);
-        setStatusError(msg);
-        notify("error", `状态探测失败：${msg}`);
-      } finally {
-        setBusy(false);
-      }
-    },
-    [selectedProfile, notify],
-  );
 
   useEffect(() => {
     if (!logoutMenuOpen) return;
@@ -210,7 +187,7 @@ export function useCore(state: WindowState) {
       setSelectedProfile("");
       setStatus(null);
     }
-  }, [history.scope, auth?.authenticated]);
+  }, [history.scope, currentProfile?.bind_ip, auth?.authenticated]);
 
   useEffect(() => {
     const end = () => setAuth((prev) => (prev?.authenticated ? { ...prev, authenticated: false } : prev));
@@ -221,7 +198,6 @@ export function useCore(state: WindowState) {
   return {
     ...state,
     loadCoreData,
-    refreshStatus,
     loginMethod,
     runWithPromptIfNeeded,
     history,

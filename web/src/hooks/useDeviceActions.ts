@@ -1,6 +1,6 @@
 import { canAutoQuery } from "../lib/credentials";
 import { useCallback, useEffect } from "react";
-import { api } from "../lib/api";
+import { api, ApiError } from "../lib/api";
 import { type Core } from "../app/useCore";
 
 export function useDeviceActions(core: Core) {
@@ -16,6 +16,7 @@ export function useDeviceActions(core: Core) {
     runWithPromptIfNeeded,
     history,
     deviceRequest,
+    probeStatus,
   } = core;
   const executeLoadSessions = useCallback(
     async (password?: string, silent = false) => {
@@ -52,6 +53,7 @@ export function useDeviceActions(core: Core) {
   };
 
   const executeKick = async (ids?: string[], all = false, password?: string) => {
+    const request = ++deviceRequest.current;
     setSessionsLoading(true);
     try {
       const res = await api.kickSessions({
@@ -61,12 +63,23 @@ export function useDeviceActions(core: Core) {
         confirm: all,
         password,
       });
+      if (deviceRequest.current !== request) return;
+      // Probe independently: reading back the list may fail or take longer than the gateway.
+      if (res.succeeded > 0) void probeStatus("kick", selectedProfile);
       notify("info", `下线完成：成功 ${res.succeeded}，失败 ${res.failed}`);
       await executeLoadSessions(password);
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "踢下线失败");
+      if (deviceRequest.current !== request) return;
+      if (err instanceof ApiError && err.succeeded > 0) {
+        void probeStatus("kick", selectedProfile);
+        // Do not automatically repeat a failed self-service authentication.
+        setSessions([]);
+        notify("error", `已下线 ${err.succeeded} 台设备，操作未全部完成。请重新查询设备列表。`);
+      } else {
+        notify("error", err instanceof Error ? err.message : "踢下线失败");
+      }
     } finally {
-      setSessionsLoading(false);
+      if (deviceRequest.current === request) setSessionsLoading(false);
     }
   };
 
