@@ -499,6 +499,16 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, http.StatusForbidden, "insecure_transport", "请通过本机回环地址或 HTTPS 提交密码", false)
 		return
 	}
+	switch op {
+	case "preview", "records", "statistics", "snapshots":
+		data, err := s.readAccountHistory(r.Context(), op, win, req)
+		if err != nil {
+			historyError(w, err)
+			return
+		}
+		writeOKJSON(w, 200, data)
+		return
+	}
 	accounts, err := s.historyAccountsContext(r.Context(), win)
 	if err != nil {
 		historyError(w, err)
@@ -513,43 +523,6 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	switch op {
 	case "capture":
 		data, err = s.captureHistory(r, x, req, win)
-	case "preview":
-		err = s.historyRead(r.Context(), func(tx *sql.Tx) error {
-			counts := map[string]int{}
-			for k, n := range req.Months {
-				if !validKind(k) || n < 0 || n > 48 {
-					return errParams
-				}
-				var count int
-				if e := tx.QueryRow("SELECT count(*)"+promotableSQL, win, x.ID, k, cutoff(n, time.Now()), x.Policy.incrementalSince(k), x.Policy.incrementalSince(k)).Scan(&count); e != nil {
-					return e
-				}
-				counts[k] = count
-			}
-			data = counts
-			return nil
-		})
-	case "records", "statistics", "snapshots":
-		if !validKind(req.Filter.Kind) {
-			historyError(w, errParams)
-			return
-		}
-		err = s.historyRead(r.Context(), func(tx *sql.Tx) error {
-			var e error
-			switch op {
-			case "records":
-				data, e = listRecords(tx, x.ID, win, req.Filter)
-			case "statistics":
-				data, e = statistics(tx, x.ID, win, req.Filter)
-			case "snapshots":
-				if req.Action == "recent" {
-					data, e = recentPair(tx, x.ID, win, req.Filter)
-					break
-				}
-				data, e = compareRows(tx, x.ID, win, req.First, req.Second)
-			}
-			return e
-		})
 	case "settings", "clear", "delete", "link":
 		err = s.changeHistoryContext(r.Context(), op, win, x, req)
 		if err == nil {
@@ -573,6 +546,72 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	writeOKJSON(w, 200, data)
 }
+
+// Look up only the requested account. Enrollment and its rows must come from
+// one vault snapshot. Unlike the accounts listing this never probes a job lock.
+func (s *Server) readAccountHistory(ctx context.Context, op, win string, req historyRequest) (any, error) {
+	cfg, _, err := s.opts.Store.Load()
+	if err != nil {
+		return nil, err
+	}
+	a := req.Account
+	configured := false
+	for _, profile := range cfg.Profiles {
+		if accountKey(profile.Username) == a {
+			configured = true
+			break
+		}
+	}
+	var data any
+	err = s.historyRead(ctx, func(tx *sql.Tx) error {
+		p, err := getPolicy(tx, a)
+		if err != nil {
+			return err
+		}
+		// getPolicy also returns a default for unknown IDs. A stored account
+		// remains readable after its last profile has been archived.
+		if !configured && (p.User == "" || accountKey(p.User) != a) {
+			return errHistoryChanged
+		}
+		if op == "preview" {
+			counts := map[string]int{}
+			now := time.Now()
+			for k, n := range req.Months {
+				if !validKind(k) || n < 0 || n > 48 {
+					return errParams
+				}
+				var count int
+				since := p.incrementalSince(k)
+				if err = tx.QueryRowContext(ctx, "SELECT count(*)"+promotableSQL, win, a, k, cutoff(n, now), since, since).Scan(&count); err != nil {
+					return err
+				}
+				counts[k] = count
+			}
+			data = counts
+			return nil
+		}
+		if !validKind(req.Filter.Kind) {
+			return errParams
+		}
+		switch op {
+		case "records":
+			data, err = listRecords(tx, a, win, req.Filter)
+		case "statistics":
+			data, err = statistics(tx, a, win, req.Filter)
+		case "snapshots":
+			if req.Action == "recent" {
+				data, err = recentPair(tx, a, win, req.Filter)
+			} else {
+				data, err = compareRows(tx, a, win, req.First, req.Second)
+			}
+		default:
+			return errParams
+		}
+		return err
+	})
+	return data, err
+}
+
 func compareRows(tx *sql.Tx, a, win, first, second string) (any, error) {
 	q, args := queryRows(a, win, historyFilter{Kind: "snapshots"})
 	rs, err := tx.Query("SELECT data"+q+" AND id IN (?,?) ORDER BY stamp", append(args, first, second)...)
