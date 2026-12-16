@@ -106,10 +106,10 @@ func TestAuthStatusBuildMetadata(t *testing.T) {
 			if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
 				t.Fatalf("decode auth status: %v", err)
 			}
-			if envelope.Data["dev_version"] != "0.1.20-beta" || envelope.Data["history_intro"] != isHistoryIntro(tt.version) {
+			if envelope.Data["dev_version"] != "0.1.21-beta" || envelope.Data["history_intro"] != isHistoryIntro(tt.version) {
 				t.Fatal("incorrect development version or history intro")
 			}
-			if envelope.Data["core_version"] != "v1.9.3" {
+			if envelope.Data["core_version"] != "v1.9.4" {
 				t.Fatalf("unexpected installed core version: %v", envelope.Data["core_version"])
 			}
 			source, hasSource := envelope.Data["source_build"]

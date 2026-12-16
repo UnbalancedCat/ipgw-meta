@@ -1,10 +1,12 @@
 # cli-dev 异机构建与验收
 
-本轮验证 CLI / SDK 1.9.3 和 GUI / WebUI 0.1.20-beta。请使用**包含 BL-022 并发修复的同一完整提交号**构建全部程序。第五批 `3cc0bdcc` 可复现 Windows 配置写锁权限错误，仅作对照。第四批 `9e51667f` 还缺少 BL-033～035。v1.10 终端控制台在独立的 [tui-dev 分支](https://github.com/UnbalancedCat/ipgw-meta/blob/tui-dev/docs/operations/v1.10-tui-verification.md)，请使用另一目录构建。
+本轮验证 CLI / SDK 1.9.4 和 GUI / WebUI 0.1.21-beta。请用**第四轮六批变更齐全的同一提交**构建全部程序。`9b655645` 为上轮实测基线，保留原始结果单独对照。`3cc0bdcc` 上曾出现 Windows 配置写锁继承权限错误。v1.10 终端控制台在独立的 [tui-dev 分支](https://github.com/UnbalancedCat/ipgw-meta/blob/tui-dev/docs/operations/v1.10-tui-verification.md)，请使用另一目录构建。
 
 先用临时配置和模拟数据检查，随后按[联合验收清单](v1.9-cli-verification.md)补做有条件的现网项目。全程使用本次构建的程序，无需覆盖已安装版本。
 
 ## 1. 获取同一批源码
+
+本轮先本地提交。仅当远端已包含候选提交时再执行以下拉取步骤，未同步时使用已提供的同一份候选源码。不要将远端仍指向 `9b655645` 的构建记为第四轮。
 
 在新目录克隆 `cli-dev`，保留日常使用的客户端和其他分支。已有专用检出时，先确认工作树干净且当前分支为 `cli-dev`，再执行 `git pull --ff-only origin cli-dev` 并从下方的版本核对步骤开始。
 
@@ -14,13 +16,13 @@ cd ipgw-cli-dev
 git status --short --branch
 git rev-parse HEAD
 git rev-parse origin/cli-dev
-git log --oneline --abbrev=8 --reverse 1728e819..HEAD
+git log --oneline --abbrev=8 --reverse 9b655645..HEAD
 go version
 ```
 
-- [ ] **提交核对**　日志应包含 `2b13677b`、`096fad61`、`c33b60fe`、`9e51667f`、`3cc0bdcc` 及后续 BL-022 修复。若远端仍停在 `3cc0bdcc`，请等候候选提交。若已前进，可在新检出中用 `git switch --detach <本轮完整提交号>` 锁定候选，再核对 `git rev-parse HEAD`。
-- [ ] **构建核对**　使用 Go 1.27.0 或兼容的新版本。只测 CLI 可跳过前端步骤。**构建 WebUI 或 GUI 必须先完成第 2 节**。内测版本号未变，需核对程序显示的短提交号。
-- [ ] **验收顺序**　先按第 3 节用独立目录启动。Windows 优先做 [BL-022 专项](#bl-022-windows-并发初始化)，再做[第五批专项](#第五批专项)和[前四批联合回归](#前四批联合回归)。未覆盖的端侧条件按第 6 节记录。
+- [ ] **提交核对**　在 `9b655645cd7a39b45fba1c6e6e3164ea21d87afe` 基础上依次包含 `15b05835`、`91a71b80`、`94200c17`、`ca1cdb74`、`ab58e1e1` 及本轮版本与验收清单提交。记录实际构建的完整 SHA，混用前端或二进制时重新构建。
+- [ ] **构建核对**　使用 Go 1.27.0 或兼容的新版本。只测 CLI 可跳过前端步骤。**构建 WebUI 或 GUI 必须先完成第 2 节**。
+- [ ] **验收顺序**　按第 3 节使用隔离目录。优先核对[第四轮专项](#第四轮专项)，同步保留[第三轮回归](#5-第三轮集中修复必测项)。[BL-022](#bl-022-windows-并发初始化) 单列文件符号链接补测，记录 PASS 或 SKIP，权限不足不改系统策略。按第 6 节反馈。
 
 ## 2. 准备嵌入式前端
 
@@ -34,7 +36,20 @@ npm --prefix web run typecheck
 npm --prefix web run build
 ```
 
-确认 `internal/webui/dist/index.html` 和 `assets/` 已生成。Vite 会清理输出目录，若占位文件被删除，可在本次新克隆中运行 `git restore -- internal/webui/dist/.gitkeep`。每次修改前端后需要重新构建前端和对应的 Go 程序。
+确认 `internal/webui/dist/index.html` 和 `assets/` 已生成。每次修改前端后需要重新构建前端和对应的 Go 程序。生产构建会复制 `web/public/.gitkeep`，保留嵌入目录占位。
+
+### 浏览器专项
+
+单独在 `web` 下执行。普通 `npm test` 和现有 CI 不启动浏览器。首次运行可用 `npx playwright install chromium` 安装本地浏览器。已安装 Edge 的 Windows 可在 PowerShell 执行 `$env:IPGW_TEST_BROWSER = "msedge"`，无需另装。不要在真实管理会话中运行用例。
+
+```sh
+cd web
+npm run test:browser
+cd ..
+go test -count=1 -v -run '^TestEmbeddedFrontendModules$' ./internal/webui
+```
+
+浏览器命令会重新构建。Playwright 用隔离的浏览器上下文加载生产文件，拦截请求并提供合成数据。Go 测试另外核对内嵌首页、托盘、模块引用和响应类型。若 Go 测试跳过，请检查构建目录。
 
 ## 3. 选择测试机平台
 
@@ -47,7 +62,7 @@ cfg="$work/isolated/config.yaml"
 out="$PWD/build/cli-dev"
 mkdir -p "$out"
 rev=$(git rev-parse --short=8 HEAD)
-go build -trimpath -ldflags "-X main.version=v1.9.3-dev.$rev" -o "$out/ipgw-meta" ./cmd/ipgw-meta
+go build -trimpath -ldflags "-X main.version=v1.9.4-dev.$rev" -o "$out/ipgw-meta" ./cmd/ipgw-meta
 "$out/ipgw-meta" --version
 "$out/ipgw-meta" --config "$cfg" profile add sample --username sample-user --credential-provider prompt --default
 "$out/ipgw-meta" --config "$cfg" doctor
@@ -77,7 +92,7 @@ go build -C desktop -trimpath -o "$out/ipgw-gui" .
 $work = Join-Path ([IO.Path]::GetTempPath()) ("ipgw-" + [guid]::NewGuid().ToString("N"))
 $out = (New-Item -ItemType Directory -Force -Path .\build\cli-dev).FullName
 $rev = git rev-parse --short=8 HEAD
-go build -trimpath -ldflags "-X main.version=v1.9.3-dev.$rev" -o "$out\ipgw-meta.exe" ./cmd/ipgw-meta
+go build -trimpath -ldflags "-X main.version=v1.9.4-dev.$rev" -o "$out\ipgw-meta.exe" ./cmd/ipgw-meta
 go build -trimpath -o "$out\ipgw-web.exe" ./cmd/ipgw-web
 go build -C desktop -trimpath -ldflags '-H windowsgui' -o "$out\ipgw-gui.exe" .
 & "$out\ipgw-gui.exe" --config "$work\gui\config.yaml" --show
@@ -101,6 +116,47 @@ $cfg = Join-Path $work 'cli\config.yaml'
 仅测 CLI 时可直接运行对应构建及 CLI 验证段。首次启动成功后，仍需单独验证并发初始化。
 
 ### BL-022 Windows 并发初始化
+
+#### `9b655645` 异机离线复测记录
+
+2026-12-16，Windows amd64、Go 1.27.0。测试机报告专项 **2,700/2,700 通过**。根模块和 Desktop 普通测试、race 和 vet 最终均通过。
+
+| 场景 | 常规 | 压力 | race 压力 |
+|---|---:|---:|---:|
+| GUI、WebUI、CLI 分别初始化 | 各 100/100 | — | — |
+| 全新目录并发初始化 | 100/100 | 500/500 | 500/500 |
+| 旧锁并发恢复 | 100/100 | 500/500 | 500/500 |
+| 全新目录三子进程同启 | 100/100 | — | — |
+| 旧锁三子进程同启 | 100/100 | — | — |
+
+另用旧提交的原始并发测试验证新实现，通过 100/100，单独计数。历史同步暂停与重试用例的偶发失败见 [BL-036](../upgrade/backlog.md#bl-036-历史同步暂停与重试用例偶发失败)。
+
+#### `9b655645` 异机实机验收记录
+
+2026-12-16，Windows 11 Professional 26H2 amd64，普通用户。以下结果来自异机报告与逐轮记录，单独计数。三个程序均来自同一候选提交。
+
+| 实机检查 | 结果 | 核对内容 |
+|---|---:|---|
+| GUI、WebUI、CLI 独立首次初始化 | 各 1/1 | 在不存在的配置目录下分别启动，使用虚构账号和「每次输入」 |
+| 三个实际客户端同时启动 | 5/5 | 每轮全新目录，三进程运行时间有重叠。CLI 均退出 0，再次保存均返回 200，重启后三端均读回修改 |
+| 合规旧锁原地恢复 | 1/1 | 首次写入及再次编辑后文件 ID 一致，父目录权限不变 |
+| 异常目录保护 | 2/2 | CLI 返回 2，GUI 显示修复指引，重新检查仍拒绝写入。原文件和权限不变 |
+| 硬链接与目录联接专项 | 3/3 | Windows 文件系统上的 Go 用例，覆盖独占锁、共享锁和目录联接 |
+| 锁文件符号链接 | `SKIP` | 创建链接时跳过，保护断言尚未执行 |
+
+五轮进程创建时间差依次为 12.21、10.83、10.58、10.41、11.56 毫秒。各轮均经运行中的服务及 CLI 复核，第 5 轮另在 GUI 和浏览器确认重启后显示。未见目录或锁文件 DACL 错误。进程运行时间重叠只能说明并发启动，无法证明每轮都发生了锁竞争。
+
+**界面与现网范围**　实机检查了首页引导、两端保存方式、虚构配置、默认项接替和开发版预览。官方帮助仅核对链接。日期、分页和同步布局使用合成数据及 320、360、390、1280 像素的桌面浏览器视口。测试前后两次只读采样均在线且账号一致，未登录、注销、换号或下线设备，未开启保活或自动同步。真实账单、设备管理、同步和物理手机仍为 `live_unverified`。
+
+**剩余专项**　在已具备创建文件符号链接权限的 Windows 测试环境，从同一候选的仓库根目录运行。用例使用独立临时目录，无需操作真实配置。
+
+```powershell
+go test -v -count=1 -run '^TestStoreSaveWindowsRejectsLockReparsePoint$' ./internal/config
+```
+
+须看到 `--- PASS: TestStoreSaveWindowsRejectsLockReparsePoint` 才能记为通过。若显示 `--- SKIP`，即使包级结果为 `ok` 且退出码为 0，仍需保留 `SKIP`。本机单独复核也在创建链接时跳过。
+
+#### 离线复测与实机步骤
 
 在 Windows 上，从包含本轮修复的仓库根目录运行。下面的测试均离线运行，使用临时目录、模拟网关和测试锁。**不要删除实际的 `config.yaml.lock`，不要更改真实配置目录权限。**
 
@@ -147,9 +203,11 @@ Invoke-Bl022Check '^TestColdConfigLegacyLock$' 500 1 -Race
 
 ## 4. 测试优先级与预期
 
+**安装测试环境**　请让测试临时目录与仓库目录互不包含。异机首次安装测试因两者重叠失败，改用仓库外独立临时目录后通过。Windows 上如自定义了 `TEMP`、`TMP` 或 `GOTMPDIR`，请在回归前核对路径。
+
 **先保护现有连接。** 桌面 GUI 是单实例程序，旧版仍在托盘时再次启动会唤起旧窗口。若原实例承担保活，请保留它，改测独立 WebUI 或使用另一台机器。临时配置隔离账号和历史，用户级保活锁仍会共享。不要在唯一的 SSH 链路上断网、注销或换号。
 
-- [ ] **身份核对**　CLI 输出 `v1.9.3-dev.<短提交号>`。本机浏览器打开 [WebUI](http://127.0.0.1:19234/)，或使用 GUI。在「设置与安全」核对 `0.1.20-beta · dev`、内核 `v1.9.3` 和本次 Git 提交前缀。只有测试账号，保存和自动同步默认关闭。
+- [ ] **身份核对**　CLI 输出 `v1.9.4-dev.<短提交号>`。本机浏览器打开 [WebUI](http://127.0.0.1:19234/)，或使用 GUI。在「设置与安全」核对 `0.1.21-beta · dev`、内核 `v1.9.4` 和本次 Git 提交前缀。只有测试账号，保存和自动同步默认关闭。
 - [ ] **无需认证**　按[清单第 2、3 节](v1.9-cli-verification.md)验证无秘密迁移、冲突处理、匿名探测。在当前示例配置中给 `doctor` 加 `--probe` 只做单次网关探测。使用测试账号时无需输入凭据或启用保活。
 - [ ] **离线回归**　在根目录执行下列命令。桌面测试需要本平台桌面构建依赖，race 需要启用 CGO 和兼容的 C 编译器。保留多窗口临时记录、恢复后不自动落盘、ZIP 去重、锁失败和恢复竞态回归。在 Windows amd64 上先用 `gcc -dumpmachine` 核对 64 位编译器。
 
@@ -164,6 +222,23 @@ go test -C desktop -race ./...
 
 - [ ] **独立测试出口**　另建授权测试配置，按[详细清单](v1.9-cli-verification.md)核对 Linux SSH 下 Key / 密码与 env / file、CLI 和 UI 双向互斥、手动恢复及断网退避。已在线不能证明新凭据认证成功。
 - [ ] **实机专项**　Windows 普通与提权进程交替取得同一锁，GUI 钥匙串同步、关闭再开、休眠恢复及完整同步周期。核对真实账单、全年热力图、移动端操作和重启留存。只在隔离数据上做清空、故障模拟和 Docker 挂载恢复。
+
+### 第四轮专项
+
+```sh
+go test -count=1 -run '^TestTransfer' ./internal/cli
+go test -count=1 -run '^Test(ScopedHistoryReads|HistorySeriesIdentity)$' ./internal/webui
+go test -count=100 -run '^TestHistoryStartLockUnavailablePauseAndRetry$' ./internal/webui
+go test -race -count=100 -run '^TestHistoryStartLockUnavailablePauseAndRetry$' ./internal/webui
+go test -race -count=5 -run '^TestHistory(AdmissionTick|StartFailureGuards)$' ./internal/webui
+```
+
+- [ ] **BL-017**　使用独立的源、目标配置和虚构的 `campus` 账号。在空的私有测试目录试 `profile export --all -- -backup.json`、`profile export one.json --profile campus`、`profile import --skip-existing one.json --credential campus=prompt`。预览后确认没有写配置，再加 `--yes` 提交。混用范围、缺值、重复映射、多文件均退出 2，已有文件和配置不变。路径遇到敏感参数保护时加 `./` 前缀。
+- [ ] **BL-018 冷启动**　用空缓存打开普通首页、首装、升级引导、Mini 和托盘。记录首批 JS 与全部 JS 的 gzip 字节。首页相对 `9b655645` 的 203,109 B 至少减少 15%，全量最多增加 5%，Vite 维持单块 500 kB。核对管理登录前无事件流，登录后同一窗口仅一条。断开外部资源访问时仍可切换所有页面。
+- [ ] **BL-018 状态**　桌面及 320、360、390 px 下覆盖浅色、深色、150% 缩放。检查账号编辑草稿、历史筛选、图表折叠与横向位置、弹窗和跨页定位。延迟资源后立刻返回，迟到结果不得顶替当前页。模拟丢失日志资源，局部重试后能恢复，再次失败才提供用户主动重载。核对未保存提示、未重复登录和未重放操作。
+- [ ] **BL-019**　按[性能对照](history-read-benchmarks.md)固定目标账号记录量，分别测 1、10、100 个账号。四条查询结果应与旧版一致。切账号、归档、双窗口及另一实例写入后核对隔离和可见性。性能随设备变化，记录每组中位数及分配量。
+- [ ] **BL-036**　分别核对立即执行、探测或启动时短暂占用、其他账号单独检查、撤销、取消和不可用。等待期间不能重复认证。释放后随下一次等待检查执行一次，永久错误仍暂停。遇到原用例失败时保留**第一次**失败的步骤、测试名、普通或 race、并行负载、事件类型、锁耗时与分类、调用次数和状态是否变化。不要仅用随后通过的次数替代失败记录。
+- [ ] **BL-022 补测**　在具备文件符号链接权限的 Windows 普通测试用户下运行 `go test -count=1 -v -run '^TestStoreSaveWindowsRejectsLockReparsePoint$' ./internal/config`。务必核对具体用例的 PASS 或 SKIP。记录本次 SHA，原有三端同启结果仍只归 `9b655645`。不要提权、修改权限策略或借用真实配置。
 
 ## 5. 第三轮集中修复必测项
 

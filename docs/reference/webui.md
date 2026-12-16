@@ -1,11 +1,17 @@
 ---
 plan_id: IPGW-META-1X
-revision: 2026-12-11
+revision: 2026-12-17
 ---
 
 # WebUI 与自动重连参考（`ipgw-web`）
 
 `ipgw-web` 是面向本机浏览器、NAS、软路由与 Linux 服务器的无头纯 Go WebUI 服务，内嵌 React/Tailwind 前端，复用现有 `config.yaml` 与凭据托管提供者（`env` / `file` / `keyring`）；桌面客户端 `ipgw-gui` 内嵌同一套服务与界面，并额外提供系统托盘、开机自启与本地目录快捷打开能力。
+
+## 页面加载与重试
+
+登录入口、首页常用操作、托盘和 Mini 随应用启动就绪。账号管理、设备、网卡与重连共用一组资源，账单、日志、设置等在首次访问时加载，流量对比工具单独加载。资源均在 GUI 和 WebUI 安装包内。切页继续使用当前窗口的状态与事件流。页面资源失败时可局部重试，再次失败可选择重新加载应用。重载会丢失未保存的输入，请先保存。客户端不会自动刷新或重放操作。
+
+历史列表、图表、快照比较和保存预览只读取目标账号。原有兼容接口保留。后台同步遇到短暂占用会继续等待，其他账号的单次检查不会清除等待状态。现有暂停策略和授权边界保持不变。
 
 ## 界面一览
 
@@ -31,7 +37,7 @@ revision: 2026-12-11
 
 ## 一键安装（GUI / WebUI）
 
-桌面端与 WebUI 共用独立的 `ui-v*` 版本线。当前发布版为 [`ui-v0.1.16-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.16-beta)。下一公开版本计划为 `ui-v0.2.0-beta`，当前[内部验证版](../upgrade/internal-versions.md)内置 `v1.9.3`。
+桌面端与 WebUI 共用独立的 `ui-v*` 版本线。当前发布版为 [`ui-v0.1.16-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.16-beta)。下一公开版本计划为 `ui-v0.2.0-beta`，当前[内部验证版](../upgrade/internal-versions.md)内置 `v1.9.4`。
 
 设置页只检查 `ui-v*` 客户端更新。内核版本来自当前构建。自行构建时显示「源码构建」，有 Git 构建信息时附前 12 位提交号。
 
@@ -195,7 +201,7 @@ location ~ ^/ {
 
 ### 本地开发版
 
-`dev` 和 `dev-*` 构建在设置页显示 `0.1.20-beta · dev · 短提交号`，无提交信息时省略最后一项。`GET /api/v1/auth/status` 返回显示用的 `dev_version` 和布尔值 `history_intro`。后者仅标记需要离线介绍的公开版本。开发版不自动查更新，手动检查视为最新，不显示安装入口。`GET /api/v1/update/check` 返回当前版本，无需联系发布服务。仍可主动查看发布日志。CLI 和发布包的更新规则保持原样。
+`dev` 和 `dev-*` 构建在设置页显示 `0.1.21-beta · dev · 短提交号`，无提交信息时省略最后一项。`GET /api/v1/auth/status` 返回显示用的 `dev_version` 和布尔值 `history_intro`。后者仅标记需要离线介绍的公开版本。开发版不自动查更新，手动检查视为最新，不显示安装入口。`GET /api/v1/update/check` 返回当前版本，无需联系发布服务。仍可主动查看发布日志。CLI 和发布包的更新规则保持原样。
 
 「设置与安全 → 开发调试」默认开启「启动时演示新版本体验」，沿用旧开关的关闭偏好。「首次安装」「老用户升级」「账单引导」是相互独立的模拟预览。`POST /api/v1/update/preview` 在鉴权后返回 `show`，窗口尚未显示可返回 `deferred`。桌面进程首次显示完整主窗口时演示一次，托盘、静默启动和 Mini 跳过。WebUI 每次加载完成并通过管理鉴权后演示一次。预览不读写正式已读状态，不请求发布服务。
 
