@@ -93,20 +93,20 @@ func (s *Server) historyPath() string {
 	return filepath.Join(dir, "history", digest(filepath.Clean(file))[:16], "history.db")
 }
 func privateHistoryDirs(path string, create bool) error {
+	if create {
+		if err := config.EnsurePrivateDirectory(filepath.Dir(filepath.Dir(filepath.Dir(path)))); err != nil {
+			return err
+		}
+	}
 	for _, dir := range []string{filepath.Dir(filepath.Dir(path)), filepath.Dir(path)} {
 		if create {
-			if err := os.Mkdir(dir, 0700); err != nil && !os.IsExist(err) {
+			if err := config.EnsurePrivateDirectory(dir); err != nil {
 				return err
 			}
 		}
 		st, err := os.Lstat(dir)
 		if err != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
 			return errInvalidHistory
-		}
-		if create {
-			if err := config.RestrictPrivateDirectory(dir); err != nil {
-				return err
-			}
 		}
 	}
 	return nil

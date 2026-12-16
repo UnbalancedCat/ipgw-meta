@@ -32,7 +32,7 @@ func readRecovery(t *testing.T, s *Server) authRecovery {
 }
 
 func TestPurposeRecoveryConfirmedAndBound(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateTestDir(t)
 	store := newFakeStore()
 	s := testBillServer(t, dir, store, &fakeGateway{})
 	src := store.cfg.Profiles["campus"]
@@ -147,7 +147,7 @@ func TestLoginRejectionOnlyForActualStoredSource(t *testing.T) {
 				store.cfg.Profiles["campus"] = src
 			}
 			g := &fakeGateway{}
-			s := testBillServer(t, t.TempDir(), store, g)
+			s := testBillServer(t, privateTestDir(t), store, g)
 			g.onLogin = func(ctx context.Context, opts app.LoginOptions) (ipgw.LoginResult, error) {
 				if kind != "inline" && (opts.ExpectedCredential == nil || *opts.ExpectedCredential != src.Credential) {
 					t.Fatal("missing source pin")

@@ -123,7 +123,9 @@ func (b *backgroundAuth) transact(init bool, fn func(*authLedger) error) error {
 			b.memory = next
 		}
 	} else {
-		err = config.UpdatePrivateCache(b.path, run)
+		if err = config.EnsurePrivateDirectory(filepath.Dir(filepath.Dir(b.path))); err == nil {
+			err = config.UpdatePrivateCache(b.path, run)
+		}
 	}
 	if err != nil && !errors.Is(err, errAuthorizationChanged) && !errors.Is(err, errCredentialsRejected) {
 		return errAuthState

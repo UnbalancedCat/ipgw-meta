@@ -130,7 +130,7 @@ func TestCheckLoginPurposeUsesConfiguredTarget(t *testing.T) {
 	other := src
 	other.Username = "synthetic-other"
 	store.cfg.Profiles["other"] = other
-	s := testBillServer(t, t.TempDir(), store, &fakeGateway{})
+	s := testBillServer(t, privateTestDir(t), store, &fakeGateway{})
 	for _, method := range []ipgw.AuthMethod{ipgw.AuthMethodKey, ipgw.AuthMethodPassword} {
 		for _, tc := range []struct{ profile, user, wantName, wantError string }{
 			{"", src.Username, "campus", ""},

@@ -129,6 +129,9 @@ func (s *StateStore) saveLocked() error {
 	if err != nil {
 		return err
 	}
+	if err := config.EnsurePrivateDirectory(filepath.Dir(s.path)); err != nil {
+		return err
+	}
 	return config.WritePrivateFile(s.path, data)
 }
 

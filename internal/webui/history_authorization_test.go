@@ -72,7 +72,7 @@ func historyDesktopFixture(t *testing.T) (*Server, *fakeStore, *historyLoginSour
 	src.Credential = config.CredentialRef{Provider: config.ProviderKeyring, Reference: "synthetic-history"}
 	store.cfg.Profiles["campus"] = src
 	g := &historyLoginSource{d: &sampleDashboard{user: src.Username}}
-	s := testBillServer(t, t.TempDir(), store, g)
+	s := testBillServer(t, privateTestDir(t), store, g)
 	kr := &historyKeyring{}
 	s.opts.Keyring, s.bg.keyring = kr, kr
 	s.bg.desktopKeyring = true
@@ -344,7 +344,7 @@ func TestHistoryInitialGrantWhilePulling(t *testing.T) {
 
 func TestHistoryNewAndLegacyConsent(t *testing.T) {
 	store := newFakeStore()
-	s := testBillServer(t, t.TempDir(), store, &fakeGateway{})
+	s := testBillServer(t, privateTestDir(t), store, &fakeGateway{})
 	src := store.cfg.Profiles["campus"]
 	snap, err := s.bg.snapshot("campus", src)
 	if err != nil {
@@ -415,7 +415,7 @@ func TestHistoryOtherProcessPrivatePull(t *testing.T) {
 
 func TestHistoryLegacyConsentOnlyAtUpgrade(t *testing.T) {
 	store := newFakeStore()
-	s := testBillServer(t, t.TempDir(), store, &historyLoginSource{})
+	s := testBillServer(t, privateTestDir(t), store, &historyLoginSource{})
 	if _, e := os.Stat(s.historyPath()); !os.IsNotExist(e) {
 		t.Fatal("startup created history database")
 	}

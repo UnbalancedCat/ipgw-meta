@@ -19,7 +19,7 @@ func TestHistorySyncSourceRecovery(t *testing.T) {
 	manual.Credential = config.CredentialRef{Provider: config.ProviderPrompt}
 	store.cfg.Profiles["manual"] = manual
 	store.cfg.Profiles["other"] = src
-	s := testBillServer(t, t.TempDir(), store, &fakeGateway{})
+	s := testBillServer(t, privateTestDir(t), store, &fakeGateway{})
 	x := activeHistory(t, s)
 	apply := func(op string, req historyRequest, want error) {
 		t.Helper()
@@ -103,7 +103,7 @@ func TestHistorySyncSourceRecovery(t *testing.T) {
 
 func TestHistorySyncAddCannotOverwriteProfile(t *testing.T) {
 	store := newFakeStore()
-	s := testBillServer(t, t.TempDir(), store, &fakeGateway{})
+	s := testBillServer(t, privateTestDir(t), store, &fakeGateway{})
 	before := store.cfg.Profiles["campus"]
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/profiles", strings.NewReader(`{"name":"campus","username":"other","provider":"prompt","create_only":true}`))
 	w := httptest.NewRecorder()

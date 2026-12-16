@@ -53,7 +53,7 @@ func reconnectKeyringStore() *fakeStore {
 }
 
 func TestKeepAliveConsentAndRestore(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateTestDir(t)
 	store := reconnectKeyringStore()
 	source := store.cfg.Profiles["campus"]
 	k := &reconnectKeyring{}
@@ -176,7 +176,7 @@ func TestKeepAliveSwitchPreflight(t *testing.T) {
 			src := store.cfg.Profiles["campus"]
 			k := &reconnectKeyring{}
 			gw := &fakeGateway{status: ipgw.Status{Session: ipgw.SessionOnline, Username: "existing-user", OnlineIP: ip}}
-			s := reconnectFixture(t, t.TempDir(), store, gw, k)
+			s := reconnectFixture(t, privateTestDir(t), store, gw, k)
 			m := s.keepAlive
 			if err := m.bg.declare("campus", src, "password", false); err != nil {
 				t.Fatal(err)
@@ -251,7 +251,7 @@ func TestKeepAliveCredentialWakeAndRestart(t *testing.T) {
 	store := reconnectKeyringStore()
 	k := &reconnectKeyring{err: errors.New("synthetic unavailable")}
 	gw := &fakeGateway{status: ipgw.Status{Session: ipgw.SessionOnline, Username: "previous", OnlineIP: netip.MustParseAddr("192.0.2.3")}}
-	dir := t.TempDir()
+	dir := privateTestDir(t)
 	m := reconnectFixture(t, dir, store, gw, k).keepAlive
 	defer func() { m.Stop() }()
 	if err := m.bg.declare("campus", store.cfg.Profiles["campus"], "password", false); err != nil {
@@ -302,7 +302,7 @@ func TestKeepAliveRejectedSourceRequiresIndividualRetry(t *testing.T) {
 	store := reconnectKeyringStore()
 	k := &reconnectKeyring{}
 	gw := &fakeGateway{status: ipgw.Status{Session: ipgw.SessionOffline}, loginErr: &ipgw.Error{Code: ipgw.CodeAuthentication, Details: ipgw.ErrorDetails{HelpID: ipgw.HelpIDCASCredentials}}}
-	m := reconnectFixture(t, t.TempDir(), store, gw, k).keepAlive
+	m := reconnectFixture(t, privateTestDir(t), store, gw, k).keepAlive
 	src := store.cfg.Profiles["campus"]
 	if err := m.bg.declare("campus", src, "password", false); err != nil {
 		t.Fatal(err)
@@ -337,7 +337,7 @@ func TestKeepAliveRefreshBetweenSignalAndAttempt(t *testing.T) {
 			store := reconnectKeyringStore()
 			k := &reconnectKeyring{err: errors.New("temporary")}
 			gw := &fakeGateway{status: ipgw.Status{Session: ipgw.SessionOnline, Username: "other", OnlineIP: netip.MustParseAddr("192.0.2.10")}}
-			m := reconnectFixture(t, t.TempDir(), store, gw, k).keepAlive
+			m := reconnectFixture(t, privateTestDir(t), store, gw, k).keepAlive
 			src := store.cfg.Profiles["campus"]
 			if err := m.bg.declare("campus", src, "password", false); err != nil {
 				t.Fatal(err)

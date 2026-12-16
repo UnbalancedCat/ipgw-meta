@@ -32,7 +32,7 @@ func (v *simulatedVault) Get(string, string) (string, error) {
 }
 
 func TestSilentReaderCancellationAndClassification(t *testing.T) {
-	s := testBillServer(t, t.TempDir(), newFakeStore(), &fakeGateway{})
+	s := testBillServer(t, privateTestDir(t), newFakeStore(), &fakeGateway{})
 	src := config.Profile{Username: "demo", Credential: config.CredentialRef{Provider: config.ProviderKeyring, Reference: "synthetic"}}
 	req := ipgw.CredentialRequest{Username: src.Username, Purpose: ipgw.CredentialPurposeDashboard}
 	b := s.bg
@@ -98,7 +98,7 @@ func TestSilentReaderCancellationAndClassification(t *testing.T) {
 }
 
 func TestLocalPurposeIsolationAndRecovery(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateTestDir(t)
 	store := newFakeStore()
 	s := testBillServer(t, dir, store, &fakeGateway{})
 	x := store.cfg.Profiles["campus"]
@@ -184,7 +184,7 @@ func TestLocalPurposeIsolationAndRecovery(t *testing.T) {
 }
 
 func TestBackgroundSharedRejection(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateTestDir(t)
 	store := newFakeStore()
 	first := testBillServer(t, dir, store, &fakeGateway{})
 	second := testBillServer(t, dir, store, &fakeGateway{})
@@ -222,7 +222,7 @@ func TestBackgroundSharedRejection(t *testing.T) {
 }
 
 func TestAuthStateAcrossWindows(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateTestDir(t)
 	store := newFakeStore()
 	a := testBillServer(t, dir, store, &fakeGateway{})
 	b := testBillServer(t, dir, store, &fakeGateway{})
@@ -260,7 +260,7 @@ func TestAuthStateAcrossWindows(t *testing.T) {
 }
 
 func TestBackgroundPauseAcrossInstances(t *testing.T) {
-	dir, store := t.TempDir(), newFakeStore()
+	dir, store := privateTestDir(t), newFakeStore()
 	rule := KeepAliveRule{ID: "shared", Enabled: true, IntervalSeconds: 45}
 	if err := NewStateStore(dir).SetKeepAliveRules([]KeepAliveRule{rule}); err != nil {
 		t.Fatal(err)

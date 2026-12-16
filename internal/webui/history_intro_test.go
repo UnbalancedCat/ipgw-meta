@@ -9,7 +9,7 @@ import (
 
 func TestDevPreviewScopeAndUpdateCheck(t *testing.T) {
 	for _, version := range []string{"dev", "dev-local"} {
-		s := testBillServer(t, t.TempDir(), newFakeStore(), &fakeGateway{})
+		s := testBillServer(t, privateTestDir(t), newFakeStore(), &fakeGateway{})
 		s.opts.Version = version
 		s.opts.UIReleasesURL = "invalid"
 		w := httptest.NewRecorder()
@@ -57,7 +57,7 @@ func TestDevPreviewScopeAndUpdateCheck(t *testing.T) {
 
 func TestHistoryReleaseIntroOffline(t *testing.T) {
 	for _, seen := range []string{"", "ui-v0.1.16-beta"} {
-		s := testBillServer(t, t.TempDir(), newFakeStore(), &fakeGateway{})
+		s := testBillServer(t, privateTestDir(t), newFakeStore(), &fakeGateway{})
 		s.opts.Version = "ui-v0.2.0-beta"
 		s.opts.UIReleasesURL = "invalid"
 		if e := s.stateStore.SetLastSeenVersion(seen); e != nil {

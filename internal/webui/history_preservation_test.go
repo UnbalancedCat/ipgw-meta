@@ -29,7 +29,7 @@ func privateRows(t *testing.T, s *Server, a, win, kind string) []historyRow {
 }
 
 func TestRecoveryPreservesPrivateWindows(t *testing.T) {
-	s := testBillServer(t, t.TempDir(), newFakeStore(), &fakeGateway{})
+	s := testBillServer(t, privateTestDir(t), newFakeStore(), &fakeGateway{})
 	defer s.closeHistory()
 	x := applyHistoryGrant(t, s, historyRequest{Action: "storage", Months: map[string]int{"daily": 12}}, nil)
 	now := time.Now()
@@ -137,7 +137,7 @@ func TestRecoveryPreservesPrivateWindows(t *testing.T) {
 }
 
 func TestRecoveredRowsExcludedFromLaterGrant(t *testing.T) {
-	s := testBillServer(t, t.TempDir(), newFakeStore(), &fakeGateway{})
+	s := testBillServer(t, privateTestDir(t), newFakeStore(), &fakeGateway{})
 	defer s.closeHistory()
 	s.archive.temporary.Store(true)
 	x := activeHistory(t, s)
@@ -160,7 +160,7 @@ func TestRecoveredRowsExcludedFromLaterGrant(t *testing.T) {
 }
 
 func TestBillUnknownDatePromotionAndExpiry(t *testing.T) {
-	s := testBillServer(t, t.TempDir(), newFakeStore(), &fakeGateway{})
+	s := testBillServer(t, privateTestDir(t), newFakeStore(), &fakeGateway{})
 	defer s.closeHistory()
 	x := activeHistory(t, s)
 	id := "synthetic-window-bills"
@@ -203,7 +203,7 @@ func TestBillUnknownDatePromotionAndExpiry(t *testing.T) {
 }
 
 func TestHistoryExpiredLogoutDoesNotReleaseWindow(t *testing.T) {
-	s := testBillServer(t, t.TempDir(), newFakeStore(), &fakeGateway{})
+	s := testBillServer(t, privateTestDir(t), newFakeStore(), &fakeGateway{})
 	defer s.closeHistory()
 	s.auth = newAuthManager(rand.Text())
 	id := "synthetic-session-window"
@@ -216,7 +216,7 @@ func TestHistoryExpiredLogoutDoesNotReleaseWindow(t *testing.T) {
 }
 
 func TestHistoryTransportErrors(t *testing.T) {
-	s := testBillServer(t, t.TempDir(), newFakeStore(), &fakeGateway{})
+	s := testBillServer(t, privateTestDir(t), newFakeStore(), &fakeGateway{})
 	defer s.closeHistory()
 	for _, op := range []string{"capture", "sync"} {
 		body, _ := json.Marshal(historyRequest{Account: "test", Password: rand.Text()})
@@ -232,7 +232,7 @@ func TestHistoryTransportErrors(t *testing.T) {
 }
 
 func TestTemporaryZIPImportNotifiesOnlyOnCommit(t *testing.T) {
-	s := testBillServer(t, t.TempDir(), newFakeStore(), &fakeGateway{})
+	s := testBillServer(t, privateTestDir(t), newFakeStore(), &fakeGateway{})
 	defer s.closeHistory()
 	s.archive.temporary.Store(true)
 	x := activeHistory(t, s)
@@ -281,7 +281,7 @@ func TestTemporaryZIPImportNotifiesOnlyOnCommit(t *testing.T) {
 
 func TestRecoveryDoesNotResurrectUnboundAccount(t *testing.T) {
 	store := newFakeStore()
-	s := testBillServer(t, t.TempDir(), store, &fakeGateway{})
+	s := testBillServer(t, privateTestDir(t), store, &fakeGateway{})
 	defer s.closeHistory()
 	s.archive.temporary.Store(true)
 	x := activeHistory(t, s)
@@ -302,7 +302,7 @@ func TestRecoveryDoesNotResurrectUnboundAccount(t *testing.T) {
 }
 
 func TestRecoveryRespectsClearByAnotherInstance(t *testing.T) {
-	dir, store := t.TempDir(), newFakeStore()
+	dir, store := privateTestDir(t), newFakeStore()
 	first := testBillServer(t, dir, store, &fakeGateway{})
 	second := testBillServer(t, dir, store, &fakeGateway{})
 	defer first.closeHistory()

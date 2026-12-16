@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/UnbalancedCat/ipgw-meta/internal/dashboard"
 	"io"
 	"net/http"
 	"strconv"
@@ -88,6 +89,9 @@ func (s *Server) exportHistory(w http.ResponseWriter, x historyAccount, win stri
 					return errParams
 				}
 				if archive {
+					if !normalizeSnapshotUnit(&r) {
+						return errInvalidHistory
+					}
 					line := encoded(r) + "\n"
 					size += len(line)
 					if size > maxHistoryData {
@@ -232,6 +236,7 @@ func (s *Server) readArchive(req *http.Request, x historyAccount, data []byte, a
 			if !strictHistoryJSON(input.Bytes(), &r) || !r.validate() || !validTransferFields(r) {
 				return errParams
 			}
+			normalizeSnapshotUnit(&r)
 			if _, e = tx.Exec("INSERT INTO incoming VALUES(?,?)", r.Kind, r.Key); e != nil {
 				return errParams
 			}
@@ -249,6 +254,9 @@ func (s *Server) readArchive(req *http.Request, x historyAccount, data []byte, a
 			if e == nil {
 				var old historyRow
 				if json.Unmarshal([]byte(prev), &old) != nil {
+					return errInvalidHistory
+				}
+				if !normalizeSnapshotUnit(&old) {
 					return errInvalidHistory
 				}
 				old.Observed = r.Observed
@@ -279,6 +287,17 @@ func (s *Server) readArchive(req *http.Request, x historyAccount, data []byte, a
 	})
 	return report, err
 }
+func normalizeSnapshotUnit(r *historyRow) bool {
+	if r.Kind != "snapshots" {
+		return true
+	}
+	unit, ok := dashboard.TrafficUnit(r.Unit)
+	if ok {
+		r.Unit = unit
+	}
+	return ok
+}
+
 func validTransferFields(r historyRow) bool {
 	if r.Observed > time.Now().Add(time.Hour).UnixMilli() || strings.ContainsAny(r.Number+r.At, "\r\n\t\x00") {
 		return false
@@ -294,11 +313,7 @@ func validTransferFields(r historyRow) bool {
 		if r.Number != "" || r.At[:19] != stamp(time.UnixMilli(r.Observed))[:19] || r.Decimals != nil && (*r.Decimals < 0 || *r.Decimals > 18) {
 			return false
 		}
-		switch strings.ToUpper(r.Unit) {
-		case "", "B", "KB", "MB", "GB", "TB", "KIB", "MIB", "GIB", "TIB":
-			return true
-		}
-		return false
+		return normalizeSnapshotUnit(&r)
 	case "daily":
 		return r.Number == "" && r.Cost == nil && r.Seconds == 0
 	case "usage":

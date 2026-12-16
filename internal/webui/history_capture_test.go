@@ -13,7 +13,7 @@ func TestHistoryManualReadings(t *testing.T) {
 	store := newFakeStore()
 	d := &sampleDashboard{user: store.cfg.Profiles["campus"].Username}
 	g := &sampleSource{ds: d}
-	s := testBillServer(t, t.TempDir(), store, g)
+	s := testBillServer(t, privateTestDir(t), store, g)
 	x := activeHistory(t, s)
 	req := historyRequest{Account: x.ID, Revision: x.Policy.Revision, Profile: "campus", Source: "gateway"}
 	capture := func() (captureResult, error) {
@@ -87,7 +87,7 @@ func TestHistoryManualReadings(t *testing.T) {
 func TestHistoryScheduleAndStorageAreIndependent(t *testing.T) {
 	store := newFakeStore()
 	d := &sampleDashboard{user: store.cfg.Profiles["campus"].Username, block: make(chan struct{})}
-	s := testBillServer(t, t.TempDir(), store, &sampleSource{ds: d})
+	s := testBillServer(t, privateTestDir(t), store, &sampleSource{ds: d})
 	s.history.interval = time.Nanosecond
 	x := activeHistory(t, s)
 	apply := func(r historyRequest) {

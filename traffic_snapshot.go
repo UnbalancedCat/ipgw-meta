@@ -12,8 +12,9 @@ var billingZone = time.FixedZone("UTC+8", 8*3600)
 // BillingMonth returns the campus calendar month containing a reading.
 func BillingMonth(t time.Time) string { return t.In(billingZone).Format("2006-01") }
 
-// TrafficSnapshot is a cumulative reading. DisplayDecimals is nil when
-// upstream precision is unknown. Account is a pseudonym, not a credential.
+// TrafficSnapshot is a cumulative reading.
+// DisplayUnit uses B, decimal KB through TB or binary KiB through TiB when known.
+// A nil DisplayDecimals indicates that the upstream precision is unknown. Account is a pseudonym, not a credential.
 type TrafficSnapshot struct {
 	Account         string    `json:"account"`
 	Source          string    `json:"source"`

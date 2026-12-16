@@ -169,3 +169,7 @@ Observer 只接收封闭 Event：operation started/finished、protocol discovere
 `CompareTrafficSnapshots(a, b)` 可离线比较同账号、同来源、同计费月的正序读数。负数、倒序、周期不符、来源或账号不匹配及计数下降均返回 `CodeInvalidArgument`，可用 `ipgw.CodeOf(err)` 判断。`TrafficDelta.Increase` 为观测字节差，受舍入、延迟和账号多设备使用影响。零表示未观察到变化。账号标识只用于匹配，仍属于私人数据。CLI 的独立快照命令尚未提供。
 
 自助服务历史分页若收到 HTTP 429，返回可重试的 `network` 错误。调用者可用 `errors.As` 提取 `interface{ RetryAfter() time.Duration }` 读取建议等待时间，最长 24 小时，缺失或无效时为 1 分钟。SDK 不自动重复认证。
+
+### v1.9.3 流量快照的单位
+
+`TrafficSnapshot.DisplayUnit` 保留已知的显示单位，套餐原始短单位 K、M、G、T 规范为 KB、MB、GB、TB，空单位与 byte、bytes 规范为 B，二进制单位保留 KiB、MiB、GiB、TiB。大小写兼容。原始字节及显示精度不变，无单位信息的网关快照可省略该字段。

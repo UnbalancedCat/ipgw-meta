@@ -107,6 +107,7 @@ export interface SystemInfo {
   config_file: string;
   state_file: string;
   log_dir: string;
+  data_directory_state?: "ready" | "invalid" | "uninitialized" | "unavailable";
   data_writable: boolean;
   auth_required: boolean;
   secure_credential_transport: boolean;

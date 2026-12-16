@@ -2182,6 +2182,19 @@ export default function App() {
           }`}
         >
         <div ref={mainTabContentRef} className="max-w-5xl w-full mx-auto space-y-5">
+        {systemInfo?.data_directory_state === "invalid" && (
+          <Card className="p-5 space-y-3 text-sm" role="alert">
+            <strong>配置目录权限异常</strong>
+            <p>当前目录无法安全保存账号配置。</p>
+            <details className="text-muted-foreground">
+              <summary className="cursor-pointer">查看修复步骤</summary>
+              <p className="mt-2">先退出其他实例，保留原目录和所有文件。使用新的配置路径启动，让程序创建尚不存在的目录。也可由本机管理员检查目录归属、链接和访问权限，修复后重新启动。</p>
+              {systemInfo.os === "windows" && <p>在目录属性的「安全 → 高级」中检查所有者与继承，确保目录归本人所有，禁用继承并仅允许本人完全控制。不要删除配置或凭据文件。</p>}
+              <code className="break-all">{systemInfo.config_dir}</code>
+            </details>
+            <Button size="sm" variant="outline" onClick={() => {void loadCoreData(); void refreshStatus();}}>重新检查</Button>
+          </Card>
+        )}
         {tab === "overview" && (
           <div className="space-y-4">
             {/* Hero Status Card */}
@@ -3531,7 +3544,7 @@ export default function App() {
                         : "本机 WebUI"}
                     </Badge>
                     <Badge tone={systemInfo.data_writable ? "success" : "danger"}>
-                      {systemInfo.data_writable ? "配置目录可写" : "目录不可写"}
+                      {systemInfo.data_directory_state === "uninitialized" ? "配置目录尚未初始化" : systemInfo.data_writable ? "配置目录可写" : "目录不可写"}
                     </Badge>
                   </div>
                 )}

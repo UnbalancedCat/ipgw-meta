@@ -29,6 +29,7 @@ type systemInfoResponse struct {
 	ConfigFile                string `json:"config_file"`
 	StateFile                 string `json:"state_file"`
 	LogDir                    string `json:"log_dir"`
+	DataDirectoryState        string `json:"data_directory_state,omitempty"`
 	DataWritable              bool   `json:"data_writable"`
 	AuthRequired              bool   `json:"auth_required"`
 	SecureCredentialTransport bool   `json:"secure_credential_transport"`
@@ -53,11 +54,21 @@ func isRunningInDocker() bool {
 	return err == nil
 }
 
-func checkDirWritable(dir string) bool {
+func dataDirectoryState(dir string) string {
 	if strings.TrimSpace(dir) == "" {
-		return false
+		return "unavailable"
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := config.CheckPrivateDirectory(dir); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "uninitialized"
+		}
+		return "invalid"
+	}
+	return "ready"
+}
+
+func checkDirWritable(dir string) bool {
+	if dataDirectoryState(dir) != "ready" {
 		return false
 	}
 	f, err := os.CreateTemp(dir, ".ipgw-writecheck-*")
@@ -65,9 +76,7 @@ func checkDirWritable(dir string) bool {
 		return false
 	}
 	name := f.Name()
-	_ = f.Close()
-	_ = os.Remove(name)
-	return true
+	return errors.Join(f.Close(), os.Remove(name)) == nil
 }
 
 func (s *Server) resolvedConfigPaths() (configDir, configFile, stateFile, logDir string) {
@@ -103,6 +112,7 @@ func (s *Server) handleSystemInfo(w http.ResponseWriter, r *http.Request) {
 		ConfigFile:                configFile,
 		StateFile:                 stateFile,
 		LogDir:                    logDir,
+		DataDirectoryState:        dataDirectoryState(configDir),
 		DataWritable:              checkDirWritable(configDir),
 		AuthRequired:              s.auth.required(),
 		SecureCredentialTransport: s.isSecureTransport(r),
@@ -146,8 +156,9 @@ func (s *Server) handleDesktopOpenPath(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, http.StatusBadRequest, "config_unavailable", "target path is unavailable", false)
 		return
 	}
-	if ensureDir != "" {
-		_ = os.MkdirAll(ensureDir, 0o700)
+	if config.EnsurePrivateDirectory(configDir) != nil || ensureDir == logDir && ensureLogDirectory(logDir) != nil {
+		writeErrorJSON(w, 500, "config", "配置目录权限异常，请检查目录权限", false)
+		return
 	}
 	// If the requested file does not exist yet, open its parent directory so the user still lands cleanly.
 	if req.Target == "config_file" || req.Target == "state_file" {

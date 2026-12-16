@@ -27,7 +27,7 @@ func officialChart(t *testing.T, s *Server, account, win, source string) []chart
 }
 
 func TestHistoryOfficialMerge(t *testing.T) {
-	s := testBillServer(t, t.TempDir(), newFakeStore(), &fakeGateway{})
+	s := testBillServer(t, privateTestDir(t), newFakeStore(), &fakeGateway{})
 	x := activeHistory(t, s)
 	now := time.Now().In(campusTime)
 	start := time.Date(now.Year(), now.Month()-1, 1, 8, 0, 0, 0, campusTime)
@@ -78,7 +78,7 @@ func TestHistoryOfficialSync(t *testing.T) {
 	first := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, campusTime)
 	prev, today := localDay(first.AddDate(0, 0, -1)), localDay(now)
 	d := &sampleDashboard{user: store.cfg.Profiles["campus"].Username, daily: []ipgw.DailyTraffic{{Date: prev, TrafficBytes: 91}, {Date: today, TrafficBytes: 3}}}
-	dir := t.TempDir()
+	dir := privateTestDir(t)
 	s := testBillServer(t, dir, store, &sampleSource{ds: d})
 	s.history.interval = time.Nanosecond
 	x := activeHistory(t, s)
@@ -163,7 +163,7 @@ func TestHistoryOfficialSync(t *testing.T) {
 func TestHistoryDailyRequiresOptIn(t *testing.T) {
 	store := newFakeStore()
 	d := &sampleDashboard{user: store.cfg.Profiles["campus"].Username}
-	s := testBillServer(t, t.TempDir(), store, &sampleSource{ds: d})
+	s := testBillServer(t, privateTestDir(t), store, &sampleSource{ds: d})
 	s.history.interval = time.Nanosecond
 	x := activeHistory(t, s)
 	req := historyRequest{Revision: x.Policy.Revision, Months: map[string]int{"usage": 0}, Hours: 6, Auto: true, Profile: "campus", Consent: true}
@@ -191,7 +191,7 @@ func TestHistoryDailyRequiresOptIn(t *testing.T) {
 func TestHistoryAutoOfficialCheckpoints(t *testing.T) {
 	store := newFakeStore()
 	d := &sampleDashboard{user: store.cfg.Profiles["campus"].Username}
-	s := testBillServer(t, t.TempDir(), store, &sampleSource{ds: d})
+	s := testBillServer(t, privateTestDir(t), store, &sampleSource{ds: d})
 	s.history.interval = time.Nanosecond
 	x := activeHistory(t, s)
 	req := historyRequest{Revision: x.Policy.Revision, Months: map[string]int{"bills": 12}, Hours: 6, Auto: true, Profile: "campus", Consent: true}
@@ -252,7 +252,7 @@ func TestHistoryAutoOfficialCheckpoints(t *testing.T) {
 }
 
 func TestHistoryDailyRetentionAndValidation(t *testing.T) {
-	s := testBillServer(t, t.TempDir(), newFakeStore(), &fakeGateway{})
+	s := testBillServer(t, privateTestDir(t), newFakeStore(), &fakeGateway{})
 	x := activeHistory(t, s)
 	now := time.Now().In(campusTime)
 	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, campusTime)

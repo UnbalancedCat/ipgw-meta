@@ -190,7 +190,7 @@ func TestPlaintextNonLoopbackBlocksSMSAndProfileSecret(t *testing.T) {
 	srv, err := NewServer(Options{
 		ListenAddr:    "0.0.0.0:8765",
 		AdminToken:    token,
-		ConfigBaseDir: t.TempDir(),
+		ConfigBaseDir: privateTestDir(t),
 		Gateway:       &fakeGateway{},
 		Store:         newFakeStore(),
 		Keyring:       newMemoryKeyring(),
@@ -224,7 +224,7 @@ func TestPlaintextNonLoopbackBlocksSMSAndProfileSecret(t *testing.T) {
 }
 
 func TestProfileSecretProvisioningKeyringAndFile(t *testing.T) {
-	baseDir := t.TempDir()
+	baseDir := privateTestDir(t)
 	kr := newMemoryKeyring()
 	store := newFakeStore()
 

@@ -97,7 +97,7 @@ func waitHistory(t *testing.T, s *Server, x historyAccount) historyProgress {
 func TestHistorySyncAndTransfer(t *testing.T) {
 	store := newFakeStore()
 	d := &sampleDashboard{user: store.cfg.Profiles["campus"].Username}
-	dir := t.TempDir()
+	dir := privateTestDir(t)
 	s := testBillServer(t, dir, store, &sampleSource{ds: d})
 	s.history.interval = time.Nanosecond
 	x := activeHistory(t, s)
@@ -201,7 +201,7 @@ func TestHistorySyncAndTransfer(t *testing.T) {
 	}
 }
 func TestHistoryEndpoints(t *testing.T) {
-	s := testBillServer(t, t.TempDir(), newFakeStore(), &fakeGateway{})
+	s := testBillServer(t, privateTestDir(t), newFakeStore(), &fakeGateway{})
 	x := activeHistory(t, s)
 	for _, c := range []struct {
 		op, method string
@@ -219,7 +219,7 @@ func TestHistoryEndpoints(t *testing.T) {
 	}
 }
 func TestHistoryStatistics(t *testing.T) {
-	s := testBillServer(t, t.TempDir(), newFakeStore(), &fakeGateway{})
+	s := testBillServer(t, privateTestDir(t), newFakeStore(), &fakeGateway{})
 	x := activeHistory(t, s)
 	var samples []historyRow
 	for i, v := range []int64{10, 25, 1, 4, 30} {
@@ -255,7 +255,7 @@ func TestHistoryStatistics(t *testing.T) {
 func BenchmarkHistoryPages(b *testing.B) {
 	for _, n := range []int{1000, 10000, 100000, 500000} {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
-			s, e := NewServer(Options{ConfigBaseDir: b.TempDir(), Gateway: &fakeGateway{}, Store: newFakeStore()})
+			s, e := NewServer(Options{ConfigBaseDir: privateTestDir(b), Gateway: &fakeGateway{}, Store: newFakeStore()})
 			if e != nil {
 				b.Fatal(e)
 			}
@@ -284,7 +284,7 @@ func BenchmarkHistoryPages(b *testing.B) {
 }
 
 func TestHistoryReleaseAndRecovery(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateTestDir(t)
 	s := testBillServer(t, dir, newFakeStore(), &fakeGateway{})
 	x := activeHistory(t, s)
 	at := time.Now()
@@ -331,7 +331,7 @@ func TestHistoryReleaseAndRecovery(t *testing.T) {
 }
 func TestHistoryAutomationConsentAndBinding(t *testing.T) {
 	store := newFakeStore()
-	s := testBillServer(t, t.TempDir(), store, &sampleSource{ds: &sampleDashboard{user: store.cfg.Profiles["campus"].Username}})
+	s := testBillServer(t, privateTestDir(t), store, &sampleSource{ds: &sampleDashboard{user: store.cfg.Profiles["campus"].Username}})
 	x := activeHistory(t, s)
 	req := historyRequest{Revision: x.Policy.Revision, Profile: "campus", Auto: true, Hours: 6, Months: map[string]int{"snapshots": 24}}
 	if e := s.changeHistory("settings", "test", x, req); e != errParams {
@@ -360,7 +360,7 @@ func TestHistoryAutomationConsentAndBinding(t *testing.T) {
 }
 
 func TestHistoryLegacyMigrationDoesNotGrantFullConsent(t *testing.T) {
-	s := testBillServer(t, t.TempDir(), newFakeStore(), &fakeGateway{})
+	s := testBillServer(t, privateTestDir(t), newFakeStore(), &fakeGateway{})
 	scope, e := s.billScope("campus")
 	if e != nil {
 		t.Fatal(e)
@@ -400,7 +400,7 @@ func TestHistoryLegacyMigrationDoesNotGrantFullConsent(t *testing.T) {
 	}
 }
 func TestHistoryAggregatePrecedenceAndRetention(t *testing.T) {
-	s := testBillServer(t, t.TempDir(), newFakeStore(), &fakeGateway{})
+	s := testBillServer(t, privateTestDir(t), newFakeStore(), &fakeGateway{})
 	x := activeHistory(t, s)
 	before := time.Now().In(campusTime)
 	at := time.Date(before.Year(), before.Month(), 1, 0, 0, 0, 0, campusTime)
@@ -449,5 +449,77 @@ func TestHistoryAggregatePrecedenceAndRetention(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSnapshotAliasRoundTrip(t *testing.T) {
+	s := testBillServer(t, privateTestDir(t), newFakeStore(), &fakeGateway{})
+	x := activeHistory(t, s)
+	at := time.Now()
+	r := historyRow{Kind: "snapshots", Source: "package", Observed: at.UnixMilli(), Date: localDay(at), At: stamp(at), Value: 12340000000, Unit: "G"}
+	r.Key = r.identity()
+	req := historyRequest{Account: x.ID, Revision: x.Policy.Revision, Months: map[string]int{"snapshots": 12}, Hours: 6}
+	if e := s.changeHistory("settings", "a", x, req); e != nil {
+		t.Fatal(e)
+	}
+	x = activeHistory(t, s)
+	if err := s.saveRows(x.ID, x.Policy.Revision, "a", []historyRow{r}, true); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	s.exportHistory(w, x, "a", historyRequest{Action: "archive"})
+	rep, err := s.readArchive(httptest.NewRequest("POST", "/", nil), x, w.Body.Bytes(), "")
+	if err != nil || rep.Duplicates != 1 || rep.Conflicts != 0 {
+		t.Fatal(rep, err)
+	}
+	for _, unit := range []string{"G", "k", "M", "t", "byte", "BYTES", "GiB", ""} {
+		r.Unit = unit
+		if !validTransferFields(r) {
+			t.Fatal(unit)
+		}
+	}
+	r.Unit = "bogus"
+	if validTransferFields(r) {
+		t.Fatal("unknown unit accepted")
+	}
+}
+
+func TestTwoWindowPackageArchives(t *testing.T) {
+	s := testBillServer(t, privateTestDir(t), newFakeStore(), &fakeGateway{})
+	defer s.closeHistory()
+	x := activeHistory(t, s)
+	at := time.Now().Add(-time.Minute)
+	var archives [][]byte
+	for _, win := range []string{"one", "two"} {
+		r := historyRow{Kind: "snapshots", Source: "package", Observed: at.UnixMilli(), Date: localDay(at), At: stamp(at), Value: 12340000000, Unit: "G"}
+		r.Key = r.identity()
+		if err := s.saveRows(x.ID, x.Policy.Revision, win, []historyRow{r}, false); err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		s.exportHistory(w, x, win, historyRequest{Action: "archive"})
+		if w.Code != 200 {
+			t.Fatal(w.Code)
+		}
+		archives = append(archives, w.Body.Bytes())
+		at = at.Add(time.Second)
+	}
+	req := historyRequest{Account: x.ID, Revision: x.Policy.Revision, Months: map[string]int{"snapshots": 12}, Hours: 6, Action: "storage"}
+	if err := s.changeHistory("settings", "one", x, req); err != nil {
+		t.Fatal(err)
+	}
+	x = activeHistory(t, s)
+	for i, b := range archives {
+		h := httptest.NewRequest("POST", "/", nil)
+		rep, err := s.readArchive(h, x, b, "")
+		if err != nil || rep.Duplicates != 1-i || rep.Added != i {
+			t.Fatal(i, rep, err)
+		}
+		if _, e := s.readArchive(h, x, b, rep.Digest); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if n := activeHistory(t, s).Count; n != 2 {
+		t.Fatal(n)
 	}
 }

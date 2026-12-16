@@ -63,7 +63,7 @@ func TestHistoryStorageLockProcess(t *testing.T) {
 }
 
 func TestHistoryStorageTwoProcesses(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateTestDir(t)
 	s := testBillServer(t, dir, newFakeStore(), &fakeGateway{})
 	defer s.closeHistory()
 	applyHistoryGrant(t, s, historyRequest{Action: "storage", Months: map[string]int{"recharges": 12}}, nil)
@@ -146,7 +146,7 @@ func TestHistoryStorageTwoProcesses(t *testing.T) {
 }
 
 func TestHistoryStorageRecoveryProbe(t *testing.T) {
-	s := testBillServer(t, t.TempDir(), newFakeStore(), &fakeGateway{})
+	s := testBillServer(t, privateTestDir(t), newFakeStore(), &fakeGateway{})
 	x := applyHistoryGrant(t, s, historyRequest{Action: "storage", Months: map[string]int{"daily": 12}}, nil)
 	now := time.Now()
 	makeRow := func(offset int) []historyRow {
@@ -228,7 +228,7 @@ func TestHistoryStorageRecoveryProbe(t *testing.T) {
 func TestHistoryStorageUnsupportedDatabase(t *testing.T) {
 	for _, version := range []int{0, 2} {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
-			s := testBillServer(t, t.TempDir(), newFakeStore(), &fakeGateway{})
+			s := testBillServer(t, privateTestDir(t), newFakeStore(), &fakeGateway{})
 			defer s.closeHistory()
 			path := s.historyPath()
 			if e := privatePath(path, true); e != nil {
@@ -265,7 +265,7 @@ func TestHistoryStorageUnsupportedDatabase(t *testing.T) {
 }
 
 func TestHistoryStorageCleanupWarning(t *testing.T) {
-	s := testBillServer(t, t.TempDir(), newFakeStore(), &fakeGateway{})
+	s := testBillServer(t, privateTestDir(t), newFakeStore(), &fakeGateway{})
 	defer s.closeHistory()
 	legacy := s.legacyPath()
 	if e := os.MkdirAll(filepath.Dir(legacy), 0700); e != nil {
@@ -293,7 +293,7 @@ func TestHistoryStorageCleanupWarning(t *testing.T) {
 }
 
 func TestHistoryStorageCoverageRetention(t *testing.T) {
-	s := testBillServer(t, t.TempDir(), newFakeStore(), &fakeGateway{})
+	s := testBillServer(t, privateTestDir(t), newFakeStore(), &fakeGateway{})
 	defer s.closeHistory()
 	now := time.Now()
 	window := "test"
