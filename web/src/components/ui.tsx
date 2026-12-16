@@ -337,7 +337,7 @@ export function ConfirmDialog({
   description,
   confirmLabel = "确认",
   destructive = false,
-  dontAskAgainLabel,
+  dontAskAgainLabel, successors,
   onConfirm,
   onCancel,
 }: {
@@ -347,13 +347,15 @@ export function ConfirmDialog({
   confirmLabel?: string;
   destructive?: boolean;
   dontAskAgainLabel?: string;
-  onConfirm: (dontAskAgain?: boolean) => void;
+  successors?: string[];
+  onConfirm: (dontAskAgain?: boolean, successor?: string) => void;
   onCancel: () => void;
 }) {
+  const [successor,setSuccessor] = React.useState("");
   const [dontAskAgain, setDontAskAgain] = React.useState(false);
 
   React.useEffect(() => {
-    if (!open) setDontAskAgain(false);
+    if (!open) {setDontAskAgain(false);setSuccessor("");}
   }, [open]);
 
   if (!open) return null;
@@ -365,6 +367,11 @@ export function ConfirmDialog({
           <h3 className="text-sm font-semibold">{title}</h3>
           <p className="text-xs text-muted-foreground leading-relaxed">{description}</p>
         </div>
+        {!!successors?.length && <div className="space-y-1 text-xs">删除后的默认配置
+          <Select className="w-full" ariaLabel="接替默认配置" value={successor || "#none"}
+            onValueChange={v=>setSuccessor(v==="#none"?"":v)}
+            options={[{value:"#none",label:"暂不设置"},...successors.map(value=>({value,label:value}))]}/>
+        </div>}
         {dontAskAgainLabel && (
           <div className="pt-0.5">
             <Checkbox
@@ -382,7 +389,7 @@ export function ConfirmDialog({
           <Button
             variant={destructive ? "destructive" : "primary"}
             size="sm"
-            onClick={() => onConfirm(dontAskAgain)}
+            onClick={() => onConfirm(dontAskAgain,successor)}
           >
             {confirmLabel}
           </Button>

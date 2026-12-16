@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -606,18 +607,19 @@ func (s *Server) handleProfilesList(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleProfilesUpsert(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Name       string                    `json:"name"`
-		Username   string                    `json:"username"`
-		Provider   config.CredentialProvider `json:"provider"`
-		Reference  string                    `json:"reference"`
-		Secret     string                    `json:"secret,omitempty"`
-		BindIP     string                    `json:"bind_ip"`
-		Switch     config.SwitchPolicy       `json:"switch"`
-		QRProvider config.QRProvider         `json:"qr_provider,omitempty"`
-		SetDefault bool                      `json:"set_default"`
-		CreateOnly bool                      `json:"create_only,omitempty"`
-		Purpose    string                    `json:"purpose,omitempty"`
-		Binding    string                    `json:"binding,omitempty"`
+		Name           string                    `json:"name"`
+		Username       string                    `json:"username"`
+		Provider       config.CredentialProvider `json:"provider"`
+		Reference      string                    `json:"reference"`
+		Secret         string                    `json:"secret,omitempty"`
+		BindIP         string                    `json:"bind_ip"`
+		Switch         config.SwitchPolicy       `json:"switch"`
+		QRProvider     config.QRProvider         `json:"qr_provider,omitempty"`
+		SetDefault     bool                      `json:"set_default"`
+		CreateOnly     bool                      `json:"create_only,omitempty"`
+		DefaultIfFirst bool                      `json:"default_if_first,omitempty"`
+		Purpose        string                    `json:"purpose,omitempty"`
+		Binding        string                    `json:"binding,omitempty"`
 	}
 	if err := decodeJSONBody(r, &req); err != nil {
 		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "invalid JSON request body", false)
@@ -675,25 +677,26 @@ func (s *Server) handleProfilesUpsert(w http.ResponseWriter, r *http.Request) {
 		Switch:     req.Switch,
 		QRProvider: req.QRProvider,
 	}
+	var provisioned string
 	prepare := func(existing config.Profile) (config.Profile, error) {
-		if exists && (existing.Username != before.Username || existing.Credential != before.Credential) {
+		if exists && existing != before {
 			return config.Profile{}, errAuthorizationChanged
 		}
 		next := profile
 		switch {
-		case keyringSecret && (exists || next.Credential.Reference == ""):
+		case keyringSecret:
 			ref, err := config.NewOpaqueKeyringReference("profile-")
 			if err != nil {
 				return config.Profile{}, err
 			}
 			next.Credential.Reference = ref
-		case exists && req.Provider == config.ProviderKeyring && next.Credential.Reference == "":
+		case exists && req.Provider == config.ProviderKeyring && existing.Credential.Provider == req.Provider && next.Credential.Reference == "":
 			next.Credential.Reference = existing.Credential.Reference
-		case req.CreateOnly && fileSecret:
-			// A new sync profile must not overwrite another profile's file.
+		case fileSecret:
+			if req.Reference != "" && !filepath.IsLocal(req.Reference) {
+				return config.Profile{}, errors.New("请使用相对路径")
+			}
 			next.Credential.Reference = filepath.Join("secrets", rand.Text()+".secret")
-		case fileSecret && next.Credential.Reference == "":
-			next.Credential.Reference = filepath.Join("secrets", name+".secret")
 		}
 
 		candidate := config.Default()
@@ -707,26 +710,24 @@ func (s *Server) handleProfilesUpsert(w http.ResponseWriter, r *http.Request) {
 				return config.Profile{}, err
 			}
 			next.Credential.Reference = ref
+			provisioned = filepath.Join(s.opts.ConfigBaseDir, ref)
 		}
 		return next, nil
 	}
 
 	providerOpts := config.ProviderOptions{Keyring: s.opts.Keyring}
 	store, coreStore := s.opts.Store.(*config.Store)
+	var cleanupWarning bool
 	var saved config.Profile
 	switch {
 	case coreStore && exists:
 		var result config.ProfileCommitResult
 		result, err = config.CommitProfileEdit(store, name, prepare, req.SetDefault, keyringSecret, req.Secret, providerOpts)
 		saved = result.Profile
-	case coreStore && keyringSecret:
-		saved, err = prepare(config.Profile{})
-		if err == nil {
-			_, err = config.CommitProfileAdd(store, name, saved, req.SetDefault, req.Secret, providerOpts)
-		}
+		cleanupWarning = result.CleanupWarning != ""
 	default:
-		// The core add helper provisions a secret for every keyring profile.
-		// This path also supports reference-only adds and injected stores.
+		// Keep reference-only and provisioned adds on the same default policy.
+		var shared bool
 		var previous config.CredentialRef
 		keyringStored := false
 		err = s.opts.Store.Update(func(cfg *config.Config) error {
@@ -744,7 +745,7 @@ func (s *Server) handleProfilesUpsert(w http.ResponseWriter, r *http.Request) {
 				candidate.Profiles = make(map[string]config.Profile)
 			}
 			candidate.Profiles[name] = next
-			if req.SetDefault || (!exists && candidate.DefaultProfile == "" && (!req.CreateOnly || len(cfg.Profiles) == 0)) {
+			if req.SetDefault || (!exists && candidate.DefaultProfile == "" && (!req.CreateOnly || req.DefaultIfFirst && len(cfg.Profiles) == 0)) {
 				candidate.DefaultProfile = name
 			}
 			if err := candidate.Validate(); err != nil {
@@ -758,21 +759,40 @@ func (s *Server) handleProfilesUpsert(w http.ResponseWriter, r *http.Request) {
 			}
 			saved = next
 			previous = existing.Credential
+			for _, p := range candidate.Profiles {
+				if p.Credential == previous {
+					shared = true
+				}
+			}
 			*cfg = candidate
 			return nil
 		})
 		if err != nil {
 			err = config.ResolveProfileCommitError(saved.Credential, keyringStored, err, providerOpts)
-		} else if keyringStored && previous.Provider == config.ProviderKeyring &&
+		} else if !shared && keyringStored && previous.Provider == config.ProviderKeyring &&
 			previous.Reference != "" && previous.Reference != saved.Credential.Reference {
-			_ = config.DeleteKeyringPassword(previous, providerOpts)
+			cleanupWarning = config.DeleteKeyringPassword(previous, providerOpts) != nil
 		}
 	}
 	if err != nil {
+		if errors.Is(err, config.ErrConfigPublishedDurabilityUnknown) {
+			writeErrorJSON(w, 500, "commit_uncertain", "配置可能已保存，请刷新核对后再操作", false)
+			return
+		}
+		if provisioned != "" {
+			_ = os.Remove(provisioned)
+		}
+		if errors.Is(err, errAuthorizationChanged) {
+			writeErrorJSON(w, 409, "config", "配置已变化，请刷新核对后重试", false)
+			return
+		}
 		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", err.Error(), false)
 		return
 	}
 	result := map[string]any{"name": name, "reference": saved.Credential.Reference}
+	if cleanupWarning || (exists && before.Credential.Provider == config.ProviderFile && before.Credential != saved.Credential) {
+		result["cleanup_warning"] = true
+	}
 	changed := exists && sourceID(name, before) != sourceID(name, saved)
 	if !exists || req.Purpose != "" || changed || req.Secret != "" {
 		purpose := req.Purpose
@@ -781,7 +801,7 @@ func (s *Server) handleProfilesUpsert(w http.ResponseWriter, r *http.Request) {
 		}
 		if e := s.bg.declare(name, saved, purpose, !exists || changed || req.Secret != ""); e != nil {
 			s.profileImpact(name, before.Username, result)
-			writeErrorJSON(w, 500, "config", "配置已保存，凭据用途保存失败。请检查本机用途记录后重新确认。", false)
+			writeErrorJSON(w, 500, "purpose_save_failed", "配置已保存，凭据用途保存失败。请检查本机用途记录后重新确认。", false)
 			return
 		}
 	}
@@ -810,20 +830,22 @@ func (s *Server) handleProfilesDelete(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "profile name is required", false)
 		return
 	}
+	successor := strings.TrimSpace(r.URL.Query().Get("successor"))
 	var account string
 	if err := s.opts.Store.Update(func(cfg *config.Config) error {
 		profile, ok := cfg.Profiles[name]
 		if !ok {
 			return fmt.Errorf("profile %q does not exist", name)
 		}
+		if successor != "" {
+			if _, ok := cfg.Profiles[successor]; !ok || successor == name || cfg.DefaultProfile != name {
+				return errors.New("默认配置或接替配置已变化，请刷新后重试")
+			}
+		}
 		account = accountKey(profile.Username)
 		delete(cfg.Profiles, name)
 		if cfg.DefaultProfile == name {
-			cfg.DefaultProfile = ""
-			for other := range cfg.Profiles {
-				cfg.DefaultProfile = other
-				break
-			}
+			cfg.DefaultProfile = successor
 		}
 		return cfg.Validate()
 	}); err != nil {

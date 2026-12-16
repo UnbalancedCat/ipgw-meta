@@ -96,6 +96,11 @@ func (s *Store) Save(cfg Config) error {
 }
 
 func (s *Store) Update(update func(*Config) error) error {
+	return s.updateThen(update, nil)
+}
+
+// after runs only after successful publication, while the mutation lock is held.
+func (s *Store) updateThen(update func(*Config) error, after func(Config)) error {
 	if update == nil {
 		return fmt.Errorf("update callback is required")
 	}
@@ -110,7 +115,13 @@ func (s *Store) Update(update func(*Config) error) error {
 		if err := update(&cfg); err != nil {
 			return err
 		}
-		return locked.save(cfg)
+		if err := locked.save(cfg); err != nil {
+			return err
+		}
+		if after != nil {
+			after(cfg)
+		}
+		return nil
 	})
 }
 

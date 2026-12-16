@@ -177,15 +177,21 @@ func run(args []string) int {
 	winCtrl.onQuit = quitApp
 
 	serverOpts := webui.Options{
-		ListenAddr:       ln.Addr().String(),
-		Version:          version,
-		ConfigBaseDir:    paths.BaseDir,
-		ConfigFilePath:   paths.ConfigFile,
-		KeepAlive:        kaCfg,
-		Gateway:          svc,
-		Store:            svc.Store,
-		OnOpenDashboard:  showMainWindow,
-		OpenPath:         openLocalPath,
+		ListenAddr:      ln.Addr().String(),
+		Version:         version,
+		ConfigBaseDir:   paths.BaseDir,
+		ConfigFilePath:  paths.ConfigFile,
+		KeepAlive:       kaCfg,
+		Gateway:         svc,
+		Store:           svc.Store,
+		OnOpenDashboard: showMainWindow,
+		OpenPath:        openLocalPath,
+		OpenHelp: func(url string) error {
+			if winCtrl.app == nil {
+				return fmt.Errorf("desktop not ready")
+			}
+			return winCtrl.app.Browser.OpenURL(url)
+		},
 		OnRequestRestart: quitApp,
 		Autostart:        autostartCtrl,
 		Window:           winCtrl,

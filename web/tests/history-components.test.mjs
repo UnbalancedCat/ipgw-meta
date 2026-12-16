@@ -87,7 +87,7 @@ test("plain LAN login explains disabled secrets and the profile form asks for fr
   assert.match(blocked, /<input[^>]*disabled:opacity-50[^>]*disabled=""/);
   assert.doesNotMatch(render(Login, { ...props, canSaveSecret: true }), /HTTPS 或本机回环地址/);
   const Edit = await component("ProfileEditDialog");
-  const form = render(Edit, { open: true, interfaces: [], profile: null, secureTransport: true });
+  const form = render(Edit, { open: true, interfaces: [], profile: null, runtimeMode: "desktop", secureTransport: true });
   assert.match(form, /autocomplete="new-password"/i);
 });
 
@@ -174,4 +174,21 @@ test("expired downloads rotate once and stale replies cannot affect a new sessio
   assert.notEqual(state.historyWindow, renewed);
   respond(new Response(new Blob([])));
   await assert.rejects(staleFile, { code: "session_changed" });
+});
+
+test("profiles default to local interactive input on web and password on desktop", async () => {
+  const Edit = await component("ProfileEditDialog");
+  const options = {open:true,interfaces:[],profile:null,secureTransport:true,first:true};
+  for (const runtimeMode of ["local_web","docker"]) {
+    const form=render(Edit,{...options,runtimeMode});
+    assert.match(form,/不保存密码或 Key/);
+    assert.doesNotMatch(form,/autocomplete="new-password"/i);
+  }
+  const desktop=render(Edit,{...options,runtimeMode:"desktop"});
+  assert.match(desktop,/忘记密码/);
+  assert.match(desktop,/pass.neu.edu.cn/);
+  const editing=render(Edit,{...options,runtimeMode:"desktop",profile:{name:"campus",username:"sample",credential:{provider:"file",reference:"private"},purpose:"key"}});
+  assert.match(editing,/获取 IPGW Key/);
+  assert.match(editing,/保留当前引用/);
+  assert.doesNotMatch(editing,/autocomplete="new-password"/i);
 });

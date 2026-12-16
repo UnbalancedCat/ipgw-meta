@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -1084,6 +1085,15 @@ func (s *Server) provisionProfileSecret(reference, secret string) (string, error
 		if relative, err := filepath.Rel(configPath, targetPath); err == nil && relative == "." {
 			return "", errors.New("file credential reference must not target the profile configuration")
 		}
+	}
+	if err := config.EnsurePrivateDirectory(s.opts.ConfigBaseDir); err != nil {
+		return "", err
+	}
+	if err := config.EnsurePrivateDirectory(filepath.Dir(target)); err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
+		return "", errors.New("无法创建独立凭据文件")
 	}
 	if err := config.WritePrivateFile(target, []byte(secret)); err != nil {
 		return "", fmt.Errorf("write restricted credential file: %w", err)

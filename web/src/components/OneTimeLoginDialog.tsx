@@ -1,3 +1,4 @@
+import { CredentialHint } from "./CredentialHelp";
 import React, { useEffect, useState } from "react";
 import { KeyRound, LogIn, X } from "lucide-react";
 import type { NetworkInterface } from "../lib/api";
@@ -13,7 +14,7 @@ export function OneTimeLoginDialog({
   allowModeSwitch = false,
   canSaveSecret,
   desktop,
-  defaultUsername,
+  defaultUsername, onlineUser, suggestedName = "campus",
   onSubmit,
   onCancel,
 }: {
@@ -25,6 +26,8 @@ export function OneTimeLoginDialog({
   canSaveSecret: boolean;
   desktop: boolean;
   defaultUsername?: string;
+  onlineUser?: string;
+  suggestedName?: string;
   onSubmit: (payload: {
     mode: OneTimeMode;
     username: string;
@@ -47,20 +50,20 @@ export function OneTimeLoginDialog({
       setSecret("");
     } else {
       setActiveMode(mode);
-      setUsername(defaultUsername || localStorage.getItem("ipgw_last_username") || "");
+      setUsername(defaultUsername || "");
       setSecret("");
       setSelectedBindIP(bindIP || "__default__");
       setRemember(false);
       setProfileName("");
     }
-  }, [open, mode, bindIP, defaultUsername]);
+  }, [open, mode, bindIP]);
 
   if (!open) return null;
 
   const needsSecret = activeMode === "password" || activeMode === "key";
   const titles: Record<OneTimeMode, string> = {
     password: "一次性账密登录",
-    key: "一次性 Gateway Key 登录",
+    key: "一次性 IPGW Key 登录",
     qr: "一次性扫码登录",
     sms: "一次性短信登录",
   };
@@ -88,7 +91,7 @@ export function OneTimeLoginDialog({
       secret: needsSecret ? secret : undefined,
       bindIP: resolvedBindIP,
       rememberAsProfile: needsSecret && canSaveSecret && remember,
-      profileName: profileName.trim() || `account-${u}`,
+      profileName: profileName.trim() || suggestedName,
     });
   };
 
@@ -137,7 +140,7 @@ export function OneTimeLoginDialog({
           请填写目标学号，用于核对最终上线账号。
           {!canSaveSecret && (needsSecret || allowModeSwitch) && (
             <span className="block mt-1 text-amber-700 dark:text-amber-300">
-              当前连接不允许输入密码或 Gateway Key。请改用 HTTPS 或本机回环地址。
+              当前连接不允许输入密码或 IPGW Key。请改用 HTTPS 或本机回环地址。
             </span>
           )}
         </p>
@@ -146,17 +149,19 @@ export function OneTimeLoginDialog({
           <Input
             placeholder="目标学号 / 工号"
             value={username}
-            onChange={(e) => setUsername(e.target.value)}
+            onChange={(e) => {setUsername(e.target.value); setSecret("");}}
             autoFocus
             required
           />
 
+          {!defaultUsername && onlineUser && <button type="button" className="text-xs underline" onClick={()=>{setUsername(onlineUser);setSecret("");}}>使用当前在线账号</button>}
+          {needsSecret && <CredentialHint purpose={activeMode === "key" ? "key" : "password"} desktop={desktop}/>}
           {needsSecret && (
             <Input
               type="password"
               disabled={!canSaveSecret}
               autoComplete="off"
-              placeholder={activeMode === "key" ? "官方 Gateway Key (ipgw-key)" : "校园网密码"}
+              placeholder={activeMode === "key" ? "IPGW Key（网关密钥）" : "统一身份认证密码（CAS）"}
               value={secret}
               onChange={(e) => setSecret(e.target.value)}
               required
@@ -179,11 +184,12 @@ export function OneTimeLoginDialog({
                 id="onetime-remember"
                 checked={remember}
                 onCheckedChange={setRemember}
-                label={`登录验证成功后保存为配置（` + (desktop ? "系统钥匙串" : "服务端受限文件") + "）"}
+                label={`登录验证成功后保存为配置（` + (desktop ? "系统钥匙串" : "服务端受限文件，内容未加密") + "）"}
               />
+              {remember && activeMode==="password" && <p className="text-xs text-muted-foreground">支持静默读取时，首页和设备页可按需查询。自动重连与同步需另行开启。</p>}
               {remember && (
                 <Input
-                  placeholder={`配置名（默认 account-${username.trim() || "campus"}）`}
+                  placeholder={"配置名（默认 " + suggestedName + "）"}
                   value={profileName}
                   onChange={(e) => setProfileName(e.target.value)}
                 />

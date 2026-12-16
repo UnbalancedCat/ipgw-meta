@@ -274,7 +274,11 @@ func TestProfileSecretProvisioningKeyringAndFile(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on file upsert, got %d: %s", rec.Code, rec.Body.String())
 	}
-	data, err := os.ReadFile(filepath.Join(baseDir, "secrets", "nas-file.secret"))
+	ref := store.cfg.Profiles["nas-file"].Credential.Reference
+	if !strings.HasPrefix(ref, "secrets/") {
+		t.Fatal("expected private file")
+	}
+	data, err := os.ReadFile(filepath.Join(baseDir, ref))
 	if err != nil || string(data) != fileSecret {
 		t.Fatalf("expected restricted file secret, got err=%v", err)
 	}

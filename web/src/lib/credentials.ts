@@ -1,9 +1,9 @@
 import type { CredentialPurpose, GatewayStatus, ProfileItem } from "./api";
 
 export const purposeLabels = {
-  unknown: "未声明",
-  password: "CAS 密码",
-  key: "Gateway Key",
+  unknown: "使用时确认",
+  password: "统一身份认证密码（CAS）",
+  key: "IPGW Key（网关密钥）",
 };
 
 export function purposeOf(profile: ProfileItem): CredentialPurpose {
@@ -41,7 +41,7 @@ export const providerLabels = {
   env: "环境变量",
   file: "受限文件",
   keyring: "系统钥匙串",
-  prompt: "临时输入",
+  prompt: "每次输入",
 };
 
 export function scheduleRequiresDeclaration(
@@ -66,11 +66,18 @@ const pauseMessages: Record<string, string> = {
   keyring_missing: "未找到钥匙串中的凭据，请编辑账号配置后重新授权。",
   keyring_denied: "无法访问系统钥匙串，请检查访问权限或更换凭据来源。",
   credential_unavailable: "无法读取凭据，请检查账号配置及本机存储。",
-  credentials_rejected: "统一认证拒绝了账号或凭据，请核对账号和 CAS 密码。",
+  credentials_rejected: "统一认证拒绝了账号或凭据，请核对账号和统一身份认证密码（CAS）。",
   authorization_changed: "授权已变化，请确认配置后重新授权。",
   lock_unavailable: "设置已保存，自动同步未能启动。请检查本机锁目录的权限和可用空间后重试。",
 };
 
 export function pauseGuidance(reason?: string) {
   return reason ? pauseMessages[reason] : undefined;
+}
+
+export function suggestProfileName(items: Pick<ProfileItem, "name">[], base = "campus") {
+  const names = new Set(items.map(item => item.name));
+  let name = base;
+  for (let n = 2; names.has(name); n++) name = base + "-" + n;
+  return name;
 }

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import {
   canShortenRetention,
   providerLabels,
@@ -43,6 +44,8 @@ type Props = {
   editProfile: (profile: ProfileItem) => void;
   id: string;
   choose: (id: string) => void;
+  addedSource?: string;
+  onSourceSelected?: () => void;
   addSource: (username: string) => void;
 };
 const row = "flex items-center gap-2 flex-wrap";
@@ -57,7 +60,7 @@ export function HistorySettings({
   secure,
   id,
   choose,
-  addSource,
+  addSource, addedSource, onSourceSelected,
   keyringSync,
   declarePassword,
   editProfile,
@@ -99,7 +102,7 @@ export function HistorySettings({
           key={vault.storage + x.id}
           expanded={!!expandedByAccount[x.id]}
           expand={(value) => remember((prev) => ({ ...prev, [x.id]: value }))}
-          {...{ x, vault, profiles, show, secure, addSource, keyringSync, declarePassword, editProfile }}
+          {...{ x, vault, profiles, show, secure, addSource, addedSource, onSourceSelected, keyringSync, declarePassword, editProfile }}
         />
       ) : vault.readError ? null : (
         <p>{vault.loading ? "正在读取本地历史…" : "暂无可管理的账号"}</p>
@@ -137,7 +140,7 @@ function Editor({
   show,
   expanded,
   expand,
-  addSource,
+  addSource, addedSource, onSourceSelected,
   keyringSync,
   declarePassword,
   editProfile,
@@ -155,6 +158,12 @@ function Editor({
   const [months, set] = useState<Retention>({ ...p.months });
   const [hours, setHours] = useState(p.hours);
   const [chosen, select] = useState(p.profile);
+  useEffect(() => {
+    if (addedSource && sources.some(v=>v.name===addedSource)) {
+      select(addedSource);
+      onSourceSelected?.();
+    }
+  }, [addedSource, profiles, x.profiles]);
   const source = sources.find((v) => v.name === chosen) ?? sources[0];
   const reauthorize =
     !!p.pause &&
@@ -288,7 +297,7 @@ function Editor({
         source.name +
         "」使用" +
         providerLabels[source.credential.provider] +
-        "中的 CAS 密码，每 " +
+        "中的统一身份认证密码（CAS），每 " +
         hours +
         " 小时同步 " +
         x.user +
@@ -402,7 +411,7 @@ function Editor({
             <div className={row}>
               <span className="font-medium">自动同步</span>
               <Help label="自动同步说明" info>
-                仅使用{supported}中的 CAS 密码。Gateway Key 无法用于自助服务。
+                仅使用{supported}中的统一身份认证密码（CAS）。IPGW Key 无法用于自助服务。
                 {keyringSync
                   ? "系统钥匙串仅由 Windows 桌面静默读取。"
                   : "当前环境不支持钥匙串自动同步，手动查询不受影响。"}
@@ -488,8 +497,8 @@ function Editor({
                     {accountProfiles.some((v) => v.purpose_unavailable)
                       ? "本机用途暂不可用，请检查配置目录。"
                       : !keyringSync && accountProfiles.some((v) => v.credential.provider === "keyring")
-                        ? "此环境无法在后台静默读取钥匙串。请使用环境变量或受限文件中的 CAS 密码。"
-                        : "请为同一账号添加使用" + supported + "的 CAS 密码配置。"}
+                        ? "此环境无法在后台静默读取钥匙串。请使用环境变量或受限文件中的统一身份认证密码（CAS）。"
+                        : "请为同一账号添加使用" + supported + "的统一身份认证密码（CAS）配置。"}
                   </p>
                   <button className="v-btn" disabled={locked} onClick={() => openSetup(true)}>
                     {p.pause ? "重新授权" : "配置同步来源"}
@@ -651,8 +660,12 @@ function Editor({
       {setup && (
         <Sheet title={p.pause ? "重新授权自动同步" : "配置自动同步"} close={() => openSetup(false)}>
           <p>
-            账号 {x.user} 暂无可在后台使用的配置。请添加使用{supported}的 CAS 密码配置，网关 Key
-            无法用于自助服务。
+            {accountProfiles.some(v=>v.purpose_unavailable) ? "本机凭据用途不可用，请先修复用途记录。" :
+              !keyringSync && accountProfiles.some(v=>v.credential.provider==="keyring" && purposeOf(v)!=="key") ?
+                "只有 Windows 桌面版支持钥匙串自动同步。独立 WebUI 和其他桌面环境无法在后台静默读取。" :
+              accountProfiles.some(v=>purposeOf(v)==="key") ? "IPGW Key 仅用于网关登录，无法查询账单。" :
+              "当前账号没有可在后台使用的配置。"}
+            请添加使用{supported}的统一身份认证密码配置。
           </p>
           <p className="text-muted-foreground">
             原配置保持不变。保存后，返回此处{p.pause ? "选择新配置并点击「重新授权」" : "开启自动同步"}。
@@ -700,8 +713,8 @@ function Editor({
           <p className="whitespace-pre-line leading-relaxed">{confirm.text}</p>
           {confirm.declaration && (
             <label className={row}>
-              <Switch ariaLabel="这是 CAS 密码" checked={declared} onCheckedChange={checkDeclaration} />「
-              {confirm.declaration}」这是 CAS 密码，记住本机用途
+              <Switch ariaLabel="这是统一身份认证密码（CAS）" checked={declared} onCheckedChange={checkDeclaration} />「
+              {confirm.declaration}」这是统一身份认证密码（CAS），记住本机用途
             </label>
           )}
           <div className={row + " justify-end"}>

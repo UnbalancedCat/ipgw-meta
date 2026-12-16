@@ -70,6 +70,7 @@ func (r commandRuntime) printMetaCommandHelp(topic string) {
 	case "login":
 		_, _ = fmt.Fprintf(w, "%s\n  ipgw-meta [global flags] login [flags]\n", p.bold("Usage:"))
 		_, _ = fmt.Fprintln(w, "\n通过 HTTPS 登录校园网网关，并严格校验最终在线账号匹配目标学号。")
+		printCredentialHelp(w)
 		renderHelpSection(w, p, "Flags:", []helpEntry{
 			{Left: "-m, --method <password|qr|sms|key>", Right: "认证方式：password（默认）、qr（终端扫码）、sms（短信验证码）、key（官方 ipgw-key）"},
 			{Left: "--qr-provider <neu|wechat>", Right: "扫码渠道：neu（智慧东大 App，默认）或 wechat（企业微信/微信）"},
@@ -190,6 +191,7 @@ func (r commandRuntime) printMetaCommandHelp(topic string) {
 	case "profile":
 		_, _ = fmt.Fprintf(w, "%s\n  ipgw-meta [global flags] profile <list|show|add|edit|default|remove|migrate|export|import> [flags]\n", p.bold("Usage:"))
 		_, _ = fmt.Fprintln(w, "\n管理多账号 profile 与安全凭据引用（YAML 永不保存明文密码或 Key）。")
+		printCredentialHelp(w)
 		renderHelpSection(w, p, "Subcommands:", []helpEntry{
 			{Left: "list", Right: "列出所有已保存的 profile 及默认项"},
 			{Left: "show [NAME]", Right: "查看指定（或默认）profile 详情"},
@@ -341,4 +343,9 @@ func (r commandRuntime) printLegacyCommandHelp(topic string) {
 		{Left: "-V, --version", Right: "显示构建版本并退出"},
 		{Left: "-h, --help", Right: "显示帮助信息"},
 	})
+}
+
+func printCredentialHelp(w io.Writer) {
+	_, _ = fmt.Fprintln(w, "统一身份认证密码（CAS）可用于网关和自助服务。忘记密码 https://pass.neu.edu.cn/tpass/pwd")
+	_, _ = fmt.Fprintln(w, "IPGW Key（网关密钥）仅用于网关登录。获取密钥 https://ipgw.neu.edu.cn/ipgw-key/")
 }

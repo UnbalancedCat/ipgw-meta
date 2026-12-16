@@ -460,3 +460,23 @@ func (s *Server) handleLogsDownload(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.WriteString(w, text)
 }
+
+func (s *Server) handleDesktopOpenHelp(w http.ResponseWriter, r *http.Request) {
+	if s.opts.OpenHelp == nil || s.opts.Window == nil {
+		writeErrorJSON(w, 404, "unsupported", "仅桌面端支持", false)
+		return
+	}
+	var req struct {
+		Target string `json:"target"`
+	}
+	targets := map[string]string{"cas_reset": "https://pass.neu.edu.cn/tpass/pwd", "ipgw_key": "https://ipgw.neu.edu.cn/ipgw-key/"}
+	if err := decodeJSONBody(r, &req); err != nil || targets[req.Target] == "" {
+		writeErrorJSON(w, 400, "invalid_argument", "请选择学校帮助页面", false)
+		return
+	}
+	if err := s.opts.OpenHelp(targets[req.Target]); err != nil {
+		writeErrorJSON(w, 500, "open_failed", "请复制网址后在浏览器中打开", false)
+		return
+	}
+	writeOKJSON(w, http.StatusOK, map[string]bool{"opened": true})
+}

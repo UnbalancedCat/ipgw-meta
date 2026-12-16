@@ -94,3 +94,9 @@ test("a rule needs its own authorization when its actual target or switching con
   assert.match(recovery(item, snap), /钥匙串/);
   assert.match(triggerResult(snap), /已受理 0 条，受阻 1 条/);
 });
+
+test("suggested names are independent of the account", async () => {
+  const {suggestProfileName}=await import("../src/lib/credentials.ts");
+  assert.equal(suggestProfileName([]),"campus");
+  assert.equal(suggestProfileName([{name:"campus"},{name:"campus-2"}]),"campus-3");
+});

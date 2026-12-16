@@ -9,7 +9,7 @@ export function KeepAliveRuleDialog({
   open,
   editingRule,
   interfaces,
-  profileOptions,
+  profileOptions, addPassword,
   defaultProfile,
   profiles,
   reason,
@@ -21,6 +21,7 @@ export function KeepAliveRuleDialog({
   editingRule: KeepAliveRule | null;
   interfaces: NetworkInterface[];
   profileOptions: SelectOption[];
+  addPassword: (username: string) => void;
   defaultProfile: string;
   profiles: ProfileItem[];
   reason?: string;
@@ -64,11 +65,11 @@ export function KeepAliveRuleDialog({
   const blocked = !source
     ? "未找到目标配置，请选择有效的账号配置。"
     : source.credential.provider === "prompt"
-      ? "后台无法手动输入密码，请选择托管 CAS 密码的配置。"
+      ? "后台无法手动输入密码，请选择托管统一身份认证密码（CAS）的配置。"
       : source.purpose_unavailable || !source.binding
         ? "当前无法确认凭据用途，请检查本机存储。"
         : purposeOf(source) === "key"
-          ? "自动重连只支持 CAS 密码。请选择其他配置。"
+          ? "自动重连只支持统一身份认证密码（CAS）。请选择其他配置。"
           : "";
   const disabled = busy || (authorize && (!!blocked || (!!unknown && !declared)));
 
@@ -174,19 +175,22 @@ export function KeepAliveRuleDialog({
           {(blocked || authorize || interactive) && (
             <div className="rounded-lg bg-muted/50 p-3 text-xs leading-relaxed space-y-2">
               {blocked ? (
-                <p role="alert">{blocked}</p>
+                <div role="alert">{blocked}
+                  {source && (purposeOf(source)==="key" || source.credential.provider==="prompt") &&
+                    <button className="underline ml-2" type="button" onClick={()=>addPassword(source.username)}>添加同账号密码配置</button>}
+                </div>
               ) : (
                 <>
                   {authorize && (
                     <p>
-                      允许本规则使用「{source?.name}」的 CAS 密码自动重连。
+                      允许本规则使用「{source?.name}」的统一身份认证密码（CAS）自动重连。
                       {autoSwitch && "自动换号可能断开原账号和远程连接。"}
                     </p>
                   )}
                   {authorize && unknown && (
                     <label className="flex items-center gap-2">
-                      <Switch ariaLabel="这是 CAS 密码" checked={declared} onCheckedChange={setDeclared} />
-                      这是 CAS 密码，记住本机用途
+                      <Switch ariaLabel="这是统一身份认证密码（CAS）" checked={declared} onCheckedChange={setDeclared} />
+                      这是统一身份认证密码（CAS），记住本机用途
                     </label>
                   )}
                   {interactive && (

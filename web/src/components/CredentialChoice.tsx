@@ -32,7 +32,7 @@ export function CredentialChoice({
   const canRemember = mode === "confirm" && !login && !!profile.binding && !profile.purpose_unavailable;
   const options = [
     { value: "stored", label: mode === "confirm" ? "仅本次按" + label + "使用" : "使用已配置的" + label },
-    ...(canRemember ? [{ value: "remember", label: "记住本机用途为 CAS 密码" }] : []),
+    ...(canRemember ? [{ value: "remember", label: "记住本机用途为统一身份认证密码（CAS）" }] : []),
     ...(secure ? [{ value: "input", label: "临时输入" + label }] : []),
   ];
   return (
@@ -59,7 +59,7 @@ export function CredentialChoice({
               : mode === "confirm"
                 ? "凭据用途未声明，请确认使用方式。"
                 : label}
-        {mode === "confirm" && !login && "Gateway Key 不适用于自助服务。"}
+        {mode === "confirm" && !login && "IPGW Key 不适用于自助服务。"}
       </p>
       {login && (
         <Select
@@ -71,8 +71,8 @@ export function CredentialChoice({
             choose("stored");
           }}
           options={[
-            { value: "password", label: "CAS 密码" },
-            { value: "key", label: "Gateway Key" },
+            { value: "password", label: "统一身份认证密码（CAS）" },
+            { value: "key", label: "IPGW Key" },
           ]}
         />
       )}

@@ -57,6 +57,7 @@ type Options struct {
 	UIReleasesURL    string
 	OnOpenDashboard  func()
 	OpenPath         func(path string) error
+	OpenHelp         func(string) error
 	OnRequestRestart func()
 	Autostart        AutostartController
 	Window           WindowController
@@ -327,6 +328,7 @@ func (s *Server) buildHandler() http.Handler {
 	mux.Handle("POST /api/v1/keepalive/toggle-all", s.requireAuth(http.HandlerFunc(s.handleKeepAliveToggleAll)))
 	mux.Handle("POST /api/v1/keepalive/trigger", s.requireAuth(http.HandlerFunc(s.handleKeepAliveTrigger)))
 	mux.Handle("POST /api/v1/desktop/open-dashboard", s.requireAuth(http.HandlerFunc(s.handleDesktopOpenDashboard)))
+	mux.Handle("POST /api/v1/desktop/open-help", s.requireAuth(http.HandlerFunc(s.handleDesktopOpenHelp)))
 	mux.Handle("POST /api/v1/desktop/open-path", s.requireAuth(http.HandlerFunc(s.handleDesktopOpenPath)))
 	mux.Handle("GET /api/v1/desktop/autostart", s.requireAuth(http.HandlerFunc(s.handleDesktopAutostartGet)))
 	mux.Handle("PUT /api/v1/desktop/autostart", s.requireAuth(http.HandlerFunc(s.handleDesktopAutostartPut)))

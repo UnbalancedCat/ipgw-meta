@@ -148,6 +148,7 @@ export interface ConfigBackup {
 export type CredentialPurpose = "password" | "key" | "unknown";
 
 export interface ProfileChange {
+  cleanup_warning?: boolean;
   history_sync?: "paused" | "archived";
   history_account?: string;
   reconnect_paused?: boolean;
@@ -529,6 +530,7 @@ export const api = {
   listProfiles: () => request<ProfilesResponse>("/api/v1/profiles"),
   upsertProfile: (payload: {
     create_only?: boolean;
+    default_if_first?: boolean;
     binding?: string;
     purpose?: CredentialPurpose;
     name: string;
@@ -555,8 +557,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ name, binding, purpose }),
     }),
-  deleteProfile: (name: string) =>
-    request<ProfileChange & { deleted: string }>(`/api/v1/profiles/${encodeURIComponent(name)}`, {
+  deleteProfile: (name: string, successor = "") =>
+    request<ProfileChange & { deleted: string }>(`/api/v1/profiles/${encodeURIComponent(name)}?successor=${encodeURIComponent(successor)}`, {
       method: "DELETE",
     }),
   setDefaultProfile: (name: string) =>
@@ -776,6 +778,8 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(payload),
     }),
+  openHelp: (target: "ipgw_key" | "cas_reset") =>
+    request<{ opened: boolean }>("/api/v1/desktop/open-help", {method:"POST", body:JSON.stringify({target})}),
   openDesktopPath: (target: "config_dir" | "config_file" | "state_file" | "log_dir") =>
     request<{ opened: string }>("/api/v1/desktop/open-path", {
       method: "POST",
