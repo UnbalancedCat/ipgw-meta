@@ -1,6 +1,6 @@
 # cli-dev 异机构建与验收
 
-本轮验证 CLI / SDK 1.9.3 和 GUI / WebUI 0.1.20-beta。五批提交均基于 `1728e819`，请使用**第五批的同一完整提交号**联合复测。第四批 `9e51667f` 的程序和离线源码包均缺少 BL-033～035。v1.10 终端控制台在独立的 [tui-dev 分支](https://github.com/UnbalancedCat/ipgw-meta/blob/tui-dev/docs/operations/v1.10-tui-verification.md)，请使用另一目录构建。
+本轮验证 CLI / SDK 1.9.3 和 GUI / WebUI 0.1.20-beta。请使用**包含 BL-022 并发修复的同一完整提交号**构建全部程序。第五批 `3cc0bdcc` 可复现 Windows 配置写锁权限错误，仅作对照。第四批 `9e51667f` 还缺少 BL-033～035。v1.10 终端控制台在独立的 [tui-dev 分支](https://github.com/UnbalancedCat/ipgw-meta/blob/tui-dev/docs/operations/v1.10-tui-verification.md)，请使用另一目录构建。
 
 先用临时配置和模拟数据检查，随后按[联合验收清单](v1.9-cli-verification.md)补做有条件的现网项目。全程使用本次构建的程序，无需覆盖已安装版本。
 
@@ -18,9 +18,9 @@ git log --oneline --abbrev=8 --reverse 1728e819..HEAD
 go version
 ```
 
-- [ ] **提交核对**　此次推送后，本地和远端的提交号应一致。日志依次包含 `2b13677b`、`096fad61`、`c33b60fe`、`9e51667f`，以及修复 BL-033～035 的第五个提交。若分支已有后续改动，请在新检出中用 `git switch --detach <本轮完整提交号>` 锁定本轮版本，再核对 `git rev-parse HEAD`。
-- [ ] **构建核对**　使用 Go 1.27.0 或兼容的新版本。只测 CLI 可跳过前端步骤。**构建 WebUI 或 GUI 必须先完成第 2 节**。使用新构建的程序，核对程序显示的短提交号。仅看版本号无法区分第四批与第五批。
-- [ ] **验收顺序**　先按第 3 节用独立目录启动，再做[第五批专项](#第五批专项)，最后按[前四批联合回归](#前四批联合回归)复测其余场景。无需真实账号的检查可先完成，未覆盖的端侧条件按第 6 节记录。
+- [ ] **提交核对**　日志应包含 `2b13677b`、`096fad61`、`c33b60fe`、`9e51667f`、`3cc0bdcc` 及后续 BL-022 修复。若远端仍停在 `3cc0bdcc`，请等候候选提交。若已前进，可在新检出中用 `git switch --detach <本轮完整提交号>` 锁定候选，再核对 `git rev-parse HEAD`。
+- [ ] **构建核对**　使用 Go 1.27.0 或兼容的新版本。只测 CLI 可跳过前端步骤。**构建 WebUI 或 GUI 必须先完成第 2 节**。内测版本号未变，需核对程序显示的短提交号。
+- [ ] **验收顺序**　先按第 3 节用独立目录启动。Windows 优先做 [BL-022 专项](#bl-022-windows-并发初始化)，再做[第五批专项](#第五批专项)和[前四批联合回归](#前四批联合回归)。未覆盖的端侧条件按第 6 节记录。
 
 ## 2. 准备嵌入式前端
 
@@ -98,7 +98,52 @@ $cfg = Join-Path $work 'cli\config.yaml'
 & "$out\ipgw-meta.exe" --config $cfg doctor
 ```
 
-仅测 CLI 时可直接运行对应构建及 CLI 验证段。三者同时初始化同一私有目录的离线测试为 `go test ./internal/webui -run TestColdConfigPaths -count=5`。
+仅测 CLI 时可直接运行对应构建及 CLI 验证段。首次启动成功后，仍需单独验证并发初始化。
+
+### BL-022 Windows 并发初始化
+
+在 Windows 上，从包含本轮修复的仓库根目录运行。下面的测试均离线运行，使用临时目录、模拟网关和测试锁。**不要删除实际的 `config.yaml.lock`，不要更改真实配置目录权限。**
+
+1. 先核对新锁创建时即受保护、合法旧锁原地恢复、异常锁拒绝、已有目录权限不变、迁移及 `.lkg` 轮换。再测只读探测和首次添加账号。符号链接测试若因权限跳过，请注明 `SKIP`，目录联接和硬链接结果分别记录。在允许创建文件符号链接的测试机补测所有跳过的相关用例。
+
+```powershell
+go test -v -count=1 -run '^Test(StoreWindowsLock|StoreSaveWindowsRejectsLock|PrivateWritesWindows|LegacyPrivateLockWindows|SharedLockWindows|AtomicWrite|MigrationJournal)' ./internal/config
+go test -v -count=1 -run '^Test(ExistingInheritedDirectoryIsNotRepaired|ColdConfigDesktopFirstProfile)$' ./internal/webui
+```
+
+2. 常规复测每项 100 轮。`fresh` 从不存在的配置目录开始，`legacy` 仅预置合法私有目录和带继承权限的旧锁。三子进程测试将桌面、WebUI 和 CLI 的初始化代码分别放入独立测试进程，全部就绪后一起放行。每轮核对首次写入、再次保存和重新读取。任一失败、少跑或缺少用例都不得判为通过。
+
+```powershell
+function Invoke-Bl022Check([string]$Pattern, [int]$Rounds, [int]$Cases, [switch]$Race) {
+    $options = @('test', '-v', '-timeout=15m', "-count=$Rounds", '-run', $Pattern)
+    if ($Race) { $options += '-race' }
+    $lines = & go @options ./internal/webui
+    $code = $LASTEXITCODE
+    $passed = @($lines -match '^\s*--- PASS: (TestColdConfigPaths/\S+|TestColdConfigLegacyLock|TestWindowsConfigInitProcesses/\S+) ').Count
+    $expected = $Rounds * $Cases
+    Write-Output "$Pattern  race=$Race  $passed/$expected  exit=$code"
+    if ($code -ne 0 -or $passed -ne $expected) {
+        $lines | Select-String -Pattern '--- FAIL|initialization:|child:|DACL|WARNING: DATA RACE' | Select-Object -First 12
+        throw 'BL-022 验收未通过，记录失败入口和阶段后停止'
+    }
+}
+Invoke-Bl022Check '^TestColdConfigPaths$/^(desktop|web|cli)$' 100 3
+Invoke-Bl022Check '^TestColdConfigPaths$/^concurrent$' 100 1
+Invoke-Bl022Check '^TestColdConfigLegacyLock$' 100 1
+Invoke-Bl022Check '^TestWindowsConfigInitProcesses$' 100 2
+```
+
+3. 在同一 PowerShell 窗口做 500 轮压力复测。`-Race` 需启用 CGO 并使用匹配架构的编译器，Windows amd64 上先确认 `gcc -dumpmachine` 输出以 `x86_64` 开头。两种场景在普通与 race 模式下都应为 500/500。随后完成第 4 节全量回归。
+
+```powershell
+Invoke-Bl022Check '^TestColdConfigPaths$/^concurrent$' 500 1
+Invoke-Bl022Check '^TestColdConfigLegacyLock$' 500 1
+Invoke-Bl022Check '^TestColdConfigPaths$/^concurrent$' 500 1 -Race
+Invoke-Bl022Check '^TestColdConfigLegacyLock$' 500 1 -Race
+```
+
+4. **实机三端同启**　在没有旧 GUI 实例的隔离测试机上，另选一个尚不存在的专用目录。按上方示例在三个终端分别准备 GUI、WebUI 和 CLI `profile add` 命令。三个 `--config` 指向同一个新路径，`--web-config` 也放在该目录下，使用空闲的回环端口。尽量同时启动，只添加 `prompt` 测试账号。确认三端没有权限错误，完全退出后重新打开，核对配置可读且可再次保存。条件允许时用普通和提权进程交替复用同一锁。记录独立结果，自动化子进程通过不能代替此项。
+5. **异常目录**　在另一临时位置预先创建带继承权限的目录，确认程序拒绝写入，保留原权限和文件，并展示[恢复指引](../reference/webui.md#windows-目录恢复)。只有位于合规私有目录且权限符合旧版规则的锁文件可以原地恢复。
 
 ## 4. 测试优先级与预期
 
@@ -168,7 +213,7 @@ go test ./internal/config ./internal/webui -count=1 -run 'Test(SharedKeyringRota
 
 ## 6. 反馈模板
 
-按编号或场景每项填一行，注明使用真机还是模拟数据。BL-033 只需反馈运行方式、更新能力、更新方式及禁用原因，避免粘贴完整系统信息。未实测的现网项目标为 `live_unverified`。只记录凭据来源类型，隐藏账号、IP、路径和金额。请勿附原始日志、配置、账单、ZIP、认证响应或未经遮盖的截图。
+按编号或场景每项填一行，注明使用真机还是模拟数据。BL-022 请按单端、全新目录并发、旧锁并发、三子进程、实机同启分别报告。注明是否启用 race、通过数/总轮数、失败入口及阶段（目录校验、锁创建、旧锁恢复、首次写入或重读）。BL-033 只需反馈运行方式、更新能力、更新方式及禁用原因，避免粘贴完整系统信息。未实测的现网项目标为 `live_unverified`。只记录凭据来源类型，隐藏账号、IP、路径和金额。请勿附原始日志、配置、账单、ZIP、认证响应或未经遮盖的截图。
 
 | 提交号 | 系统 / 架构 | 入口与场景 | 预期 | 脱敏结果 / 退出码 | 结论 |
 |---|---|---|---|---|---|

@@ -35,7 +35,7 @@
 | `BL-019` | `待处理` | UI / SDK | 低 | 评估 WebUI 独立模块和按账号读取历史的性能收益 | 2026-12-15 |
 | `BL-020` | `搁置` | CLI | 低 | 评估 TLS / HTTP 阶段合成地址提示和多目标只读诊断 | 2026-12-15 |
 | `BL-021` | `搁置` | UI | 低 | 评估 Gateway Key 自动重连的独立授权和交互 | 2026-12-15 |
-| `BL-022` | `已处理` | `ui-v*`（Windows Desktop GUI / WebUI） | 高 | Windows 全新配置目录首次启动 GUI/WebUI，裸 `os.MkdirAll` 污染目录 DACL 导致永久探测异常 | 2026-12-16 |
+| `BL-022` | `进行中` | `v1.x / ui-v*`（Windows） | 高 | Windows 首次启动的配置目录权限和三端并发写锁 | 2026-12-16 |
 | `BL-023` | `已处理` | `v1.x / ui-v*`（SDK / WebUI） | 高 | `:8800` 单字母流量单位（如 `G`）与 ZIP 导入校验白名单不匹配导致真实导出包无法导入 | 2026-12-16 |
 | `BL-024` | `已处理` | `ui-v*`（Desktop GUI / WebUI） | 中 | `.ip-menu` 下拉菜单禁用项缺少禁用态视觉区分且悬停仍高亮（如「导入 ZIP」） | 2026-12-16 |
 | `BL-025` | `已处理` | `ui-v*`（WebUI） | 中 | 独立 WebUI「配置自动同步」弹窗未说明已有 `keyring` 配置受限于非 Windows 桌面环境 | 2026-12-16 |
@@ -280,10 +280,20 @@
 
 ---
 
-### `BL-022` Windows 全新配置目录首次启动 GUI/WebUI，裸 `os.MkdirAll` 污染目录 DACL 导致永久探测异常
+### `BL-022` Windows 首次启动的配置目录权限和三端并发写锁
 
-- **状态**　`已处理`。统一私有目录初始化、只读探测和恢复指引。内部验证 `1.9.3 / 0.1.20-beta`，异机验收 `live_unverified`。
-- **适用版本线**：`ui-v*`（Windows Desktop GUI / WebUI）
+- **状态**　`进行中`，发布阻断。保留第一轮的只读探测和目录初始化修复，撤回并发验收通过的结论。
+- **适用版本线**　`v1.x / ui-v*`（Windows GUI、WebUI、CLI）
+- **重开依据**　`3cc0bdcc` 上，另一台 Windows 机器独立初始化各通过 5/5，并发 4/5。本机独立各 100/100，并发 98/100。预置仅当前用户可用的继承旧锁时，并发仅 279/300。失败来自 CLI 写入时校验 `config.yaml.lock`，与第一轮配置目录异常分开验收。
+- **并发原因**　新锁创建后才设置受保护的 DACL，同时其他写入会重设父目录上可继承的权限。只调整新锁无法覆盖遗留锁。
+- **本轮修复**　独占配置锁与共享锁复用创建时的用户所有权和受保护 DACL。合规旧锁在原句柄上修复并复查。异常权限、重解析点及多硬链接拒绝使用。配置、WebUI 设置、迁移文件和 `.lkg` 写入只验证已有 Windows 目录，不重复下发可继承权限。保留 Unix 权限处理。
+- **本机回归**　Windows amd64、Go 1.27.0，基于 `3cc0bdcc` 的修复工作树。三入口单独各 100/100。全新目录和合法旧锁两组同进程并发，普通及 `-race` 各 500/500。三子进程同时初始化，两组各 100/100。模拟网关下的首次查询、保存与重读通过。
+- **联合回归**　根模块与桌面模块的测试、`-race` 和 `go vet` 通过。`make all`、Windows GUI 构建及 Windows、Linux、macOS 各 amd64／arm64 WebUI 交叉构建通过。清单脚本在 PowerShell 7 完成全部轮次，Windows PowerShell 5.1 每组试跑 2 轮。
+- **限制**　拒绝硬链接、目录联接、过宽权限和已有异常目录的测试通过。本机无文件符号链接创建权限，锁文件符号链接用例跳过，须在具备条件的 Windows 环境补测。
+- **异机验收**　`live_unverified`。按[Windows 并发初始化清单](../operations/cli-dev-testing.md#bl-022-windows-并发初始化)复测同一候选，分别记录子进程与三端实机结果。验收通过后再关闭。
+
+#### 第一轮目录问题（历史记录）
+
 - **实测环境**：`cli-dev`（`1728e819`），Windows 11，Go `1.27.0`，Node `v20.14.0`
 - **现象与复现流程（脱敏）**：
   1. 在 Windows 上指定一个尚不存在的全新隔离配置目录，直接启动桌面端（等价于全新 Windows 用户首次双击打开 `ipgw-gui.exe`，`%APPDATA%\ipgw-meta` 尚未创建）：
@@ -304,16 +314,8 @@
      - `internal/webui/logger.go`（L139、L264，创建 `<configDir>\logs` 时连带创建无保护 `<configDir>`）
      - `internal/webui/webconfig.go`（L236，`SaveWebConfig`）
      - *（对比：`internal/webui/history_db.go` L98–L107 已显式调用 `config.RestrictPrivateDirectory(dir)`。）*
-- **可能的解决方法**：
-  - **方案 A（严格安全边界）**：
-    1. 让只读接口 `checkDirWritable(configDir)` 在目标目录不存在时**不再创建目录**，改为检测最近一个已存在的祖先目录是否可写，彻底消除只读接口的落盘副作用；
-    2. 将 `handleDesktopOpenPath`、`logger.go`、`webconfig.go` 等所有确需写入而创建 `configDir` 的路径，统一收口到受保护私有目录创建辅助函数（Windows 同步调用 `config.RestrictPrivateDirectory`）；
-    3. 对外部预先创建的继承 DACL 目录保持拒绝、不静默改写权限，必要时优化错误提示说明修复方式。
-  - **方案 B（宽松自愈，备选）**：在方案 A 基础上，若检测到目标目录已存在但为空且属当前用户所有、仅因继承 DACL 被拒，由程序自动补设受保护 DACL（需评估符号链接与竞态安全边界）。
-- **维护者期望的解决方法（仅供参考）**：
-  - 倾向采用**方案 A（严格安全边界）**，保持既有防篡改/防重解析点安全模型。
-- **后续验证要点**：
-  - 新增 Windows 自动化回归测试：针对尚不存在的新目录构造 `webui.Server`，依次调用 `GET /api/v1/system/info` → `GET /api/v1/status` → `POST /api/v1/profiles`，验证全程无 DACL 错误且新创建的配置目录具有受保护 DACL。
+- **第一轮处理**　只读探测不创建目录。需要写入时，在创建系统调用中设置私有权限。已有异常目录拒绝写入，并提供[恢复指引](../reference/webui.md#windows-目录恢复)。
+- **入口回归**　`TestColdConfigDesktopFirstProfile` 从不存在的目录创建桌面服务，使用模拟网关依次请求 `GET /api/v1/system/info`、`GET /api/v1/status`、`POST /api/v1/profiles`，再读取首次保存的测试配置。
 
 ---
 

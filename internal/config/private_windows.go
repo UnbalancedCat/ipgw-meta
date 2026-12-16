@@ -280,6 +280,12 @@ func RestrictPrivateFile(path string, mode os.FileMode) error {
 	return restrictPrivateFile(path, mode)
 }
 
+// Reapplying an inheritable DACL can race a concurrent writer protecting a
+// legacy lock in the same directory. Only create missing directories.
+func preparePrivateWriteDirectory(dir string) error {
+	return EnsurePrivateDirectory(dir)
+}
+
 func restrictPrivateDirectory(path string) error {
 	return setCurrentUserOnlyACL(path, windows.SUB_CONTAINERS_AND_OBJECTS_INHERIT)
 }

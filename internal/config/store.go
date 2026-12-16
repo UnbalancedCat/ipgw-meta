@@ -280,13 +280,8 @@ func atomicWrite(path string, data []byte, mode os.FileMode) error {
 // intact and the last-known-good copy usable.
 func atomicWriteFile(path string, data []byte, mode os.FileMode, preserveExisting bool) error {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("create private directory: %w", err)
-	}
-	// This must happen before CreateTemp: a newly-created empty file must never
-	// spend time in a directory that still has broader-than-intended access.
-	if err := restrictPrivateDirectory(dir); err != nil {
-		return fmt.Errorf("restrict private directory permissions: %w", err)
+	if err := preparePrivateWriteDirectory(dir); err != nil {
+		return fmt.Errorf("prepare private directory: %w", err)
 	}
 	tmp, err := os.CreateTemp(dir, ".ipgw-meta-*.tmp")
 	if err != nil {

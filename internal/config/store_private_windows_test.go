@@ -4,6 +4,7 @@ package config
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -18,6 +19,153 @@ func TestStoreWindowsLockUsesProtectedCurrentUserDACL(t *testing.T) {
 	assertCurrentUserOnlyACL(t, filepath.Dir(path), true)
 	assertCurrentUserOnlyACL(t, path, false)
 	assertCurrentUserOnlyACL(t, path+".lock", false)
+}
+
+// Inspect the create result before verification could upgrade a legacy lock.
+func TestStoreWindowsLockProtectedAtCreation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config", "config.yaml")
+	if err := EnsurePrivateDirectory(filepath.Dir(path)); err != nil {
+		t.Fatal(err)
+	}
+	h, user, err := openWindowsLockHandle(path+".lock", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(h)
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, _, err := sd.Owner()
+	if err != nil || owner == nil || !owner.Equals(user) || !legacyPrivateLock(sd, user) {
+		t.Fatal("new config lock must be owned by and grant full control only to the current user")
+	}
+	if err := validateRestrictedPasswordDACL(h); err != nil {
+		t.Fatalf("new lock before verification: %v", err)
+	}
+}
+
+func testWindowsDACL(t *testing.T, path string) string {
+	t.Helper()
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sd.String()
+}
+
+func TestStoreWindowsLockLegacyReuse(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config", "config.yaml")
+	if err := EnsurePrivateDirectory(filepath.Dir(path)); err != nil {
+		t.Fatal(err)
+	}
+	lock := path + ".lock"
+	if err := os.WriteFile(lock, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inherited := testWindowsDACL(t, lock)
+	store := &Store{Path: path}
+	if err := store.Save(Default()); err != nil {
+		t.Fatal(err)
+	}
+	assertCurrentUserOnlyACL(t, lock, false)
+	protected := testWindowsDACL(t, lock)
+	if protected == inherited {
+		t.Fatal("expected legacy lock to be upgraded in place")
+	}
+	if err := store.Save(Default()); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(lock)
+	if err != nil || !os.SameFile(before, after) || protected != testWindowsDACL(t, lock) {
+		t.Fatal("lock replaced or permissions changed on reuse")
+	}
+	if _, ok, err := store.Load(); err != nil || !ok {
+		t.Fatalf("read after reuse: found=%v err=%v", ok, err)
+	}
+}
+
+func TestStoreWindowsLockRejectsUnsafeFiles(t *testing.T) {
+	for _, kind := range []string{"broad", "hardlink"} {
+		t.Run(kind, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "config")
+			if err := EnsurePrivateDirectory(dir); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "config.yaml")
+			lock := path + ".lock"
+			if err := os.WriteFile(lock, []byte("unchanged"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if kind == "broad" {
+				setWindowsTestDACLWithWorld(t, lock)
+			} else if err := os.Link(lock, filepath.Join(dir, "other")); err != nil {
+				t.Skipf("hard links unavailable: %v", err)
+			}
+			before := testWindowsDACL(t, lock)
+			if err := (&Store{Path: path}).Save(Default()); err == nil {
+				t.Fatal("accepted an unsafe lock")
+			}
+			data, err := os.ReadFile(lock)
+			if err != nil || string(data) != "unchanged" || before != testWindowsDACL(t, lock) {
+				t.Fatal("rejected lock was modified")
+			}
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatal("published config after rejecting the lock")
+			}
+		})
+	}
+}
+
+func TestPrivateWritesWindowsPreserveDirectory(t *testing.T) {
+	for _, kind := range []string{"existing", "inherited", "broad"} {
+		t.Run(kind, func(t *testing.T) {
+			base := filepath.Join(t.TempDir(), "base")
+			if err := EnsurePrivateDirectory(base); err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(base, "config")
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			switch kind {
+			case "existing":
+				// A valid directory with file-only inheritance. Reapplying
+				// the normal directory ACL would also add container inheritance.
+				if err := setCurrentUserOnlyACL(dir, windows.OBJECT_INHERIT_ACE); err != nil {
+					t.Fatal(err)
+				}
+			case "broad":
+				setWindowsTestDACLWithWorld(t, dir)
+			}
+			before := testWindowsDACL(t, dir)
+			path := filepath.Join(dir, "state")
+			for _, write := range []func() error{
+				func() error { return WritePrivateFile(path, []byte("first")) },
+				func() error { return WritePrivateFile(path, []byte("next")) },
+				func() error { return writeExclusiveMigrationFile(path+".pending", nil) },
+			} {
+				if err := write(); (err == nil) != (kind == "existing") {
+					t.Fatalf("unexpected write result: %v", err)
+				}
+				if before != testWindowsDACL(t, dir) {
+					t.Fatal("private write changed the parent DACL")
+				}
+			}
+			if kind == "existing" {
+				for _, name := range []string{path, path + ".lkg", path + ".pending"} {
+					assertCurrentUserOnlyACL(t, name, false)
+				}
+				assertFileValue(t, path+".lkg", "first")
+			} else if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+				t.Fatal("wrote to an invalid directory")
+			}
+		})
+	}
 }
 
 func TestStoreLoadWindowsRejectsConfigReparsePoint(t *testing.T) {
@@ -93,6 +241,33 @@ func TestStoreLoadWindowsRejectsUntrustedConfigDACL(t *testing.T) {
 	}
 	if err := store.Save(Default()); err == nil {
 		t.Fatal("Save() replaced a config with an untrusted DACL")
+	}
+}
+
+// Directory junctions also work on Windows without file symlink privileges.
+func TestStoreWindowsLockRejectsJunction(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "config")
+	target := filepath.Join(dir, "target")
+	if err := EnsurePrivateDirectory(target); err != nil {
+		t.Fatal(err)
+	}
+	// Keep paths supplied to cmd constant, even if TEMP contains shell characters.
+	cmd := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", "config.yaml.lock", "target")
+	cmd.Dir = dir
+	if err := cmd.Run(); err != nil {
+		t.Skipf("directory junctions unavailable: %v", err)
+	}
+	path := filepath.Join(dir, "config.yaml")
+	link := path + ".lock"
+	if err := validateRestrictedWindowsParents([]string{link}); err == nil {
+		t.Fatal("accepted a junction as a config parent")
+	}
+	before := testWindowsDACL(t, target)
+	if err := (&Store{Path: path}).Save(Default()); err == nil {
+		t.Fatal("accepted a junction as a lock")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) || before != testWindowsDACL(t, target) {
+		t.Fatal("published config or changed the junction target")
 	}
 }
 
