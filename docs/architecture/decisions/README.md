@@ -50,5 +50,6 @@ revision: 2026-12-01
 | [ADR-0036](ADR-0036-ui-background-authorization.md) | accepted | UI 本机凭据用途与后台任务授权 |
 | [ADR-0037](ADR-0037-local-state-recovery.md) | accepted | 本机授权恢复与历史存储隔离 |
 | [ADR-0038](ADR-0038-history-window-recovery.md) | accepted | 存储恢复时保留各窗口临时记录，独立校验后台任务 |
+| [ADR-0039](ADR-0039-first-run-and-consent.md) | accepted | 私有目录首次运行、凭据替换、单次补齐和升级认领 |
 
 新增或改变公共行为时新建 ADR，不改写已接受 ADR 的历史结论；被替代的记录标为 `superseded` 并链接后继记录。

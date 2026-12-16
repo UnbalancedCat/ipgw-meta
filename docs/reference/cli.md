@@ -178,7 +178,7 @@ file provider 的路径应使用绝对路径。迁移命令强制绝对路径；
 `profile edit NAME` 要求至少传入一个修改参数。编辑 username、绑定 IP、切换策略或默认扫码渠道时保留原凭据引用。`--clear-bind-ip` 与 `--clear-qr-provider` 可分别清空对应字段，不可与对应设置参数同时使用。`--default` 同时把该 profile 设为默认。`--switch refuse|logout-current` 只写入后续登录使用的切换策略。
 
 - 切换到 `env` 或 `file` 时必须提供 `--credential-ref`，分别填写环境变量名或凭据文件路径。切换到 `prompt` 时省略引用，原引用会被清空。这些修改只写配置。
-- `--rotate-credential` 只适用于编辑后使用 `keyring` 的 profile。轮换、切换至 `keyring` 或更换 keyring 引用均要求在人类 TTY 隐藏输入新凭据。默认生成新引用，也可显式提供未使用的 `--credential-ref`。新项写入并回读验证后才原子提交配置。若原凭据存于 keyring，提交成功后会尝试清理旧项。切换出 keyring 时旧项仍由用户管理。
+- `--rotate-credential` 只适用于编辑后使用 `keyring` 的 profile。轮换、切换至 `keyring` 或更换 keyring 引用均要求在人类 TTY 隐藏输入新凭据。默认生成新引用，也可显式提供未使用的 `--credential-ref`。新项写入并回读验证后才原子提交配置。若原凭据存于 keyring，提交成功后仅在本配置文件内确认没有其他引用时尝试清理旧项。切换出 keyring 时旧项仍由用户管理。
 
 ### 迁移旧配置
 

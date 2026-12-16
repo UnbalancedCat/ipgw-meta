@@ -290,8 +290,7 @@ jobs:
         run: |
           set -euo pipefail
           VER="${GITHUB_REF_NAME#ui-v}"
-          sed -e "s|__TAG__|${GITHUB_REF_NAME}|g" -e "s|__VER__|${VER}|g" \
-            .github/release-notes/ui-release.md.tmpl > release-assets/NOTES.md
+          python3 scripts/render-ui-notes.py "$GITHUB_REF_NAME" > release-assets/NOTES.md
           EXTRA_FLAGS=()
           if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
             EXTRA_FLAGS+=(--prerelease)

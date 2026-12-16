@@ -83,7 +83,7 @@ test("plain LAN login explains disabled secrets and the profile form asks for fr
   const props = { open: true, mode: "password", canSaveSecret: false };
   assert.match(render(Login, props), /HTTPS 或本机回环地址/);
   const blocked = render(Login, { ...props, allowModeSwitch: true });
-  assert.equal(blocked.match(/<button[^>]+disabled=""[^>]+disabled:opacity-50[^>]*>(账密|Key)<\/button>/g)?.length, 2);
+  assert.equal(blocked.match(/<button[^>]+disabled=""[^>]+disabled:opacity-50[^>]*>(密码|IPGW Key)<\/button>/g)?.length, 2);
   assert.match(blocked, /<input[^>]*disabled:opacity-50[^>]*disabled=""/);
   assert.doesNotMatch(render(Login, { ...props, canSaveSecret: true }), /HTTPS 或本机回环地址/);
   const Edit = await component("ProfileEditDialog");
@@ -203,4 +203,20 @@ test("partial records depend on list coverage even when charts are collapsed", a
   assert.doesNotMatch(renderList({complete:true}), /部分记录/);
   assert.doesNotMatch(renderList(undefined), /部分记录/);
   assert.match(renderList(undefined), /min-width:7ch/);
+});
+
+test("local notes include all groups and previews do not request release history", async () => {
+  const Modal = await component("WhatsNewModal");
+  const view = (preview, configured = false) => render(Modal, { open: true, configured, preview,
+    changelog: {mode: "existing", current_version:"ui-v0.2.0-beta", releases:[]},
+    onSettings: () => {}, onLoadAll: () => {}, onClose: () => {} });
+  const live = view(undefined);
+  for (const group of ["本版新内容", "登录与账号", "自动重连", "套餐与账单", "修复与兼容", "1,000,000,000", "查看历史版本", "前往设置"]) {
+    assert.ok(live.includes(group), group);
+  }
+  assert.doesNotMatch(view(undefined, true), /前往设置/);
+  assert.match(view("fresh"), /校园网未连接/);
+  assert.match(view("billing"), /保存和同步账单历史/);
+  assert.match(view("upgrade"), /修复与兼容/);
+  for (const mode of ["fresh","billing","upgrade"]) assert.doesNotMatch(view(mode), /查看历史版本/);
 });

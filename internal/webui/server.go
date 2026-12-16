@@ -67,6 +67,7 @@ type Options struct {
 type Server struct {
 	bg             *backgroundAuth
 	previewClaimed atomic.Bool
+	introduction   introLease
 	archive        archive
 	history        historyManager
 	trendKey       string

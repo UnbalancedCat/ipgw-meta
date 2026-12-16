@@ -260,7 +260,7 @@ func (historyLimit) Error() string             { return "rate limited" }
 func (historyLimit) RetryAfter() time.Duration { return 2 * time.Hour }
 
 func TestHistoryInitialGrantWhilePulling(t *testing.T) {
-	for _, outcome := range []string{"done", "other_window", "throttled", "rejected", "disable", "remove"} {
+	for _, outcome := range []string{"done", "other_window", "backfill", "throttled", "rejected", "disable", "remove"} {
 		t.Run(outcome, func(t *testing.T) {
 			s, _, g, grant := historyDesktopFixture(t)
 			g.manual, g.release = make(chan struct{}), make(chan struct{})
@@ -292,6 +292,7 @@ func TestHistoryInitialGrantWhilePulling(t *testing.T) {
 				t.Fatal("manual query did not start")
 			}
 			grant.Months = map[string]int{"usage": 0, "daily": 12}
+			grant.BackfillOnce = outcome == "backfill" || outcome == "disable" || outcome == "remove"
 			x = applyHistoryGrant(t, s, grant, nil)
 			s.kickHistory(x.ID)
 			if !x.Policy.WaitingManual || x.Count != 1 || g.opened.Load() != 1 {
@@ -310,6 +311,10 @@ func TestHistoryInitialGrantWhilePulling(t *testing.T) {
 				t.Fatal("pending state not cleared")
 			}
 			switch outcome {
+			case "backfill":
+				if x.Policy.Backfill != "" || !s.historyJobs("test")[x.ID].Backfill || g.opened.Load() != 2 {
+					t.Fatal("manual pull should be followed by a single backfill login")
+				}
 			case "done", "other_window":
 				if x.Count != 29 || g.opened.Load() != 2 || x.Policy.Next <= time.Now().Unix() {
 					t.Fatal("expected one follow-up incremental sync", x.Count, g.opened.Load())
@@ -439,5 +444,31 @@ func TestHistoryLegacyConsentOnlyAtUpgrade(t *testing.T) {
 	other.reconcileHistory()
 	if q := activeHistory(t, other).Policy; q.authority != "" || q.PauseReason != "reauthorize" {
 		t.Fatal("accepted restored legacy policy")
+	}
+}
+
+func TestBackfillCanceledDuringAuthentication(t *testing.T) {
+	s, _, g, req := historyDesktopFixture(t)
+	req.Months = map[string]int{"usage": 0}
+	req.BackfillOnce = true
+	g.manual, g.release = make(chan struct{}), make(chan struct{})
+	x := applyHistoryGrant(t, s, req, nil)
+	s.kickHistory(x.ID)
+	select {
+	case <-g.manual:
+	case <-time.After(4 * time.Second):
+		t.Fatal("did not start")
+	}
+	s.stopHistory(x.ID)
+	close(g.release)
+	s.history.wg.Wait()
+	latest := activeHistory(t, s)
+	if latest.Policy.Backfill != "incomplete" || len(s.history.backfills) > 0 {
+		t.Fatal("cancellation must consume intent")
+	}
+	s.kickHistory(x.ID)
+	s.history.wg.Wait()
+	if s.historyJobs("test")[x.ID].Backfill {
+		t.Fatal("canceled intent replayed")
 	}
 }

@@ -158,12 +158,6 @@ function Editor({
   const [months, set] = useState<Retention>({ ...p.months });
   const [hours, setHours] = useState(p.hours);
   const [chosen, select] = useState(p.profile);
-  useEffect(() => {
-    if (addedSource && sources.some(v=>v.name===addedSource)) {
-      select(addedSource);
-      onSourceSelected?.();
-    }
-  }, [addedSource, profiles, x.profiles]);
   const source = sources.find((v) => v.name === chosen) ?? sources[0];
   const reauthorize =
     !!p.pause &&
@@ -347,6 +341,19 @@ function Editor({
       });
     });
   }
+  // Returning from "添加同步配置" resumes the confirmation only. Nothing is
+  // granted until the user explicitly submits it.
+  const resumed = useRef("");
+  useEffect(() => {
+    if (!addedSource) { resumed.current = ""; return; }
+    if (addedSource === resumed.current || locked || remote || p.archived) return;
+    if (!sources.some(v => v.name === addedSource)) return;
+    if (chosen !== addedSource) { select(addedSource); return; }
+    resumed.current = addedSource;
+    onSourceSelected?.();
+    schedule(true);
+  }, [addedSource, chosen, profiles, x.profiles, remote, p.archived, locked]);
+
   function exportArchive() {
     ask({
       exportOnly: true,
@@ -673,7 +680,7 @@ function Editor({
             请添加使用{supported}的统一身份认证密码配置。
           </p>
           <p className="text-muted-foreground">
-            原配置保持不变。保存后，返回此处{p.pause ? "选择新配置并点击「重新授权」" : "开启自动同步"}。
+            原配置保持不变。保存后请核对同步范围，确认后才会开启。
             {!saved && "届时可一并开启推荐的全部持久保存项，也可自行选择。"}
           </p>
           <div className={row + " justify-end"}>

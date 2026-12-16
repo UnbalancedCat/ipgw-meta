@@ -62,6 +62,7 @@ func (p Preferences) normalized() Preferences {
 // UIState is persisted as webui-state.json alongside config.yaml.
 // It MUST NEVER contain passwords, Gateway Keys, phone numbers, cookies, or tickets.
 type UIState struct {
+	BillingIntroPending    bool            `json:"billing_intro_pending,omitempty"`
 	PausedKeepAliveRuleIDs []string        `json:"paused_keepalive_rule_ids,omitempty"`
 	Preferences            Preferences     `json:"preferences"`
 	KeepAliveRules         []KeepAliveRule `json:"keepalive_rules,omitempty"`
@@ -77,7 +78,8 @@ func DefaultUIState() UIState {
 }
 
 type StateStore struct {
-	path string
+	loadErr error
+	path    string
 
 	mu    sync.RWMutex
 	state UIState
@@ -89,7 +91,7 @@ func NewStateStore(baseDir string) *StateStore {
 	}
 	if baseDir != "" {
 		s.path = filepath.Join(baseDir, "webui-state.json")
-		_ = s.loadFromDisk()
+		s.loadErr = s.loadFromDisk()
 	}
 	return s
 }
@@ -122,6 +124,9 @@ func (s *StateStore) loadFromDisk() error {
 }
 
 func (s *StateStore) saveLocked() error {
+	if s.loadErr != nil {
+		return s.loadErr
+	}
 	if s.path == "" {
 		return nil
 	}
@@ -244,10 +249,24 @@ func (s *StateStore) LastSeenVersion() string {
 }
 
 func (s *StateStore) SetLastSeenVersion(ver string) error {
-	ver = strings.TrimSpace(ver)
+	return s.setIntroduction(strings.TrimSpace(ver), false)
+}
+
+func (s *StateStore) setIntroduction(version string, billing bool) error {
 	s.mu.Lock()
-	s.state.LastSeenVersion = ver
-	err := s.saveLocked()
-	s.mu.Unlock()
-	return err
+	defer s.mu.Unlock()
+	previous := s.state
+	s.state.LastSeenVersion = version
+	s.state.BillingIntroPending = billing
+	if err := s.saveLocked(); err != nil {
+		s.state = previous
+		return err
+	}
+	return nil
+}
+
+func (s *StateStore) billingPending() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.state.BillingIntroPending
 }

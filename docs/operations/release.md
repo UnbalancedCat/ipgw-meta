@@ -26,7 +26,7 @@ native-install       (六平台原生安装与回滚覆盖：三平台完整套�
 
 发布说明提醒用户，网络流量改为十进制换算，旧版约 17.23 GB 的显示值可能变为 18.50 GB，原始字节未改变。明确触发全部规则的请求体变更、默认不保存历史以及共享实例的可见范围。
 
-当前已发布 CLI [`v1.8.2`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.2) 与 UI [`ui-v0.1.16-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.16-beta)，本轮 UI 公开目标为 `ui-v0.2.0-beta`，当前内部验证使用协议内核 `v1.9.2`。两条发布线可独立或从同一已验收提交打标。
+当前已发布 CLI [`v1.8.2`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.2) 与 UI [`ui-v0.1.16-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.16-beta)，本轮 UI 公开目标为 `ui-v0.2.0-beta`，当前内部验证使用协议内核 `v1.9.3`。两条发布线可独立或从同一已验收提交打标。
 
 ## CLI / SDK 发布包
 
@@ -59,3 +59,7 @@ git push origin v1.8.0
 
 - **GitHub Release `ui-v*`**。`.github/workflows/release-gui.yml` 共用一份构建后的前端，打包桌面 GUI、独立 `ipgw-web`、UI 安装脚本及 `SHA256SUMS`。带预发布后缀的 tag 发布为 GitHub prerelease，例如 [`ui-v0.1.16-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.16-beta)。
 - **Docker `linux/amd64` / `linux/arm64`**。`.github/workflows/release-web-docker.yml` 在 `ui-v*` tag 推送时构建镜像，并发布到 GHCR `ghcr.io/unbalancedcat/ipgw-meta/ipgw-web` 及已配置发布凭据时的 Docker Hub `unbalancedcat/ipgw-meta`。预发布 tag 去掉 `ui-v` 前缀后用作固定镜像 tag（例如 `0.1.16-beta`），同时更新 `beta`。正式发布更新完整版本、次版本和 `latest`。镜像还带有 `sha-<短提交>`，无发布 tag 的手动构建使用 `edge`。手动重发时应选择与输入 `release_tag` 对应的运行 ref。见 [Docker 部署说明](../dockerhub.md)。
+
+## UI 离线更新说明校验
+
+本轮正式 UI 目标为 `ui-v0.2.0-beta`。维护 `web/src/release-notes.md` 的四组正文，客户端构建直接内置。发布流程通过 `scripts/render-ui-notes.py` 将同一文件填入 `.github/release-notes/ui-release.md.tmpl`。本地可以执行 `python -X utf8 scripts/render-ui-notes.py ui-v0.2.0-beta` 预览结果。模板标记不唯一、目标版本或内核版本不匹配时停止。后续变更发布目标时同步核对 `internal/webui/version.go`、工作流和版本测试。内部开发号不打标签。

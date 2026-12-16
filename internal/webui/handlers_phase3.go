@@ -489,6 +489,11 @@ type ReleaseNoteItem struct {
 }
 
 type ChangelogResponse struct {
+	Deferred           bool              `json:"deferred,omitempty"`
+	Mode               string            `json:"mode,omitempty"`
+	Claim              string            `json:"claim,omitempty"`
+	Claimed            bool              `json:"claimed_elsewhere,omitempty"`
+	BillingIntro       bool              `json:"billing_intro,omitempty"`
 	CurrentVersion     string            `json:"current_version"`
 	LastSeenVersion    string            `json:"last_seen_version,omitempty"`
 	ShouldShowWhatsNew bool              `json:"should_show_whats_new"`
@@ -498,10 +503,18 @@ type ChangelogResponse struct {
 
 // Desktop has a new server per process. A WebUI document claims its own preview.
 func (s *Server) handleDevPreview(w http.ResponseWriter, _ *http.Request) {
+	if s.stateStore.loadErr != nil {
+		writeErrorJSON(w, 500, "intro_unavailable", "请检查本机界面状态文件", false)
+		return
+	}
 	pref := s.stateStore.Preferences()
 	show := !isTrackableReleaseVersion(s.opts.Version) && (pref.DevHistoryPreview == nil || *pref.DevHistoryPreview)
+	if show && !s.introVisible() {
+		writeOKJSON(w, http.StatusOK, map[string]bool{"show": false, "deferred": true})
+		return
+	}
 	if s.opts.Window != nil {
-		show = show && pref.WindowMode != "mini" && s.previewClaimed.CompareAndSwap(false, true)
+		show = show && s.previewClaimed.CompareAndSwap(false, true)
 	}
 	writeOKJSON(w, http.StatusOK, map[string]bool{"show": show})
 }
@@ -523,13 +536,17 @@ func (s *Server) handleUpdateChangelog(w http.ResponseWriter, r *http.Request) {
 	onlyCheck := strings.TrimSpace(r.URL.Query().Get("only_check")) == "1"
 
 	historyIntro := isHistoryIntro(currentVersion)
+	if onlyCheck && (r.URL.Query().Get("local") == "1" || historyIntro) {
+		s.checkIntroduction(w, r, currentVersion)
+		return
+	}
 	shouldShow := false
 	if isTrackableReleaseVersion(currentVersion) {
-		if lastSeen == "" && !historyIntro {
+		if lastSeen == "" && onlyCheck {
 			// Fresh install: silently record current version without interrupting the user.
 			_ = s.stateStore.SetLastSeenVersion(currentVersion)
 			lastSeen = currentVersion
-		} else if lastSeen != currentVersion {
+		} else if newerUI(currentVersion, lastSeen) {
 			shouldShow = true
 		}
 	}
@@ -802,19 +819,6 @@ func truncateRunes(s string, maxRunes int) string {
 		return s
 	}
 	return strings.TrimSpace(string(runes[:maxRunes])) + "\n…"
-}
-
-func (s *Server) handleUpdateChangelogSeen(w http.ResponseWriter, _ *http.Request) {
-	currentVersion := strings.TrimSpace(s.opts.Version)
-	if isTrackableReleaseVersion(currentVersion) {
-		if err := s.stateStore.SetLastSeenVersion(currentVersion); err != nil {
-			writeErrorJSON(w, http.StatusInternalServerError, "internal", "failed to persist seen version", false)
-			return
-		}
-	}
-	writeOKJSON(w, http.StatusOK, map[string]any{
-		"last_seen_version": s.stateStore.LastSeenVersion(),
-	})
 }
 
 func fetchUIChangelog(ctx context.Context, rawURL string, limit int) ([]ReleaseNoteItem, error) {

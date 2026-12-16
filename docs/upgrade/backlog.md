@@ -35,6 +35,17 @@
 | `BL-019` | `待处理` | UI / SDK | 低 | 评估 WebUI 独立模块和按账号读取历史的性能收益 | 2026-12-15 |
 | `BL-020` | `搁置` | CLI | 低 | 评估 TLS / HTTP 阶段合成地址提示和多目标只读诊断 | 2026-12-15 |
 | `BL-021` | `搁置` | UI | 低 | 评估 Gateway Key 自动重连的独立授权和交互 | 2026-12-15 |
+| `BL-022` | `已处理` | `ui-v*`（Windows Desktop GUI / WebUI） | 高 | Windows 全新配置目录首次启动 GUI/WebUI，裸 `os.MkdirAll` 污染目录 DACL 导致永久探测异常 | 2026-12-16 |
+| `BL-023` | `已处理` | `v1.x / ui-v*`（SDK / WebUI） | 高 | `:8800` 单字母流量单位（如 `G`）与 ZIP 导入校验白名单不匹配导致真实导出包无法导入 | 2026-12-16 |
+| `BL-024` | `已处理` | `ui-v*`（Desktop GUI / WebUI） | 中 | `.ip-menu` 下拉菜单禁用项缺少禁用态视觉区分且悬停仍高亮（如「导入 ZIP」） | 2026-12-16 |
+| `BL-025` | `已处理` | `ui-v*`（WebUI） | 中 | 独立 WebUI「配置自动同步」弹窗未说明已有 `keyring` 配置受限于非 Windows 桌面环境 | 2026-12-16 |
+| `BL-026` | `已处理` | `ui-v*`（Desktop GUI / WebUI） | 中 | 首次开启自动同步仅拉 5 页明细与全年热力图观感落差（补未拉全提示 + 可选首次全量拉取） | 2026-12-16 |
+| `BL-027` | `已处理` | `ui-v*`（Desktop GUI / WebUI） | 中 | 新增账号配置「凭据用途」默认选 `CAS 密码` 并优化 `keyring`/`file` 引用与密码双留空提示 | 2026-12-16 |
+| `BL-028` | `已处理` | `ui-v*`（Desktop GUI / WebUI） | 低 | 自动同步设置栏将 `每 - xx 小时 +` 置于配置下拉框之前，消除名称长度变化导致的控件位移 | 2026-12-16 |
+| `BL-029` | `已处理` | `ui-v*`（Desktop GUI / WebUI） | 低 | 日期选择器 `.ip-calendar` 整体偏宽，单个日期格呈近 2:1 扁宽矩形 | 2026-12-16 |
+| `BL-030` | `已处理` | `ui-v*`（Desktop GUI / WebUI） | 低 | 历史明细分页器 `上一页 1 / 30 下一页` 缺少固定最小宽度与等宽数字，翻页时「上一页」轻微位移 | 2026-12-16 |
+| `BL-031` | `已处理` | CLI / UI | 中 | 凭据帮助、首次账号设置、默认接替与共享引用保护 | 2026-12-16 |
+| `BL-032` | `已处理` | UI | 中 | 内置完整更新说明、首装引导及多窗口展示互斥 | 2026-12-16 |
 
 ---
 
@@ -263,3 +274,202 @@
 ### `BL-021` 网关 Key 自动重连
 
 本轮 UI 自动重连只允许使用密码。后续按认证方式分别设计规则与换号确认，保留 Key 不能用于账单同步的边界。
+
+---
+
+### `BL-022` Windows 全新配置目录首次启动 GUI/WebUI，裸 `os.MkdirAll` 污染目录 DACL 导致永久探测异常
+
+- **状态**　`已处理`。统一私有目录初始化、只读探测和恢复指引。内部验证 `1.9.3 / 0.1.20-beta`，异机验收 `live_unverified`。
+- **适用版本线**：`ui-v*`（Windows Desktop GUI / WebUI）
+- **实测环境**：`cli-dev`（`1728e819`），Windows 11，Go `1.27.0`，Node `v20.14.0`
+- **现象与复现流程（脱敏）**：
+  1. 在 Windows 上指定一个尚不存在的全新隔离配置目录，直接启动桌面端（等价于全新 Windows 用户首次双击打开 `ipgw-gui.exe`，`%APPDATA%\ipgw-meta` 尚未创建）：
+     ```powershell
+     $guiDir = Join-Path ([IO.Path]::GetTempPath()) ("ipgw-gui-" + [guid]::NewGuid().ToString("N"))
+     $guiCfg = Join-Path $guiDir "cfg\config.yaml"
+     & .\build\cli-dev\ipgw-gui.exe --config $guiCfg --show
+     ```
+  2. 窗口打开后，首页状态立即显示红色「探测异常」与黄色告警横幅：`open config: config directory DACL is inherited; require a protected DACL`。
+  3. 点击「刷新状态」或尝试在界面内新建账号配置均无法恢复。
+  4. **对比对照**：若先通过 CLI 运行 `ipgw-meta.exe --config $guiCfg profile add ...` 让 `config.Store` 率先以受保护 DACL 建好 `cfg\` 目录，再启动 `ipgw-gui.exe`，则一切正常。
+- **根因定位**：
+  1. **首要触发点**：前端首屏加载时并发请求 `GET /api/v1/system/info` 与 `GET /api/v1/status`。[`internal/webui/handlers_phase6.go`](../../internal/webui/handlers_phase6.go) 中的 `handleSystemInfo`（L106）调用 `checkDirWritable(configDir)`（L56–L71），在 `configDir` 尚不存在时直接执行裸 `os.MkdirAll(dir, 0o700)`（L60）。
+  2. Windows 下 `os.MkdirAll` 忽略 Unix 权限位 `0o700`，创建出的 `cfg\` 带有继承 DACL（`SE_DACL_PROTECTED == 0`），且未调用 `config.RestrictPrivateDirectory`。
+  3. 随后的 `store.Load()` / `ensureWindowsStoreDirectory`（[`internal/config/store_private_windows.go`](../../internal/config/store_private_windows.go) L61–L116）见 `cfg\` 已存在（`created == false`），既不会补加受保护 DACL，又因 `validateWindowsStoreDirectoryDACL` 拒绝继承 DACL 而永久报错。
+  4. **排查出的另外 3 处同类隐患**（在全新 Windows 配置目录下同样可能以裸 `os.MkdirAll` 建出无保护父目录）：
+     - `internal/webui/handlers_phase6.go`（L150，`handleDesktopOpenPath`）
+     - `internal/webui/logger.go`（L139、L264，创建 `<configDir>\logs` 时连带创建无保护 `<configDir>`）
+     - `internal/webui/webconfig.go`（L236，`SaveWebConfig`）
+     - *（对比：`internal/webui/history_db.go` L98–L107 已显式调用 `config.RestrictPrivateDirectory(dir)`。）*
+- **可能的解决方法**：
+  - **方案 A（严格安全边界）**：
+    1. 让只读接口 `checkDirWritable(configDir)` 在目标目录不存在时**不再创建目录**，改为检测最近一个已存在的祖先目录是否可写，彻底消除只读接口的落盘副作用；
+    2. 将 `handleDesktopOpenPath`、`logger.go`、`webconfig.go` 等所有确需写入而创建 `configDir` 的路径，统一收口到受保护私有目录创建辅助函数（Windows 同步调用 `config.RestrictPrivateDirectory`）；
+    3. 对外部预先创建的继承 DACL 目录保持拒绝、不静默改写权限，必要时优化错误提示说明修复方式。
+  - **方案 B（宽松自愈，备选）**：在方案 A 基础上，若检测到目标目录已存在但为空且属当前用户所有、仅因继承 DACL 被拒，由程序自动补设受保护 DACL（需评估符号链接与竞态安全边界）。
+- **维护者期望的解决方法（仅供参考）**：
+  - 倾向采用**方案 A（严格安全边界）**，保持既有防篡改/防重解析点安全模型。
+- **后续验证要点**：
+  - 新增 Windows 自动化回归测试：针对尚不存在的新目录构造 `webui.Server`，依次调用 `GET /api/v1/system/info` → `GET /api/v1/status` → `POST /api/v1/profiles`，验证全程无 DACL 错误且新创建的配置目录具有受保护 DACL。
+
+---
+
+### `BL-023` `:8800` 单字母流量单位（如 `G`）与 ZIP 导入校验白名单不匹配导致真实导出包无法导入
+
+- **状态**　`已处理`。规范旧库及 ZIP 流量单位并保护原始数值。内部验证 `1.9.3 / 0.1.20-beta`，异机验收 `live_unverified`。
+- **适用版本线**：`v1.x / ui-v*`（SDK / WebUI）
+- **实测环境**：`cli-dev`（`1728e819`），Windows 11，独立 `ipgw-web.exe`，真实校园网 `:8800` 自助服务数据
+- **现象与复现流程（脱敏）**：
+  1. 用 CLI 初始化全新隔离配置 `<TEMP_DIR>\cfg\config.yaml`，添加使用受限文件（`file`）凭据的测试账号 `<TEST_USER>`，启动 `ipgw-web.exe --config <TEMP_DIR>\cfg\config.yaml --listen 127.0.0.1:19238`。
+  2. 在浏览器并排打开标签页 A 与标签页 B，将凭据用途设为 `CAS 密码`，确认「设置与安全 → 账单与历史」中「持久保存」保持关闭（`0 / 5`）。
+  3. 仅在标签页 A 进入「套餐与账单」，点击「刷新最新」拉取「上网明细与每日流量」（同步过程中后端会先采集并写入一条 `:8800` 套餐快照 `snapshots`）。验证标签页 B 看不到标签页 A 的临时记录（多窗口隔离通过）。
+  4. 仅在标签页 B 进入「结算账单」，点击「刷新最新」拉取「结算账单」（同样附带一条 `:8800` 套餐快照）。验证双窗口互不串数据。
+  5. 在标签页 A 与标签页 B 分别通过「管理数据 → 导出 ZIP」导出 `A.zip` 与 `B.zip`（均成功）。刷新标签页 B 验证未开启保存时临时数据不落盘（通过）。
+  6. 在标签页 A 开启「持久保存（全部 5 项）」并点击「应用更改」，确认本窗口临时记录被纳入本地库。
+  7. 在标签页 A 点击「管理数据 → 导入 ZIP」，先后选择刚刚导出的 `A.zip` 与 `B.zip`：
+     - **预期**：`A.zip` 预览显示新增 0 条、全部识别为重复；`B.zip` 预览显示增量新增结算账单条数。
+     - **实际**：导入 `A.zip` 与 `B.zip` **均立即报错** `请检查账号、数据类型、保存设置或同步来源`（HTTP 400 `invalid_argument`）。
+- **根因定位**：
+  1. 东北大学 `:8800/home` 实际返回的套餐已用流量使用单字母单位（如 `12.34G`，亦见 [`internal/dashboard/dashboard_test.go`](../../internal/dashboard/dashboard_test.go) L27 夹具）。
+  2. [`internal/dashboard/home.go`](../../internal/dashboard/home.go)（L23、L218–L228）中的 `trafficValueRE` 允许 `|b|bytes?|k|kb|kib|m|mb|mib|g|gb|gib|t|tb|tib`，并将正则捕获组 `parts[2]` 原样赋给 `PackageInfo.TrafficUnit` → [`traffic_snapshot.go`](../../traffic_snapshot.go) L49 `ipgw.TrafficSnapshot.DisplayUnit` → [`internal/webui/history_records.go`](../../internal/webui/history_records.go) L162 `historyRow.Unit`，原样导出至 `records.ndjson`。
+  3. [`internal/webui/history_transfer.go`](../../internal/webui/history_transfer.go)（L297–L301）中的 `validTransferFields` 对 `snapshots` 仅允许 `"", "B", "KB", "MB", "GB", "TB", "KIB", "MIB", "GIB", "TIB"`，**遗漏了 `"K" / "M" / "G" / "T" / "BYTE" / "BYTES"`**。
+  4. 因此所有包含真实 `:8800` 套餐快照的导出 ZIP 在导入校验阶段 100% 返回 `errParams`（既有自动化测试仅使用合成 `"GB"` 或 `""`，未能命中）。
+- **可能的解决方法**：
+  - **方案 A（源头规范化）**：在 `internal/dashboard/home.go` 解析时即把 `TrafficUnit` 规范化为统一标准集合（`"" / "b" / "byte" / "bytes" → "B"`、`k / kb → "KB"`、`m / mb → "MB"`、`g / gb → "GB"`、`t / tb → "TB"`、`kib → "KiB"`、`mib → "MiB"`、`gib → "GiB"`、`tib → "TiB"`），并让 `history_transfer.go` 复用同一套标准单位集合校验。需同步核查并更新公开 SDK `ipgw.TrafficSnapshot.DisplayUnit` 的相关单测与参考文档。
+  - **方案 B（仅放宽导入白名单）**：保持抓取侧原始单位不变，将 `validTransferFields` 白名单补齐为与 `trafficValueRE` 一致（增加 `K/M/G/T/BYTE/BYTES`）。
+  - **方案 C（源头规范化 + 导入向后兼容）**：源头按方案 A 规范化，同时评估 `validTransferFields` 是否额外兼容单字母单位（可读取历史内测包）。
+- **维护者期望的解决方法（仅供参考）**：
+  - 鉴于带历史导入导出功能的版本尚未公开发布，倾向采用**方案 A（源头规范化）**，同时在实现时确认 `ipgw.TrafficSnapshot.DisplayUnit` 的文档、单测与导入校验保持单一来源对齐。
+- **后续验证要点**：
+  - 补充使用真实 `:8800` 单字母格式（如 `12.34G`、`512M`、`1024K`）的端到端测试：`ParseHome` → `TrafficSnapshot` → `packageRow` → 导出 ZIP → 导入预览与去重提交；并复测 1.8.4 多窗口导出 `A.zip`/`B.zip` 互相导入。
+
+---
+
+### `BL-024` `.ip-menu` 下拉菜单禁用项缺少禁用态视觉区分且悬停仍高亮（如「导入 ZIP」）
+
+- **状态**　`已处理`。统一菜单禁用样式。内部验证 `1.9.3 / 0.1.20-beta`，异机验收 `live_unverified`。
+- **适用版本线**：`ui-v*`（Desktop GUI / WebUI）
+- **实测环境**：`cli-dev`（`1728e819`），Windows 独立 WebUI（暗色主题）
+- **现象与复现流程**：
+  1. 进入「设置与安全 → 账单与历史」，保持「持久保存」为关闭状态（`0 / 5`），点击「管理数据」展开下拉菜单。
+  2. 「导入 ZIP」（`disabled={!saved || remote}`）实际不可点击，但文字亮度与「导出 ZIP」完全一致，鼠标移入仍显示手型指针（`cursor: pointer`）且背景高亮，无法直观判断已禁用。
+- **根因定位**：
+  - `web/src/components/Overlays.tsx` 将 `.ip-menu` 弹层通过 Portal 渲染至 `document.body` 下，脱离了 `.vault` 容器作用域，导致 [`web/src/components/history.css`](../../web/src/components/history.css)（L29–L32）的 `.vault button:disabled { cursor: default; opacity: 0.48; }` 规则不生效。
+  - [`web/src/components/overlays.css`](../../web/src/components/overlays.css)（L51–L63）对 `.ip-menu > button` 无条件设置 `cursor: pointer`，且 `.ip-menu > button:hover` 未限定 `:enabled`。
+- **可能的解决方法**：
+  - 在 `web/src/components/overlays.css` 中：
+    1. 为 `.ip-menu > button:disabled` 补充符合暗/亮双主题风格的禁用态样式（如 `opacity: 0.42;` 或柔和 muted 文字色 + `cursor: not-allowed;` / `default`）；
+    2. 将悬停规则收紧为 `.ip-menu > button:enabled:hover`，防止禁用项在悬停时高亮。
+- **维护者期望的解决方法（仅供参考）**：
+  - 视觉上需明显看出不可点击（而非纯硬编码灰块，需与现有暗/亮主题风格统一），同时取消禁用项的悬停高亮与可点手型光标。
+
+---
+
+### `BL-025` 独立 WebUI「配置自动同步」弹窗未说明已有 `keyring` 配置受限于非 Windows 桌面环境
+
+- **状态**　`已处理`。明确钥匙串同步的运行端限制及替代入口。内部验证 `1.9.3 / 0.1.20-beta`，异机验收 `live_unverified`。
+- **适用版本线**：`ui-v*`（WebUI）
+- **实测环境**：`cli-dev`（`1728e819`），Windows 独立 `ipgw-web.exe`
+- **现象与复现流程（脱敏）**：
+  1. 在独立 `ipgw-web.exe` 中为测试账号 `<TEST_USER>` 创建了一个用途为 `CAS 密码` 的 `keyring（系统钥匙串）` Profile。
+  2. 进入「设置与安全 → 账单与历史」，点击「配置同步来源」。
+  3. 弹出的「配置自动同步」弹窗仅显示：`账号 <TEST_USER> 暂无可在后台使用的配置。请添加使用环境变量或受限文件的 CAS 密码配置，网关 Key 无法用于自助服务。`
+  4. 虽然背后卡片正文（被弹窗遮罩盖住的位置）实际写有「此环境无法在后台静默读取钥匙串」，但弹窗内未提及已有 `keyring` 配置为何被排除，用户容易误解为刚建好的 `keyring` 配置没有生效。
+- **根因定位**：
+  - [`web/src/components/HistorySettings.tsx`](../../web/src/components/HistorySettings.tsx) 卡片正文（L490–L492）判断了 `!keyringSync && accountProfiles.some((v) => v.credential.provider === "keyring")`，但弹窗内容（L651–L660）未复用该条件分支，仅使用固定泛化文案。
+- **可能的解决方法**：
+  - 在「配置自动同步」弹窗中复用相同的 `keyring` 存在性判断：当 `!keyringSync` 且账号已有 `keyring` Profile 时，明确说明“当前为独立 WebUI 环境，无法在后台静默读取已有的系统钥匙串配置（仅 Windows 桌面端支持），如需在此处开启自动同步，请添加使用环境变量或受限文件的 CAS 密码配置，或改在 Windows 桌面端授权”。
+- **维护者期望的解决方法（仅供参考）**：
+  - 弹窗文案必须明确写出“因 `keyring` 在当前环境受限”的具体原因，再引导改用 `file`/`env` 或桌面端。
+
+---
+
+### `BL-026` 首次开启自动同步仅拉 5 页明细与全年热力图观感落差（补未拉全提示 + 可选首次全量拉取）
+
+- **状态**　`已处理`。提供单次补齐、覆盖提示与手动继续。内部验证 `1.9.3 / 0.1.20-beta`，异机验收 `live_unverified`。
+- **适用版本线**：`ui-v*`（Desktop GUI / WebUI）
+- **实测环境**：`cli-dev`（`1728e819`），Windows Desktop GUI 与 WebUI，真实校园网账号
+- **现象与复现流程（脱敏）**：
+  1. 在设置中首次开启账号「自动同步」（触发首次增量校验）或在账单页点击「刷新最新」。
+  2. 同步完成后，顶部「上网流量」热力图显示了整月（例如 12 月 1 日至当月当前日）的官方统计数据，但下方「上网明细」仅显示 50 条（`5 / 5` 到底），对高频重连账号仅覆盖最近 1–2 天，且列表附近没有任何“仅同步最近 5 页”的提示，容易被误判为分页截断或数据丢失。
+  3. 手动点击右上角「拉取全部历史」后，可正常拉回全部 30 页（300 条）。
+- **根因定位**：
+  - 上方热力图的数据源 `ListDailyTraffic` 无分页，一次请求即拉回官网可见的全部自然日；
+  - 下方列表的数据源 `ListUsageHistory` 按 10 条/页分页，[`internal/webui/history_sync.go`](../../internal/webui/history_sync.go)（L945）对非全量同步（`!p.Full`，含「刷新最新」及开启自动同步触发的首次增量校验）设有 `n >= 5`（最多 5 页 = 50 条）的保守上限以防触发 `:8800` 限流；
+  - 前端 `HistoryCenter.tsx` 未在列表区展示 `coverage.complete === false` 时的未拉全提示，且「开启自动同步」弹窗也未提供首次全量拉取的可选项。
+- **可能的解决方法**：
+  - **方案 A（仅补清晰引导）**：保持首次自动同步为 5 页增量，在「开启自动同步」弹窗注明“首次仅增量拉取最近 5 页明细”，并在明细列表未覆盖完整历史（`!coverage.complete`）时显示提示与一键「拉取全部历史」入口。
+  - **方案 B（引导 + 弹窗可选「首次拉取全部历史」）**：在方案 A 基础上，在「开启自动同步」弹窗增加一个**默认关闭**的勾选「首次同时拉取全部历史（记录较多时可能耗时数分钟）」，由用户显式勾选后首次走 `full=true`（仍受限流退避与断点续传保护）。
+  - **方案 C（默认首次全量）**：首次开启自动同步直接默认 `full=true`（风险：老账号上百页时后台连翻易触发 `:8800` 限流）。
+- **维护者期望的解决方法（仅供参考）**：
+  - 倾向采用**方案 B**（默认保守 5 页防限流 + 弹窗提供默认关闭的「首次同时拉取全部历史」可选项 + 列表未拉全时展示温和引导）。
+
+---
+
+### `BL-027` 新增账号配置「凭据用途」默认选 `CAS 密码` 并优化 `keyring`/`file` 引用与密码双留空提示
+
+- **状态**　`已处理`。分离新凭据与已有引用并修正默认用途和校验。内部验证 `1.9.3 / 0.1.20-beta`，异机验收 `live_unverified`。
+- **适用版本线**：`ui-v*`（Desktop GUI / WebUI）
+- **实测环境**：`cli-dev`（`1728e819`），Windows WebUI / Desktop GUI
+- **现象与复现流程**：
+  1. 在「账号配置」点击「新增账号配置」，`凭据用途（仅本机 UI）` 默认选中 `未声明`（仅从「添加同步配置」入口打开时才默认 `CAS 密码`）；下方密码输入框标签随之退化为模糊的 `凭据（可选）`，保存后绝大多数 CAS 密码用户仍需在首次查询/开启同步时再次声明用途。
+  2. 选择 `keyring（系统钥匙串）` 时，`钥匙串引用名` 占位符写着「留空则在填新密码时自动生成」，右侧 `凭据（可选）` 占位符写着「可留空并使用现有引用」；若两栏均留空直接点击「保存配置」，浏览器原生气泡在「钥匙串引用名」上弹出 `请填写此字段`，与占位符字面意思冲突，不够直白。
+- **根因定位**：
+  - [`web/src/components/ProfileEditDialog.tsx`](../../web/src/components/ProfileEditDialog.tsx) L92 初始化 `setPurpose(syncUser ? "password" : "unknown")`，L173 切换托管方式时也会重置 `if (!syncUser) setPurpose("unknown")`。
+  - L235 使用 `required={provider === "env" || !newSecret}` 直接依赖浏览器原生必填气泡，未给出“引用名与新凭据二者至少填一项”的明确表单校验提示。
+- **可能的解决方法**：
+  1. **默认值调整**：仅对 **UI 新建配置**（`!profile` 且 `provider !== "prompt"`）将 `purpose` 默认设为 `"password"`（`CAS 密码`），在非 `prompt` 托管方式间切换时保持所选用途不重置回 `"unknown"`；**编辑已有配置**（`profile !== null`）严格保留原有 `purposeOf(profile)`（即旧配置/CLI 导入配置仍保持 `未声明`），且继续显示「用途声明不会开启自动同步或自动重连」（完全遵守 ADR-0036，不自动开启任何后台任务）。同时下方输入框标签直接显示为 `CAS 密码（可选）`，使用 Gateway Key 的用户可一眼识别并切换。
+  2. **表单双留空提示**：在 `handleSubmit` 中对 `keyring`/`file` 模式检查 `!reference.trim() && !newSecret`，以清晰的表单内提示（如「未填写新凭据时，请填写已有的钥匙串引用名 / 密钥文件路径」）替代矛盾的原生 `请填写此字段` 气泡。
+- **维护者期望的解决方法（仅供参考）**：
+  - 同意上述两项合并处理：新建默认选 `CAS 密码`（不碰旧配置安全边界），并优化双留空校验提示。
+
+---
+
+### `BL-028` 自动同步设置栏将 `每 - xx 小时 +` 置于配置下拉框之前，消除名称长度变化导致的控件位移
+
+- **状态**　`已处理`。间隔步进器前置，长名称截断。内部验证 `1.9.3 / 0.1.20-beta`，异机验收 `live_unverified`。
+- **适用版本线**：`ui-v*`（Desktop GUI / WebUI）
+- **实测环境**：`cli-dev`（`1728e819`），Windows WebUI / Desktop GUI
+- **现象**：在「设置与安全 → 账单与历史 → 自动同步」中，当前控件顺序为 `[同步配置下拉框（如 sample · 受限文件 · CAS 密码）]` → `[每 - 6 小时 +]` → `[应用同步设置]`。由于同步配置下拉框宽度随 Profile 名称长度动态变化，切换不同配置或不同账号时，右侧较短且固定宽度的 `每 - 6 小时 +` 步进器会跟着左右跳动。
+- **根因定位**：[`web/src/components/HistorySettings.tsx`](../../web/src/components/HistorySettings.tsx) L446–L484 先渲染不定宽 `<Select>`，再渲染固定宽 `w-40` 的 `<NumberStepper>`。
+- **可能的解决方法 & 维护者期望方向**：
+  - 调换二者顺序，将固定紧凑宽度的 `每 [ - | xx 小时 | + ]` 放在左侧，配置下拉框放中间（配合 `min-w-0` 与文字截断），右侧仍为 `应用同步设置`（`ml-auto`），使固定控件位置保持稳定。
+
+---
+
+### `BL-029` 日期选择器 `.ip-calendar` 整体偏宽，单个日期格呈近 2:1 扁宽矩形
+
+- **状态**　`已处理`。日期面板收窄至 21.5rem，日期按钮等宽高。内部验证 `1.9.3 / 0.1.20-beta`，异机验收 `live_unverified`。
+- **适用版本线**：`ui-v*`（Desktop GUI / WebUI）
+- **实测环境**：`cli-dev`（`1728e819`），Windows 桌面 WebUI / GUI
+- **现象**：打开账单日期筛选器时，每个日期按钮横向拉得很宽，选中日期（如起始日/结束日高亮块）呈明显偏宽的圆角横条，视觉不够紧凑精致。
+- **根因定位**：
+  - [`web/src/components/overlays.css`](../../web/src/components/overlays.css)（L64–L73）将 `.ip-calendar` 宽度设为 `min(28rem, calc(100vw - 32px))`（约 `448px`），扣除内边距后 7 列平分导致每个日期格宽约 `60px`、高仅 `min-height: 2rem`（`32px`），宽高比接近 `2:1`（见 [`web/src/components/DatePicker.tsx`](../../web/src/components/DatePicker.tsx) L123–L141）。
+- **可能的解决方法 & 维护者期望方向**：
+  - 适当收窄 `.ip-calendar` 弹层宽度（例如 `20.5rem`–`22rem` 区间，需兼顾顶部快捷范围按钮与双日期输入卡片不换行挤压），或让 7 列日期格保持紧凑近正方形比例，同步核对区间连接带（`data-between="true"`）与键盘焦点圈视觉协调性。
+
+---
+
+### `BL-030` 历史明细分页器 `上一页 1 / 30 下一页` 缺少固定最小宽度与等宽数字，翻页时「上一页」轻微位移
+
+- **状态**　`已处理`。按页数位数预留宽度并使用等宽数字。内部验证 `1.9.3 / 0.1.20-beta`，异机验收 `live_unverified`。
+- **适用版本线**：`ui-v*`（Desktop GUI / WebUI）
+- **实测环境**：`cli-dev`（`1728e819`），Windows Desktop GUI（300 条明细，`1 / 30` 分页）
+- **现象**：在历史明细底部连续翻页（如 `1 / 30` → `8 / 30` → `10 / 30`）时，左侧「上一页」按钮会随页码字符宽度变化轻微左右移动。
+- **根因定位**：
+  - [`web/src/components/HistoryCenter.tsx`](../../web/src/components/HistoryCenter.tsx)（L621–L638）分页栏采用右对齐（`justify-end`，左侧每页条数 `mr-auto`），「下一页」钉死在最右侧，中间的 `<span>{page} / {pages}</span>` 既未启用 `tabular-nums`，也没有设置最小宽度约束。
+- **可能的解决方法 & 维护者期望方向**：
+  - 为页码 `<span>` 添加 `min-w-[9ch] text-center tabular-nums`（`999 / 999` 占 9 个等宽字符位，含斜杠两侧空格）：在三位数/三位数（`999 / 999`）范围内「上一页」按钮位置完全固定不抖动；当总页数或当前页超过三位数（如 `1000 / 1200`）时由 `min-w` 自动撑开，既不截断也不影响排版。
+
+
+### `BL-031` 凭据帮助与首次设置
+
+- **状态**　`已处理`。内部验证 `1.9.3 / 0.1.20-beta`。
+- **结果**　固定官方帮助入口、账号命名与默认接替、凭据替换保护已接入。合成测试覆盖临时登录是否记住、默认接替及共享引用。无头浏览器验证空配置、在线账号主动选用、普通 WebUI 和桌面表单。真实系统浏览器及钥匙串交互为 `live_unverified`。
+
+### `BL-032` 更新说明与多窗口展示
+
+- **状态**　`已处理`。内部验证 `0.1.20-beta`。
+- **结果**　正式说明与发布模板共用正文，首装单独引导。离线测试覆盖首次使用、已有数据、升级、回退、六窗口认领与写入失败。原生托盘、Mini 和真机升级为 `live_unverified`。
+
+第三轮 [异机验收](../operations/cli-dev-testing.md)按同一候选提交复测。以上「已处理」表示内部修复完成，尚未公开发布。

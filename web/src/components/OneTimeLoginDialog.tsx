@@ -14,7 +14,9 @@ export function OneTimeLoginDialog({
   allowModeSwitch = false,
   canSaveSecret,
   desktop,
-  defaultUsername, onlineUser, suggestedName = "campus",
+  defaultUsername,
+  onlineUser,
+  suggestedName = "campus",
   onSubmit,
   onCancel,
 }: {
@@ -62,7 +64,7 @@ export function OneTimeLoginDialog({
 
   const needsSecret = activeMode === "password" || activeMode === "key";
   const titles: Record<OneTimeMode, string> = {
-    password: "一次性账密登录",
+    password: "一次性密码登录",
     key: "一次性 IPGW Key 登录",
     qr: "一次性扫码登录",
     sms: "一次性短信登录",
@@ -113,16 +115,20 @@ export function OneTimeLoginDialog({
           <div className="grid grid-cols-4 gap-1 rounded-lg bg-muted p-1 text-xs">
             {(
               [
-                ["password", "账密"],
                 ["qr", "扫码"],
+                ["password", "密码"],
+                ["key", "IPGW Key"],
                 ["sms", "短信"],
-                ["key", "Key"],
               ] as [OneTimeMode, string][]
             ).map(([k, label]) => (
               <button
                 key={k}
                 type="button"
-                onClick={() => {setActiveMode(k); setSecret(""); setRemember(false);}}
+                onClick={() => {
+                  setActiveMode(k);
+                  setSecret("");
+                  setRemember(false);
+                }}
                 disabled={!canSaveSecret && (k === "password" || k === "key")}
                 className={`rounded-md py-1 font-medium transition-colors enabled:cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
                   activeMode === k
@@ -137,7 +143,7 @@ export function OneTimeLoginDialog({
         )}
 
         <p className="text-xs text-muted-foreground leading-relaxed">
-          请填写目标学号，用于核对最终上线账号。
+          请填写学号或工号，用于核对最终上线账号。
           {!canSaveSecret && (needsSecret || allowModeSwitch) && (
             <span className="block mt-1 text-amber-700 dark:text-amber-300">
               当前连接不允许输入密码或 IPGW Key。请改用 HTTPS 或本机回环地址。
@@ -149,13 +155,29 @@ export function OneTimeLoginDialog({
           <Input
             placeholder="目标学号 / 工号"
             value={username}
-            onChange={(e) => {setUsername(e.target.value); setSecret("");}}
+            onChange={(e) => {
+              setUsername(e.target.value);
+              setSecret("");
+            }}
             autoFocus
             required
           />
 
-          {!defaultUsername && onlineUser && <button type="button" className="text-xs underline" onClick={()=>{setUsername(onlineUser);setSecret("");}}>使用当前在线账号</button>}
-          {needsSecret && <CredentialHint purpose={activeMode === "key" ? "key" : "password"} desktop={desktop}/>}
+          {!defaultUsername && onlineUser && (
+            <button
+              type="button"
+              className="text-xs underline"
+              onClick={() => {
+                setUsername(onlineUser);
+                setSecret("");
+              }}
+            >
+              使用当前在线账号
+            </button>
+          )}
+          {needsSecret && (
+            <CredentialHint purpose={activeMode === "key" ? "key" : "password"} desktop={desktop} />
+          )}
           {needsSecret && (
             <Input
               type="password"
@@ -184,9 +206,17 @@ export function OneTimeLoginDialog({
                 id="onetime-remember"
                 checked={remember}
                 onCheckedChange={setRemember}
-                label={`登录验证成功后保存为配置（` + (desktop ? "系统钥匙串" : "服务端受限文件，内容未加密") + "）"}
+                label={
+                  `登录验证成功后保存为配置（` +
+                  (desktop ? "系统钥匙串" : "服务端受限文件，内容未加密") +
+                  "）"
+                }
               />
-              {remember && activeMode==="password" && <p className="text-xs text-muted-foreground">支持静默读取时，首页和设备页可按需查询。自动重连与同步需另行开启。</p>}
+              {remember && activeMode === "password" && (
+                <p className="text-xs text-muted-foreground">
+                  支持静默读取时，首页和设备页可按需查询。自动重连与同步需另行开启。
+                </p>
+              )}
               {remember && (
                 <Input
                   placeholder={"配置名（默认 " + suggestedName + "）"}

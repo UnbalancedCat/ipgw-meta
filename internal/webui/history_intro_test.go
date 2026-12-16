@@ -4,7 +4,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func TestDevPreviewScopeAndUpdateCheck(t *testing.T) {
@@ -79,5 +84,116 @@ func TestHistoryReleaseIntroOffline(t *testing.T) {
 		if check() {
 			t.Fatal("repeated release note")
 		}
+	}
+}
+
+func introCheck(t *testing.T, s *Server) ChangelogResponse {
+	t.Helper()
+	w := httptest.NewRecorder()
+	s.handleUpdateChangelog(w, httptest.NewRequest("GET", "/?only_check=1&local=1", nil))
+	var out struct{ Data ChangelogResponse }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+		t.Errorf("check failed %d", w.Code)
+	}
+	return out.Data
+}
+func introAction(s *Server, action, id string) int {
+	w := httptest.NewRecorder()
+	body, _ := json.Marshal(map[string]string{"action": action, "claim": id})
+	s.handleUpdateChangelogSeen(w, httptest.NewRequest("POST", "/", strings.NewReader(string(body))))
+	return w.Code
+}
+func TestBundledIntroduction(t *testing.T) {
+	store := newFakeStore()
+	s := testBillServer(t, privateTestDir(t), store, &fakeGateway{})
+	s.opts.Version = "ui-v0.2.0-beta"
+	s.opts.UIReleasesURL = "invalid"
+	first := introCheck(t, s)
+	if first.Mode != "existing" || first.Claim == "" || !introCheck(t, s).Claimed || s.stateStore.LastSeenVersion() != "" {
+		t.Fatal("existing install or duplicate claim")
+	}
+	if introAction(s, "renew", first.Claim) != 200 || introAction(s, "release", first.Claim) != 200 {
+		t.Fatal("lease")
+	}
+	next := introCheck(t, s)
+	if next.Claim == "" || introAction(s, "seen", first.Claim) != 409 {
+		t.Fatal("stale claim")
+	}
+	s.introduction.until = time.Now().Add(-time.Minute)
+	next = introCheck(t, s)
+	if introAction(s, "seen", next.Claim) != 200 || introCheck(t, s).ShouldShowWhatsNew {
+		t.Fatal("acknowledgement")
+	}
+	s.opts.Version = "0.2.0-beta"
+	if introCheck(t, s).ShouldShowWhatsNew {
+		t.Fatal("prefix")
+	}
+	s.opts.Version = "ui-v0.1.16-beta"
+	if introCheck(t, s).ShouldShowWhatsNew || introAction(s, "", "") != 200 || s.stateStore.LastSeenVersion() != "ui-v0.2.0-beta" {
+		t.Fatal("rollback")
+	}
+	s.opts.Version = "ui-v0.2.1-beta"
+	var wg sync.WaitGroup
+	claims := make(chan ChangelogResponse, 6)
+	for range cap(claims) {
+		wg.Add(1)
+		go func() { defer wg.Done(); claims <- introCheck(t, s) }()
+	}
+	wg.Wait()
+	close(claims)
+	n := 0
+	for v := range claims {
+		if v.Mode != "upgrade" {
+			t.Fatal("mode")
+		}
+		if v.ShouldShowWhatsNew {
+			n++
+			next = v
+		}
+	}
+	if n != 1 {
+		t.Fatal("concurrent claim count", n)
+	}
+	s.stateStore.path = s.opts.ConfigBaseDir
+	if introAction(s, "seen", next.Claim) != 500 || s.stateStore.LastSeenVersion() != "ui-v0.2.0-beta" {
+		t.Fatal("failed write marked as read")
+	}
+}
+func TestNewInstallationBillingCard(t *testing.T) {
+	store := newFakeStore()
+	clear(store.cfg.Profiles)
+	store.cfg.DefaultProfile = ""
+	dir := privateTestDir(t)
+	s := testBillServer(t, dir, store, &fakeGateway{})
+	s.opts.Version = "ui-v0.2.0-beta"
+	first := introCheck(t, s)
+	if first.Mode != "fresh" || !first.BillingIntro || first.ShouldShowWhatsNew || !introCheck(t, s).BillingIntro {
+		t.Fatal("fresh install")
+	}
+	if introAction(s, "dismiss_billing", "") != 200 || introCheck(t, s).BillingIntro {
+		t.Fatal("dismissal")
+	}
+	s.opts.Version = "dev-local"
+	if introCheck(t, s).ShouldShowWhatsNew || s.stateStore.LastSeenVersion() != "ui-v0.2.0-beta" {
+		t.Fatal("dev isolation")
+	}
+}
+
+func TestInvalidStateCannotConsumeIntro(t *testing.T) {
+	dir := privateTestDir(t)
+	s := testBillServer(t, dir, newFakeStore(), &fakeGateway{})
+	file := filepath.Join(dir, "webui-state.json")
+	if err := os.WriteFile(file, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.stateStore = NewStateStore(dir)
+	s.opts.Version = "ui-v0.2.0-beta"
+	w := httptest.NewRecorder()
+	s.handleUpdateChangelog(w, httptest.NewRequest("GET", "/?only_check=1&local=1", nil))
+	if w.Code != 500 || s.stateStore.LastSeenVersion() != "" || s.introduction.id != "" {
+		t.Fatal("read failure misidentified as fresh")
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != "{" {
+		t.Fatal("invalid file overwritten")
 	}
 }

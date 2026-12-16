@@ -135,7 +135,7 @@ func (s *Server) openUIDashboard(ctx context.Context, req dashboardRequest) (app
 		return nil, badSource("用途记录不可用，请改用本次输入或扫码")
 	}
 	if a.Purpose == "key" {
-		return nil, badSource("网关 Key 不能用于自助服务，请手动输入 CAS 密码或扫码")
+		return nil, badSource("IPGW Key 不能用于自助服务，请本次输入统一身份认证密码（CAS）或扫码")
 	}
 	opts.Profile = name
 	opts.ExpectedUsername = src.Username

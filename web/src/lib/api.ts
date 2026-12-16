@@ -89,6 +89,11 @@ export interface ReleaseNoteItem {
 }
 
 export interface ChangelogResponse {
+  mode?: "upgrade" | "existing" | "fresh";
+  claim?: string;
+  claimed_elsewhere?: boolean;
+  deferred?: boolean;
+  billing_intro?: boolean;
   current_version: string;
   last_seen_version?: string;
   should_show_whats_new: boolean;
@@ -751,13 +756,14 @@ export const api = {
       body: JSON.stringify({ scope, bind_ip }),
     }),
 
-  claimDevPreview: () => request<{ show: boolean }>("/api/v1/update/preview", { method: "POST" }),
+  claimDevPreview: () => request<{ show: boolean; deferred?: boolean }>("/api/v1/update/preview", { method: "POST" }),
   checkUpdate: () => request<DualUpdateCheckResult>("/api/v1/update/check"),
   getChangelog: (onlyCheck = false) =>
-    request<ChangelogResponse>(`/api/v1/update/changelog${onlyCheck ? "?only_check=1" : ""}`),
-  markChangelogSeen: () =>
+    request<ChangelogResponse>(`/api/v1/update/changelog${onlyCheck ? "?only_check=1&local=1" : ""}`),
+  markChangelogSeen: (action: "seen" | "release" | "renew" | "dismiss_billing", claim?: string) =>
     request<{ last_seen_version: string }>("/api/v1/update/changelog/seen", {
       method: "POST",
+      body: JSON.stringify({ action, claim }),
     }),
   getUpdateStatus: () => request<SelfUpdateStatus>("/api/v1/update/status"),
   applyUpdate: (version: string) =>

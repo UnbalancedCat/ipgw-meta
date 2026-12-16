@@ -1,11 +1,11 @@
 ---
 plan_id: IPGW-META-1X
-revision: 2026-12-15
+revision: 2026-12-16
 ---
 
 # IPGW-Meta 1.x 完整 Roadmap
 
-当前[内部验证批次](internal-versions.md)为 CLI / SDK 1.9.2 与 UI 0.1.19-beta。本轮冻结新增功能，集中修复 Windows 锁、后台任务恢复、窗口临时历史与管理会话的一致性。公开目标依次为 `v1.9.x`、`ui-v0.2.0-beta`。
+当前[内部验证批次](internal-versions.md)为 CLI / SDK 1.9.3 与 UI 0.1.20-beta。本轮冻结其他功能，集中修复 Windows 首次初始化、快照单位与 ZIP 兼容、凭据替换、新用户引导、一次性补齐和离线更新说明。[第三轮验收](../operations/cli-dev-testing.md)包含全新目录与旧版升级。公开目标依次为 `v1.9.x`、`ui-v0.2.0-beta`。
 
 本文汇总 `v1.0.0` 之后的 1.x 演进路线，结合 [功能与兼容迁移矩阵](migration-matrix.md) 及外部方案调研（[2026-11-30-ipgw-key-and-python-client-survey.md](../research/2026-11-30-ipgw-key-and-python-client-survey.md)）。
 

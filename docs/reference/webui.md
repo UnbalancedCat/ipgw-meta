@@ -31,7 +31,7 @@ revision: 2026-12-11
 
 ## 一键安装（GUI / WebUI）
 
-桌面端与 WebUI 共用独立的 `ui-v*` 版本线。当前发布版为 [`ui-v0.1.16-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.16-beta)。下一公开版本计划为 `ui-v0.2.0-beta`，当前[内部验证版](../upgrade/internal-versions.md)内置 `v1.9.2`。
+桌面端与 WebUI 共用独立的 `ui-v*` 版本线。当前发布版为 [`ui-v0.1.16-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.16-beta)。下一公开版本计划为 `ui-v0.2.0-beta`，当前[内部验证版](../upgrade/internal-versions.md)内置 `v1.9.3`。
 
 设置页只检查 `ui-v*` 客户端更新。内核版本来自当前构建。自行构建时显示「源码构建」，有 Git 构建信息时附前 12 位提交号。
 
@@ -181,7 +181,8 @@ location ~ ^/ {
 - `GET /api/v1/network/interfaces`、`POST /api/v1/network/scan`
 - `GET /api/v1/update/check` 仅通过 HTTPS 检查客户端界面 `ui-v*`。响应保留旧 `core` 对象以兼容调用方，返回 `current_version`、`platform` 和固定为 `false` 的 `update_available`，省略内核候选版本、发布链接及错误。
 - `GET /api/v1/update/status` 与 `POST /api/v1/update/apply` 提供受支持的桌面及本机 WebUI 应用内 SHA-256 校验自更新。Docker 模式禁用应用内替换。
-- `GET /api/v1/update/changelog` 通过 HTTPS 读取最近最多五个 `ui-v*` 版本摘要，供「设置与安全 → 版本与安全更新 → 查看更新日志」使用。启动时以 `?only_check=1` 检查是否需要显示升级摘要，通常首次安装静默记录当前版本。`ui-v0.2.0-beta` 首次安装或升级时会在同一更新窗展示一次离线「账单与历史」卡片。选择「前往设置」只定位到对应区域，不开启任何保存或同步。`POST /api/v1/update/changelog/seen` 将当前版本标记为已阅。
+- `GET /api/v1/update/changelog?only_check=1&local=1` 仅检查本机信息。可选 `mode` 为 `fresh`、`existing` 或 `upgrade`。返回 `billing_intro` 表示首装账单卡片待查看，`deferred` 表示等待完整窗口，`claimed_elsewhere` 表示另一个窗口正在展示。符合条件的窗口取得 `claim` 后显示内置正文。原 `only_check=1` 检查和无参数的在线查询保留，手动查看历史版本才请求最近五个版本。
+- `POST /api/v1/update/changelog/seen` 支持 `action` 与 `claim`。展示中每 15 秒发送 `renew`，认领有效期 45 秒。`release` 只释放认领，`seen` 在用户关闭、按 Esc、确认或前往设置时提交。已过期或不匹配返回 409。`dismiss_billing` 单独关闭首装卡片。兼容无认领时旧版空请求，版本回退不降低已读记录。
 - `GET/PUT /api/v1/preferences`：读写无秘密本地偏好（`silent_start`、`close_to_tray`、`default_qr_provider`、`log_level`、`auto_check_update`、`confirm_before_logout`、`window_mode: full|mini`、`mini_always_on_top`、`dev_history_preview`，持久化至 `webui-state.json`）
 - `GET/PUT /api/v1/keepalive`、`POST /api/v1/keepalive/rules`、`DELETE /api/v1/keepalive/rules/{id}`、`POST /api/v1/keepalive/toggle-all`、`POST /api/v1/keepalive/trigger`：多网卡、多/同账号独立自动重连规则调度与原子批量暂停/恢复
 - `GET /api/v1/activities`：最近活动记录
@@ -193,13 +194,13 @@ location ~ ^/ {
 
 ### 本地开发版
 
-`dev` 和 `dev-*` 构建在设置页显示 `0.1.19-beta · dev · 短提交号`，无提交信息时省略最后一项。`GET /api/v1/auth/status` 返回显示用的 `dev_version` 和布尔值 `history_intro`。后者仅标记需要离线介绍的公开版本。开发版不自动查更新，手动检查视为最新，不显示安装入口。`GET /api/v1/update/check` 返回当前版本，无需联系发布服务。仍可主动查看发布日志。CLI 和发布包的更新规则保持原样。
+`dev` 和 `dev-*` 构建在设置页显示 `0.1.20-beta · dev · 短提交号`，无提交信息时省略最后一项。`GET /api/v1/auth/status` 返回显示用的 `dev_version` 和布尔值 `history_intro`。后者仅标记需要离线介绍的公开版本。开发版不自动查更新，手动检查视为最新，不显示安装入口。`GET /api/v1/update/check` 返回当前版本，无需联系发布服务。仍可主动查看发布日志。CLI 和发布包的更新规则保持原样。
 
-本次开发版的「设置与安全 → 开发调试」默认开启「启动时演示账单与历史」，可关闭并记住，也可点「立即预览」。`POST /api/v1/update/preview` 在鉴权后返回 `show`。桌面主窗口首次可见且处于完整模式时每个进程演示一次，托盘和 Mini 不消耗次数。独立 WebUI 每次加载完成并通过管理鉴权后演示一次。演示不会修改发布版的已阅状态。
+「设置与安全 → 开发调试」默认开启「启动时演示新版本体验」，沿用旧开关的关闭偏好。「首次安装」「老用户升级」「账单引导」是相互独立的模拟预览。`POST /api/v1/update/preview` 在鉴权后返回 `show`，窗口尚未显示可返回 `deferred`。桌面进程首次显示完整主窗口时演示一次，托盘、静默启动和 Mini 跳过。WebUI 每次加载完成并通过管理鉴权后演示一次。预览不读写正式已读状态，不请求发布服务。
 
 ## 本机凭据用途与后台授权
 
-在「账号配置」新增或编辑 Profile 时，可以选择「未声明」「CAS 密码」或「网关 Key」。也可以在首次授权时声明用途。共享同一配置的本机 GUI 与 WebUI 可以看到同一声明。更换机器需重新确认。
+在「账号配置」新增或编辑 Profile 时，已有引用可以选择「使用时确认」「统一身份认证密码（CAS）」或「IPGW Key（网关密钥）」。也可以在首次授权时声明用途。共享同一配置的本机 GUI 与 WebUI 可以看到同一声明。更换机器需重新确认。
 
 | 场景 | 可用操作 |
 |---|---|
@@ -322,3 +323,38 @@ Windows 桌面静默读取最多等待 5 秒。只有钥匙串暂时不可用时
 | `DELETE /api/v1/account/bills/history?revision=…` | 清空当前账号趋势，保留开关和期限 |
 
 `GET/POST /api/v1/account/bills` 保留 `page` 和 `records`，附加 `revision`、`queried_at`、`points` 及可选 `history_warning`。每个查询点包含 `key`、`date`、`traffic_bytes`、`queried_at` 及用于首次保存的临时 `proof`。旧版精简趋势排除 `proof`、明细、费用、时长、账单号、凭据和认证材料。设置冲突返回 409，请重新加载本地状态。存储失败不影响已成功的在线查询。
+
+## 首次使用和凭据保存
+
+没有配置时，首页可直接扫码，也可临时使用密码、IPGW Key 或短信。先确认学号或工号。可主动选用当前在线账号，页面不会自动套用该账号或旧浏览器缓存。配置读取失败时先处理故障。
+
+| 使用方式 | 桌面版 | 独立 WebUI、Docker |
+|---|---|---|
+| 普通新增 | 系统钥匙串 | 每次输入 |
+| 添加同步配置 | Windows 选系统钥匙串，其余选受限文件 | 受限文件 |
+| 临时登录后明确记住 | 系统钥匙串 | 服务端受限文件 |
+
+受限文件位于运行端配置目录的 `secrets` 下，内容未加密。每次输入只保存账号和偏好。输入新凭据时默认统一身份认证密码，已有引用默认使用时确认，编辑时可以保留当前引用。网关专用的 [IPGW Key](https://ipgw.neu.edu.cn/ipgw-key/) 无法查询账单或设备，可改用扫码或本次输入[统一身份认证密码](https://pass.neu.edu.cn/tpass/pwd)。服务管理页只接收部署者提供的 WebUI 管理令牌。
+
+- 桌面用已鉴权的 `POST /api/v1/desktop/open-help` 打开系统浏览器。`target` 仅支持 `cas_reset` 和 `ipgw_key`，不接受自定义地址。独立 WebUI 在访问者浏览器中打开新标签页。
+- 新增时传 `create_only=true` 和可选 `default_if_first=true`，仅在原配置为空时自动设为默认。添加同步配置不设置默认。删除默认项时可向 `DELETE /api/v1/profiles/{name}` 传 `successor`，省略则清空。删除与接替在同一次配置提交中完成。
+- 更换凭据创建新的独立条目。旧文件由用户手动清理，旧钥匙串项在同一配置文件中仍有引用时保留，其他配置文件无法判断。`cleanup_warning` 表示需要核对旧项。发生 `purpose_save_failed` 或 `commit_uncertain` 时先重新读取配置，再决定是否需要重试。用途声明与授权仍按 [ADR-0036](../architecture/decisions/ADR-0036-ui-background-authorization.md) 分开处理。
+- 正式安装首次进入首页时静默建立版本基线，首次进入「套餐与账单」可关闭引导卡片。有旧版本记录的升级用户看到「本次更新」，只有账号或历史的用户看到「本版新内容」。已配置保存或同步时隐藏设置推荐。
+
+## 一次性补齐和记录范围
+
+在自动同步由关转开时，可选「仅这次补齐所选历史」，默认关闭。仅限已选上网明细、结算账单和缴费记录，遵守各自保存期限，可能再次取得此前清空的记录。快照及每日统计沿用原有策略。正常增量每类最多 5 页。手动拉取优先，后台首次校验和补齐共用一次认证。
+
+- `POST /api/v1/account/history/settings` 增加可选 `backfill_once=true`。必须同时开启同步、明确同意并包含分页类别。不能用于存储编辑、重试、重新授权或周期任务。原有 `full` 仅用于手动拉取。
+- 进度可返回 `backfill_once`。`policy.backfill_status` 的 `waiting`、`incomplete` 只指示等待或未完成，不授权再次执行。撤销、换来源、变更范围或退出进程即丢弃尚未执行的意图。中断后在「最近同步」选择范围并手动继续。
+- `POST /api/v1/account/history/records` 的 `coverage` 独立于图表，包含已知的 `from`、`to`、`updated`、`page`、`complete`。未查或无法确认范围时可省略。部分记录提示可直接发起当前类别的全量确认。`total` 为本地筛选结果数。
+- ZIP 接受旧版单字母流量单位，合并前规范化新旧记录，保留原始字节和精度。无法识别的单位仍拒绝整包导入。
+
+## Windows 目录恢复
+
+`GET /api/v1/system/info` 的 `data_directory_state` 可为 `uninitialized`、`ready`、`invalid` 或未提供目录时的 `unavailable`。原 `data_writable` 仍可用。只读探测不会创建缺失目录。
+
+1. 先退出使用该目录的客户端，保留原目录及文件。在「查看修复步骤」核实实际路径。不要公开上传目录、数据库或 ZIP。
+2. 可指定新的 `--config` 路径启动，选择尚不存在的专用父目录，让程序创建私有目录。保留旧文件，确认新目录可用后再决定如何恢复所需配置。
+3. 如需保留原路径，在目录属性的「安全 → 高级」检查所有者和继承，确认目录归当前用户所有，取消继承并仅给本人完全控制。先确认目标为自己的专用目录，遇到重解析点或受组织管理的路径请联系管理员。
+4. 回到提示卡点击「重新检查」。若历史或用途记录初始化失败，修复后重新启动并复查。程序不会替用户改写异常目录权限、删除或迁移旧数据。

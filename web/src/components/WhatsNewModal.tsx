@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, ChevronDown, History, RefreshCw, Sparkles, X } from "lucide-react";
 import type { ChangelogResponse, ReleaseNoteItem } from "../lib/api";
+import bundledNotes from "../release-notes.md?raw";
 import { MarkdownView } from "./MarkdownView";
 import { Badge, Button, Card } from "./ui";
 
@@ -77,8 +78,16 @@ function ReleaseBlock({
           <span className="font-mono font-semibold text-foreground whitespace-nowrap shrink-0">
             {rel.tag_name}
           </span>
-          {isCurrent && <Badge tone="success" className="whitespace-nowrap shrink-0">当前版本</Badge>}
-          {rel.prerelease && <Badge tone="warning" className="whitespace-nowrap shrink-0">Beta</Badge>}
+          {isCurrent && (
+            <Badge tone="success" className="whitespace-nowrap shrink-0">
+              当前版本
+            </Badge>
+          )}
+          {rel.prerelease && (
+            <Badge tone="warning" className="whitespace-nowrap shrink-0">
+              Beta
+            </Badge>
+          )}
           {rel.published_at && (
             <span className="text-[11px] text-muted-foreground whitespace-nowrap shrink-0">
               {formatReleaseDate(rel.published_at)}
@@ -104,10 +113,7 @@ function ReleaseBlock({
           {rel.body ? (
             <div className="space-y-2">
               <div className="relative">
-                <div
-                  ref={bodyRef}
-                  className={showFullBody ? "" : "max-h-56 overflow-hidden"}
-                >
+                <div ref={bodyRef} className={showFullBody ? "" : "max-h-56 overflow-hidden"}>
                   <MarkdownView content={rel.body} />
                 </div>
                 {!showFullBody && isOverflowing && (
@@ -133,13 +139,33 @@ function ReleaseBlock({
   );
 }
 
+export type Preview = "fresh" | "upgrade" | "billing";
+
+export function BillingIntro({ close, settings }: { close: () => void; settings?: () => void }) {
+  return (
+    <section className="rounded-xl border border-border bg-card p-4 space-y-2 text-sm">
+      <div className="flex items-center justify-between gap-2">
+        <strong>保存和同步账单历史</strong>
+        <Button variant="ghost" size="icon" aria-label="关闭账单引导" onClick={close}>
+          <X size={14} />
+        </Button>
+      </div>
+      <p className="text-muted-foreground text-xs">可以在本机保留历史记录，并按需开启自动同步。</p>
+      <Button size="sm" variant="outline" onClick={settings ?? close}>
+        前往设置 →
+      </Button>
+    </section>
+  );
+}
+
 export function WhatsNewModal({
   open,
   loading,
   changelog,
   onRetry,
   onLoadAll,
-  intro,
+  preview,
+  configured,
   onSettings,
   onClose,
 }: {
@@ -148,11 +174,22 @@ export function WhatsNewModal({
   changelog: ChangelogResponse | null;
   onRetry: () => void;
   onLoadAll?: () => void;
-  intro?: boolean;
+  preview?: Preview;
+  configured?: boolean;
   onSettings?: () => void;
   onClose: () => void;
 }) {
   const releases = changelog?.releases ?? [];
+  const title =
+    preview === "fresh"
+      ? "首次安装预览"
+      : preview === "billing"
+        ? "账单引导预览"
+        : changelog?.mode === "existing"
+          ? "本版新内容"
+          : preview || changelog?.mode === "upgrade"
+            ? "本次更新"
+            : "版本更新日志";
   const [expandedTags, setExpandedTags] = useState<Record<string, boolean>>({});
   const [loadedAll, setLoadedAll] = useState(false);
 
@@ -171,7 +208,9 @@ export function WhatsNewModal({
 
   useEffect(() => {
     if (!open) return;
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   }, [open, onClose]);
@@ -183,34 +222,63 @@ export function WhatsNewModal({
   };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={intro ? "账单与历史新功能" : "版本更新日志"} className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 backdrop-blur-xs">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 backdrop-blur-xs"
+    >
       <Card className="w-full sm:max-w-xl rounded-t-2xl rounded-b-none sm:rounded-xl max-h-[86dvh] sm:max-h-[82vh] flex flex-col overflow-hidden">
         <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-muted-foreground/30 sm:hidden shrink-0" />
         <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3 sm:px-5 sm:py-4 shrink-0">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
             <Sparkles className="h-4 w-4 text-emerald-500 shrink-0" />
-            <h3 className="text-sm font-semibold truncate">
-              {intro ? "本次更新" : changelog?.should_show_whats_new ? "已更新至新版本" : "最近版本更新日志"}
-            </h3>
+            <h3 className="text-sm font-semibold truncate">{title}</h3>
             {changelog?.current_version && (
               <Badge tone="success" className="font-mono whitespace-nowrap shrink-0">
                 {changelog.current_version}
               </Badge>
             )}
           </div>
-          <Button variant="ghost" size="icon" className="shrink-0" onClick={onClose} title="关闭">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="shrink-0"
+            onClick={onClose}
+            aria-label="关闭更新说明"
+            autoFocus
+          >
             <X className="h-4 w-4" />
           </Button>
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 sm:px-5 sm:py-4 space-y-2.5 text-xs">
-          {intro && (
-            <section className="rounded-xl bg-emerald-500/10 p-4 space-y-3">
-              <h4 className="text-base font-semibold">账单与历史</h4>
-              <p className="leading-relaxed">在「套餐与账单」查看全年流量热力图、结算趋势和每月缴费，按日期筛选或拉取更早的记录。</p>
-              <p className="leading-relaxed">在设置里比较两次用量，按账号选择持久保存和自动同步。两项默认关闭，已有设置保持不变。</p>
-              <Button size="sm" onClick={onSettings}>前往设置</Button>
+          {preview === "fresh" ? (
+            <section className="rounded-xl border border-border p-4 space-y-4">
+              <strong className="text-base">校园网未连接</strong>
+              <div className="flex gap-2 flex-wrap">
+                {["扫码登录", "密码登录", "IPGW Key 登录", "短信登录"].map((label, i) => (
+                  <Button key={label} size="sm" variant={i ? "outline" : "primary"} disabled>
+                    {label}
+                  </Button>
+                ))}
+              </div>
+              <p>经常在这台设备上使用？　添加账号配置 →</p>
             </section>
+          ) : preview === "billing" ? (
+            <BillingIntro close={onClose} />
+          ) : (
+            <>
+              <MarkdownView content={bundledNotes} />
+              {!configured && onSettings && (
+                <div className="flex items-center justify-between gap-2 border-t border-border pt-3 text-sm">
+                  <strong>账单与历史</strong>
+                  <Button size="sm" variant="outline" onClick={preview ? onClose : onSettings}>
+                    前往设置 →
+                  </Button>
+                </div>
+              )}
+            </>
           )}
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-10 text-muted-foreground">
@@ -219,9 +287,7 @@ export function WhatsNewModal({
             </div>
           ) : changelog?.error ? (
             <div className="rounded-lg border border-border bg-muted/40 p-4 space-y-2 text-center">
-              <p className="text-muted-foreground">
-                暂无法在线拉取更新日志：{changelog.error}
-              </p>
+              <p className="text-muted-foreground">暂无法在线拉取更新日志：{changelog.error}</p>
               <div className="flex items-center justify-center gap-2">
                 <Button size="sm" variant="outline" onClick={onRetry}>
                   <RefreshCw className="h-3.5 w-3.5" />
@@ -238,7 +304,7 @@ export function WhatsNewModal({
                 </a>
               </div>
             </div>
-          ) : intro && !releases.length ? null : releases.length === 0 ? (
+          ) : !loadedAll ? null : releases.length === 0 ? (
             <p className="py-8 text-center text-muted-foreground">暂无可展示的版本更新日志。</p>
           ) : (
             releases.map((rel) => (
@@ -255,7 +321,7 @@ export function WhatsNewModal({
 
         <div className="safe-bottom-sheet sm:pb-3 flex items-center justify-between gap-2 border-t border-border px-5 pt-3 shrink-0">
           <div>
-            {changelog?.should_show_whats_new && onLoadAll && !loading && !loadedAll && (
+            {!preview && onLoadAll && !loading && !loadedAll && (
               <Button
                 size="sm"
                 variant="ghost"
@@ -265,7 +331,7 @@ export function WhatsNewModal({
                 }}
               >
                 <History className="h-3.5 w-3.5" />
-                查看最近 5 个版本
+                查看历史版本
               </Button>
             )}
           </div>

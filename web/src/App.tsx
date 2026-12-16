@@ -108,7 +108,7 @@ import {
   type MobileTabKey as TabKey,
 } from "./lib/mobileTabs";
 import { ProfileEditDialog } from "./components/ProfileEditDialog";
-import { WhatsNewModal } from "./components/WhatsNewModal";
+import { WhatsNewModal, BillingIntro, type Preview } from "./components/WhatsNewModal";
 import { WebSecurityCard } from "./components/WebSecurityCard";
 import { QrModal } from "./components/QrModal";
 import { SmsModal } from "./components/SmsModal";
@@ -281,7 +281,10 @@ export default function App() {
   const [changelogLoading, setChangelogLoading] = useState(false);
   const [changelog, setChangelog] = useState<ChangelogResponse | null>(null);
   const [preferencesReady, setPreferencesReady] = useState(false);
-  const [intro, setIntro] = useState(false);
+  const [preview, setPreview] = useState<Preview>();
+  const [billingIntro, setBillingIntro] = useState(false);
+  const [introError, setIntroError] = useState(false);
+  const logRequest = useRef(0);
   const changelogCheckedRef = useRef(false);
 
   const currentProfile = useMemo(
@@ -863,7 +866,7 @@ export default function App() {
   const handleLoginClick = (method: "password" | "key" | "qr") => {
     if (!selectedProfile) {
       if ((method === "password" || method === "key") && !auth?.secure_credential_transport) {
-        notify("error", "局域网明文 HTTP 禁止网页输入密码，请先在 CLI 配置 Profile 或使用扫码登录");
+        notify("error", "当前连接不允许输入密码或 IPGW Key。请使用 HTTPS、本机回环地址或扫码登录。");
         return;
       }
       setOneTimeDialog({ mode: method });
@@ -1182,7 +1185,7 @@ export default function App() {
       if (home) { selectProfile(payload.name); void refreshStatus(payload.name); }
       if (editing || syncUser) await vault.reload();
       if (syncUser) { setAddedSource(payload.name); openHistorySettings(vault.list.find(a=>a.user===syncUser)?.id); }
-      profileFeedback(result, syncUser ? "已添加同步配置，请回到「账单与历史」确认授权。"
+      profileFeedback(result, syncUser ? "已保存同步配置。请核对同步范围后确认授权。"
         : editing ? "已更新配置 " + payload.name : "已保存配置 " + payload.name);
     } catch (err) {
       if (err instanceof ApiError && (err.status >= 500 || err.status === 409)) {
@@ -1196,40 +1199,43 @@ export default function App() {
     }
   };
 
-  const previewHistory = useCallback(() => {
+  const openReleaseNotes = useCallback((simulation?: Preview) => {
+    ++logRequest.current;
     setChangelog({ current_version: versionText, should_show_whats_new: false, releases: [] });
     setChangelogLoading(false);
-    setIntro(true);
+    setPreview(simulation);
     setWhatsNewOpen(true);
   }, [versionText]);
 
-  const handleOpenChangelog = async () => {
-    setWhatsNewOpen(true);
+  const loadOlderReleases = async () => {
+    const requestID = ++logRequest.current;
     setChangelogLoading(true);
     try {
-      const res = await api.getChangelog(false);
-      setChangelog(res);
-    } catch (err) {
-      setChangelog({
-        current_version: auth?.version || "",
-        should_show_whats_new: false,
-        releases: [],
-        error: err instanceof Error ? err.message : "拉取更新日志失败",
-      });
+      const { releases, error } = await api.getChangelog(false);
+      if (requestID === logRequest.current) setChangelog(cur => cur && { ...cur, releases, error });
+    } catch {
+      if (requestID === logRequest.current) setChangelog(cur => cur && { ...cur, error: "请稍后重试" });
     } finally {
-      setChangelogLoading(false);
+      if (requestID === logRequest.current) setChangelogLoading(false);
     }
   };
 
   const handleCloseWhatsNew = () => {
-    const shouldMark = !intro && Boolean(changelog?.should_show_whats_new);
+    ++logRequest.current;
     setWhatsNewOpen(false);
-    setIntro(false);
-    if (shouldMark && !isDev) {
-      setChangelog((cur) => (cur ? { ...cur, should_show_whats_new: false } : cur));
-      void api.markChangelogSeen().catch(() => {});
+    setChangelog(null);
+    setPreview(undefined);
+    if (changelog?.claim && !preview && !isDev) {
+      void api.markChangelogSeen("seen", changelog.claim).catch(() =>
+        notify("error", "未能保存已读状态，下次启动将再次展示。"));
     }
   };
+
+  function dismissBillingIntro() {
+    setBillingIntro(false);
+    void api.markChangelogSeen("dismiss_billing").catch(() =>
+      notify("error", "未能保存账单引导偏好，下次可能再次展示。"));
+  }
 
   const executeLoadSessions = useCallback(
     async (password?: string, silent = false) => {
@@ -1528,30 +1534,97 @@ export default function App() {
   const overlayOpen = qrOpen || smsOpen || oneTimeDialog !== null ||
     pendingPrompt !== null || pendingConfirm !== null || profileDialog.open ||
     ruleDialog.open || whatsNewOpen || advancedSettingsOpen || logoutMenuOpen;
+  const historyConfigured = vault.list.some(a => !a.policy.archived &&
+    (a.policy.auto || Object.keys(a.policy.months).length > 0));
+  const introReady = auth?.authenticated && preferencesReady && !isTrayRoute && !isMainMiniMode &&
+    !overlayOpen && !introError && profileLoad === "ready" && !vault.loading && !vault.readError &&
+    vault.storage === "ready" && systemInfo?.data_directory_state !== "invalid";
+  const readyRef = useRef(introReady);
+  readyRef.current = introReady;
   useEffect(() => {
-    if (!auth?.authenticated || !preferencesReady || isTrayRoute || isMainMiniMode || overlayOpen) return;
+    if (!auth?.authenticated) {
+      changelogCheckedRef.current = false;
+      setWhatsNewOpen(false);
+      setBillingIntro(false);
+      setChangelog(null);
+      return;
+    }
+    if (!introReady) return;
+    let retry: number | undefined;
+    let disposed = false;
+    const later = (delay: number) => {
+      changelogCheckedRef.current = false;
+      if (!disposed) retry = window.setTimeout(check, delay);
+    };
     const check = () => {
       if (document.hidden || changelogCheckedRef.current) return;
+      window.clearTimeout(retry);
       changelogCheckedRef.current = true;
       if (isDev) {
-        void api.claimDevPreview().then(({ show }) => {
-          if (show) previewHistory();
-        }).catch(() => {});
+        void api.claimDevPreview().then(({ show, deferred }) => {
+          if (deferred) later(3000);
+          else if (show && readyRef.current) openReleaseNotes("upgrade");
+        }).catch(() => { changelogCheckedRef.current = false; setIntroError(true); });
         return;
       }
       void api.getChangelog(true).then((res) => {
-        if (!res.should_show_whats_new) return;
-        const local = !!auth.history_intro;
-        setIntro(local);
-        setChangelog(res);
-        setWhatsNewOpen(true);
-        if (local) void api.markChangelogSeen().catch(() => {});
-      }).catch(() => {});
+        if (res.deferred || res.claimed_elsewhere) return later(res.deferred ? 3000 : 16000);
+        if (!readyRef.current || document.hidden) {
+          if (res.claim) void api.markChangelogSeen("release", res.claim).catch(() => {});
+          later(1000);
+          return;
+        }
+        setIntroError(false);
+        setBillingIntro(!!res.billing_intro);
+        if (res.should_show_whats_new && res.claim) {
+          setPreview(undefined);
+          setChangelog(res);
+          setChangelogLoading(false);
+          setWhatsNewOpen(true);
+        }
+      }).catch(() => {
+        changelogCheckedRef.current = false;
+        setIntroError(true);
+      });
     };
     check();
+    window.addEventListener("focus", check);
     document.addEventListener("visibilitychange", check);
-    return () => document.removeEventListener("visibilitychange", check);
-  }, [auth?.authenticated, auth?.history_intro, preferencesReady, isTrayRoute, isMainMiniMode, overlayOpen, isDev, previewHistory]);
+    return () => {
+      disposed = true;
+      window.clearTimeout(retry);
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [auth?.authenticated, introReady, isDev, openReleaseNotes, notify]);
+
+  useEffect(() => {
+    const id = changelog?.claim;
+    if (!id || !whatsNewOpen) return;
+    let live = true;
+    const abandon = () => {
+      if (!live) return;
+      live = false;
+      setWhatsNewOpen(false);
+      setChangelog(null);
+      changelogCheckedRef.current = false;
+      void api.markChangelogSeen("release", id).catch(() => {});
+    };
+    const renew = () => {
+      if (document.hidden) return abandon();
+      void api.markChangelogSeen("renew", id).catch(abandon);
+    };
+    const timer = window.setInterval(renew, 15000);
+    window.addEventListener("pagehide", abandon);
+    document.addEventListener("visibilitychange", renew);
+    if (isMainMiniMode) abandon();
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+      window.removeEventListener("pagehide", abandon);
+      document.removeEventListener("visibilitychange", renew);
+    };
+  }, [changelog?.claim, whatsNewOpen, isMainMiniMode]);
 
   const handleMobileSwipe = useCallback((direction: MobileSwipeDirection) => {
     const next = neighboringMobileTab(tab, direction);
@@ -1823,7 +1896,7 @@ export default function App() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" onClick={() => void handleOpenChangelog()}>
+          <Button size="sm" variant="outline" onClick={() => openReleaseNotes()}>
             <Sparkles className="h-3.5 w-3.5" />
             查看更新日志
           </Button>
@@ -2192,6 +2265,12 @@ export default function App() {
           }`}
         >
         <div ref={mainTabContentRef} className="max-w-5xl w-full mx-auto space-y-5">
+        {introError && systemInfo?.data_directory_state !== "invalid" && (
+          <Card className="p-4 text-sm space-y-2" role="alert">
+            <p>无法读取或保存本机更新记录。请保留原文件，检查配置目录和 webui-state.json 后重启。</p>
+            <Button size="sm" variant="outline" onClick={() => setIntroError(false)}>重新检查</Button>
+          </Card>
+        )}
         {systemInfo?.data_directory_state === "invalid" && (
           <Card className="p-5 space-y-3 text-sm" role="alert">
             <strong>配置目录权限异常</strong>
@@ -2472,7 +2551,7 @@ export default function App() {
                   >
                     <Button
                       size="sm"
-                      variant={profiles.length ? "ghost" : "primary"}
+                      variant={profiles.length || online ? "ghost" : "primary"}
                       className={`${
                         isMobileLayout ? "w-full" : "flex-1 @[540px]:flex-none px-2.5 @[540px]:px-3"
                       } justify-center border border-border/60 hover:bg-background`}
@@ -2492,7 +2571,7 @@ export default function App() {
                       disabled={busy}
                     >
                       <LogIn className="h-3.5 w-3.5 shrink-0" />
-                      账号密码
+                      密码登录
                     </Button>
                     <Button
                       size="sm"
@@ -2911,13 +2990,19 @@ export default function App() {
 
         {tab === "account" && (
           <div className="space-y-4">
+            {billingIntro && !historyConfigured && !vault.loading && !vault.readError && (
+              <BillingIntro close={dismissBillingIntro} settings={() => {
+                dismissBillingIntro();
+                openHistorySettings(activeHistory?.id);
+              }} />
+            )}
             {/* Top Card: Standalone Account Package Summary */}
             <Card className="p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-semibold">套餐总览</h2>
                   <p className="text-xs text-muted-foreground">
-                    {summary ? "套餐快照 · "+campusTime(summary.observed_at) : "查询需要统一身份认证密码或扫码。"}
+                    {summary ? "套餐快照 · "+campusTime(summary.observed_at) : loginMethod==="key" ? "IPGW Key 仅用于网关登录。请扫码或本次输入密码。" : "查询需要统一身份认证密码或扫码。"}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -2947,7 +3032,7 @@ export default function App() {
 
               {!summary ? (
                 <p className="text-xs text-muted-foreground py-4 text-center">
-                  点击「刷新总览」或「扫码查询」查询当前套餐、流量与余额
+                  {loginMethod==="key" ? "点击「本次输入密码」或「扫码查询」查看套餐。" : "点击「刷新总览」或「扫码查询」查询当前套餐、流量与余额"}
                 </p>
               ) : (
                 <div className="grid grid-cols-2 @[560px]:grid-cols-4 gap-3">
@@ -3540,13 +3625,17 @@ export default function App() {
               <Card className="p-5 space-y-3">
                 <h2 className="font-semibold text-sm">开发调试</h2>
                 <div className="flex items-center gap-3 flex-wrap text-xs">
-                  <span className="mr-auto">启动时演示账单与历史</span>
-                  <Button size="sm" variant="outline" onClick={previewHistory}>立即预览</Button>
+                  <span className="mr-auto">启动时演示新版本体验</span>
                   <Switch
-                    ariaLabel="启动时演示账单与历史"
+                    ariaLabel="启动时演示新版本体验"
                     checked={prefs.dev_history_preview !== false}
                     onCheckedChange={(next) => void handleSavePrefs({ ...prefs, dev_history_preview: next })}
                   />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" onClick={() => openReleaseNotes("fresh")}>首次安装</Button>
+                  <Button size="sm" variant="outline" onClick={() => openReleaseNotes("upgrade")}>老用户升级</Button>
+                  <Button size="sm" variant="outline" onClick={() => openReleaseNotes("billing")}>账单引导</Button>
                 </div>
               </Card>
             )}
@@ -3729,7 +3818,7 @@ export default function App() {
                 <div>
                   <h2 className="text-sm font-semibold">WebUI 会话</h2>
                   <p className="text-xs text-muted-foreground">
-                    退出当前浏览器的控制台登录状态，下次访问需重新输入 Admin Token。
+                    退出当前浏览器的控制台登录状态，下次访问需重新输入 WebUI 管理令牌。
                   </p>
                 </div>
                 <Button
@@ -3956,15 +4045,16 @@ export default function App() {
 
       <WhatsNewModal
         open={whatsNewOpen}
-        intro={intro}
+        preview={preview}
+        configured={!preview && historyConfigured}
         onSettings={() => {
           handleCloseWhatsNew();
           openHistorySettings();
         }}
         loading={changelogLoading}
         changelog={changelog}
-        onRetry={() => void handleOpenChangelog()}
-        onLoadAll={() => void handleOpenChangelog()}
+        onRetry={() => void loadOlderReleases()}
+        onLoadAll={() => void loadOlderReleases()}
         onClose={handleCloseWhatsNew}
       />
 
