@@ -15,7 +15,7 @@ func TestExistingInheritedDirectoryIsNotRepaired(t *testing.T) {
 	if dataDirectoryState(dir) != "invalid" {
 		t.Fatal("expected inherited DACL")
 	}
-	if config.EnsurePrivateDirectory(dir) == nil || SaveWebConfig(DefaultWebConfigPath(dir), DefaultWebConfig()) == nil || checkDirWritable(dir) {
+	if config.EnsurePrivateDirectory(dir) == nil || SaveWebConfig(DefaultWebConfigPath(dir), DefaultWebConfig()) == nil || checkConfigDirWritable(dir) {
 		t.Fatal("accepted inherited root")
 	}
 	if _, err := NewServer(Options{ConfigBaseDir: dir, Store: &config.Store{Path: filepath.Join(dir, "config.yaml")}, Gateway: &fakeGateway{}}); err != nil {

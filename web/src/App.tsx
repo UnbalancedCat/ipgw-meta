@@ -2,6 +2,7 @@ import { CredentialHelp } from "./components/CredentialHelp";
 import { suggestProfileName, providerLabels, canAutoQuery, manualChoice, purposeLabels, purposeOf, verifiedLogin } from "./lib/credentials";
 import { CredentialChoice } from "./components/CredentialChoice";
 import { Help } from "./components/Overlays";
+import { ConfigDirectoryBadge } from "./components/ConfigDirectoryBadge";
 import { AuthRecoveryCard } from "./components/AuthRecoveryCard";
 import { HistorySettings } from "./components/HistorySettings";
 import { HistoryCenter, SyncIndicator, initialView, type Memory } from "./components/HistoryCenter";
@@ -3656,9 +3657,7 @@ export default function App() {
                         ? "Docker 容器"
                         : "本机 WebUI"}
                     </Badge>
-                    <Badge tone={systemInfo.data_writable ? "success" : "danger"}>
-                      {systemInfo.data_directory_state === "uninitialized" ? "配置目录尚未初始化" : systemInfo.data_writable ? "配置目录可写" : "目录不可写"}
-                    </Badge>
+                    <ConfigDirectoryBadge info={systemInfo} />
                   </div>
                 )}
               </div>

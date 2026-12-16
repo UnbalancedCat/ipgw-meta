@@ -12,7 +12,7 @@ import {
   type Vault,
 } from "../lib/vault";
 import { formatDuration, formatBytes } from "../lib/utils";
-import { ExportCSV } from "./HistoryCenter";
+import { ExportCSV, HistoryPager } from "./HistoryCenter";
 import { DatePicker } from "./DatePicker";
 import { Sheet } from "./Overlays";
 import { Checkbox, Select } from "./ui";
@@ -259,17 +259,7 @@ function Readings({ x, source, epoch }: { x: Account; source: string; epoch: num
           </details>
         ))}
       </div>
-      {data.total > 50 && (
-        <div className={row}>
-          <button className="v-btn" disabled={page <= 1} onClick={() => go(page - 1)}>
-            上一页
-          </button>
-          {page} / {Math.ceil(data.total / 50)}
-          <button className="v-btn" disabled={page * 50 >= data.total} onClick={() => go(page + 1)}>
-            下一页
-          </button>
-        </div>
-      )}
+      {data.total > 50 && <HistoryPager page={page} pages={Math.ceil(data.total / 50)} onChange={go} />}
     </>
   );
 }

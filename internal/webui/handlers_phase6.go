@@ -67,8 +67,21 @@ func dataDirectoryState(dir string) string {
 	return "ready"
 }
 
-func checkDirWritable(dir string) bool {
-	if dataDirectoryState(dir) != "ready" {
+// Use the same private-directory check for system info, diagnostics and WebUI settings.
+func configDirectoryStatus(dir string) (state string, writable bool) {
+	state = dataDirectoryState(dir)
+	return state, state == "ready" && probeDirectoryWritable(dir)
+}
+
+func checkConfigDirWritable(dir string) bool {
+	_, writable := configDirectoryStatus(dir)
+	return writable
+}
+
+// probeDirectoryWritable checks an existing directory without creating it or
+// changing its permissions. An empty path must not fall back to os.TempDir.
+func probeDirectoryWritable(dir string) bool {
+	if strings.TrimSpace(dir) == "" {
 		return false
 	}
 	f, err := os.CreateTemp(dir, ".ipgw-writecheck-*")
@@ -97,6 +110,7 @@ func (s *Server) handleSystemInfo(w http.ResponseWriter, r *http.Request) {
 	configDir, configFile, stateFile, logDir := s.resolvedConfigPaths()
 
 	capability := DetectSelfUpdateCapability(desktopMode)
+	configState, configWritable := configDirectoryStatus(configDir)
 	writeOKJSON(w, http.StatusOK, systemInfoResponse{
 		CanSelfUpdate:             capability.CanSelfUpdate,
 		UpdateMethod:              capability.UpdateMethod,
@@ -112,8 +126,8 @@ func (s *Server) handleSystemInfo(w http.ResponseWriter, r *http.Request) {
 		ConfigFile:                configFile,
 		StateFile:                 stateFile,
 		LogDir:                    logDir,
-		DataDirectoryState:        dataDirectoryState(configDir),
-		DataWritable:              checkDirWritable(configDir),
+		DataDirectoryState:        configState,
+		DataWritable:              configWritable,
 		AuthRequired:              s.auth.required(),
 		SecureCredentialTransport: s.isSecureTransport(r),
 		CanOpenPaths:              desktopMode && s.opts.OpenPath != nil,
@@ -297,7 +311,7 @@ func (s *Server) handleSystemDiagnostics(w http.ResponseWriter, r *http.Request)
 	fmt.Fprintf(&b, "App Version: %s (Core: %s)\n", s.opts.Version, s.opts.CoreVersion)
 	fmt.Fprintf(&b, "Runtime: %s (%s/%s)\n", detectRuntimeMode(desktopMode), runtime.GOOS, runtime.GOARCH)
 	fmt.Fprintf(&b, "Listen: %s (AuthRequired: %v, SecureTransport: %v)\n", s.opts.ListenAddr, s.auth.required(), s.isSecureTransport(r))
-	fmt.Fprintf(&b, "ConfigDirWritable: %v (ConfigDir set: %v, LogDir set: %v)\n", checkDirWritable(configDir), configDir != "", logDir != "")
+	fmt.Fprintf(&b, "ConfigDirWritable: %v (ConfigDir set: %v, LogDir set: %v)\n", checkConfigDirWritable(configDir), configDir != "", logDir != "")
 	fmt.Fprintf(&b, "AutoReconnect: state=%s enabled=%d/%d online=%d\n", kaSnap.State, kaSnap.EnabledCount, len(kaSnap.Rules), kaSnap.OnlineCount)
 	fmt.Fprintf(&b, "Logger: level=%s recording=%v file_bytes=%d buffered=%d\n", logSnap.Level, logSnap.Recording, logSnap.FileSizeBytes, len(logSnap.Entries))
 	b.WriteString("\n--- Recent Logs (last 30) ---\n")
@@ -335,7 +349,7 @@ func (s *Server) handleWebConfigGet(w http.ResponseWriter, _ *http.Request) {
 	snap.Listen = s.opts.ListenAddr
 	writeOKJSON(w, http.StatusOK, WebConfigResponse{
 		ConfigPath: cfgPath,
-		Writable:   cfgPath != "" && checkDirWritable(filepath.Dir(cfgPath)),
+		Writable:   cfgPath != "" && checkConfigDirWritable(filepath.Dir(cfgPath)),
 		Config:     snap,
 		Locks:      s.opts.WebConfigLocks,
 	})
@@ -395,7 +409,7 @@ func (s *Server) handleWebConfigPut(w http.ResponseWriter, r *http.Request) {
 	snap.Listen = s.opts.ListenAddr
 	writeOKJSON(w, http.StatusOK, WebConfigResponse{
 		ConfigPath: cfgPath,
-		Writable:   cfgPath != "" && checkDirWritable(filepath.Dir(cfgPath)),
+		Writable:   cfgPath != "" && checkConfigDirWritable(filepath.Dir(cfgPath)),
 		Config:     snap,
 		Locks:      locks,
 	})

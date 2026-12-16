@@ -181,6 +181,7 @@ location ~ ^/ {
 - `GET /api/v1/network/interfaces`、`POST /api/v1/network/scan`
 - `GET /api/v1/update/check` 仅通过 HTTPS 检查客户端界面 `ui-v*`。响应保留旧 `core` 对象以兼容调用方，返回 `current_version`、`platform` 和固定为 `false` 的 `update_available`，省略内核候选版本、发布链接及错误。
 - `GET /api/v1/update/status` 与 `POST /api/v1/update/apply` 提供受支持的桌面及本机 WebUI 应用内 SHA-256 校验自更新。Docker 模式禁用应用内替换。
+  - 安装目录的原地更新能力由 `can_self_update`、`update_method` 和 `self_update_disabled_reason` 单独表示。普通安装目录无需符合私有配置目录的权限要求。客户端在检查平台、部署方式和安装布局后，尝试在安装目录中创建并清理临时文件。macOS 桌面端检查 `.app` 所在的父目录。
 - `GET /api/v1/update/changelog?only_check=1&local=1` 仅检查本机信息。可选 `mode` 为 `fresh`、`existing` 或 `upgrade`。返回 `billing_intro` 表示首装账单卡片待查看，`deferred` 表示等待完整窗口，`claimed_elsewhere` 表示另一个窗口正在展示。符合条件的窗口取得 `claim` 后显示内置正文。原 `only_check=1` 检查和无参数的在线查询保留，手动查看历史版本才请求最近五个版本。
 - `POST /api/v1/update/changelog/seen` 支持 `action` 与 `claim`。展示中每 15 秒发送 `renew`，认领有效期 45 秒。`release` 只释放认领，`seen` 在用户关闭、按 Esc、确认或前往设置时提交。已过期或不匹配返回 409。`dismiss_billing` 单独关闭首装卡片。兼容无认领时旧版空请求，版本回退不降低已读记录。
 - `GET/PUT /api/v1/preferences`：读写无秘密本地偏好（`silent_start`、`close_to_tray`、`default_qr_provider`、`log_level`、`auto_check_update`、`confirm_before_logout`、`window_mode: full|mini`、`mini_always_on_top`、`dev_history_preview`，持久化至 `webui-state.json`）
@@ -352,7 +353,7 @@ Windows 桌面静默读取最多等待 5 秒。只有钥匙串暂时不可用时
 
 ## Windows 目录恢复
 
-`GET /api/v1/system/info` 的 `data_directory_state` 可为 `uninitialized`、`ready`、`invalid` 或未提供目录时的 `unavailable`。原 `data_writable` 仍可用。只读探测不会创建缺失目录。
+`GET /api/v1/system/info` 的 `data_directory_state` 可为 `uninitialized`、`ready`、`invalid` 或未提供目录时的 `unavailable`。`data_writable` 只表示配置目录通过私有权限校验且可写。目录尚未初始化时该值为 `false`，界面显示中性提示。只读探测不会创建缺失目录。
 
 1. 先退出使用该目录的客户端，保留原目录及文件。在「查看修复步骤」核实实际路径。不要公开上传目录、数据库或 ZIP。
 2. 可指定新的 `--config` 路径启动，选择尚不存在的专用父目录，让程序创建私有目录。保留旧文件，确认新目录可用后再决定如何恢复所需配置。

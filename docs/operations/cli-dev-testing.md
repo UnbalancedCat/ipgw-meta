@@ -1,23 +1,26 @@
 # cli-dev 异机构建与验收
 
-本轮验证 CLI / SDK 1.9.3 和 GUI / WebUI 0.1.20-beta。起点为 `1728e819`。各批次独立提交，联合测试使用包含第四批的同一个候选提交。v1.10 终端控制台在独立的 [tui-dev 分支](https://github.com/UnbalancedCat/ipgw-meta/blob/tui-dev/docs/operations/v1.10-tui-verification.md)，请使用另一目录构建。
+本轮验证 CLI / SDK 1.9.3 和 GUI / WebUI 0.1.20-beta。五批提交均基于 `1728e819`，请使用**第五批的同一完整提交号**联合复测。第四批 `9e51667f` 的程序和离线源码包均缺少 BL-033～035。v1.10 终端控制台在独立的 [tui-dev 分支](https://github.com/UnbalancedCat/ipgw-meta/blob/tui-dev/docs/operations/v1.10-tui-verification.md)，请使用另一目录构建。
 
 先用临时配置和模拟数据检查，随后按[联合验收清单](v1.9-cli-verification.md)补做有条件的现网项目。全程使用本次构建的程序，无需覆盖已安装版本。
 
 ## 1. 获取同一批源码
 
-远端更新后可在新目录执行以下命令。仅有本地候选时请使用维护者提供的候选源码或 Git bundle，核对 `git rev-parse HEAD`，不要用旧的远端分支替代候选。
+在新目录克隆 `cli-dev`，保留日常使用的客户端和其他分支。已有专用检出时，先确认工作树干净且当前分支为 `cli-dev`，再执行 `git pull --ff-only origin cli-dev` 并从下方的版本核对步骤开始。
 
 ```sh
-git clone --single-branch --branch cli-dev https://github.com/UnbalancedCat/ipgw-meta.git ipgw-cli-dev
+git clone --single-branch --no-tags --branch cli-dev https://github.com/UnbalancedCat/ipgw-meta.git ipgw-cli-dev
 cd ipgw-cli-dev
 git status --short --branch
 git rev-parse HEAD
 git rev-parse origin/cli-dev
+git log --oneline --abbrev=8 --reverse 1728e819..HEAD
 go version
 ```
 
-分支应为 `cli-dev`，两个提交号应一致。已有专用检出可在确认分支后执行 `git pull --ff-only origin cli-dev`。多台机器联测时再对照维护者给出的提交号。使用 Go 1.27.0 或兼容的新版本。只测 CLI 可跳过前端步骤。**构建 WebUI 或 GUI 必须先完成第 2 节**，否则程序可能没有界面或嵌入了旧资源。
+- [ ] **提交核对**　此次推送后，本地和远端的提交号应一致。日志依次包含 `2b13677b`、`096fad61`、`c33b60fe`、`9e51667f`，以及修复 BL-033～035 的第五个提交。若分支已有后续改动，请在新检出中用 `git switch --detach <本轮完整提交号>` 锁定本轮版本，再核对 `git rev-parse HEAD`。
+- [ ] **构建核对**　使用 Go 1.27.0 或兼容的新版本。只测 CLI 可跳过前端步骤。**构建 WebUI 或 GUI 必须先完成第 2 节**。使用新构建的程序，核对程序显示的短提交号。仅看版本号无法区分第四批与第五批。
+- [ ] **验收顺序**　先按第 3 节用独立目录启动，再做[第五批专项](#第五批专项)，最后按[前四批联合回归](#前四批联合回归)复测其余场景。无需真实账号的检查可先完成，未覆盖的端侧条件按第 6 节记录。
 
 ## 2. 准备嵌入式前端
 
@@ -121,6 +124,31 @@ go test -C desktop -race ./...
 
 依次记录每项的环境、期望与实际结果。真实网络和未具备的端侧条件保持 `live_unverified`。仅使用取得授权的测试环境，禁止为验证主动断开本机当前连接或切换账号。
 
+### 第五批专项
+
+先在 Windows amd64 普通用户可写的目录中运行独立 WebUI，使用第 3 节为其分配的全新配置路径。不要改动真实安装目录、配置权限或现有账号。
+
+- [ ] **BL-033　应用内更新能力**　进入 WebUI 后打开浏览器开发者工具的「网络」面板并刷新页面。在 `GET /api/v1/system/info` 的响应中查看 `data`。受支持的便携版应返回 `can_self_update=true`、`update_method=in_place`，不再报告 `install_dir_not_writable`。开发版不显示安装按钮属于预期。只读核对即可，**不执行真实更新**。
+- [ ] **BL-033　限制与清理**　对照以下表格。检测后不应残留 `.ipgw-writecheck-*` 文件。无法在真机复现的情况可先跑本节离线测试，单独记录真机覆盖情况。
+- [ ] **BL-034　设置与安全**　在「目录、运行环境与备份」核对徽章。尚未初始化显示灰色，可写显示绿色，权限异常或不可写显示红色。启动流程可能已经创建目录，此时直接显示绿色正常。检查安装目录可写性不应改变配置目录权限。
+- [ ] **BL-035　历史分页**　在固定窗口宽度下先翻过第 9、99 页，再用筛选把总页数从三位数缩到两位、一位并清除筛选。1～999 页期间两个按钮横向位置应保持不变。1000 页起允许页码扩宽。用 320、360、390 px 窄屏确认两个按钮和页码始终同排、页面无横向溢出。流量对比有多页时也应保持同排。数据不足时用组件测试覆盖页数边界。
+
+| BL-033 对照环境 | `can_self_update` | `update_method` |
+|---|---|---|
+| 受支持的普通可写便携目录 | `true` | `in_place` |
+| 受支持的便携版所在目录不可写 | `false` | `manual` |
+| Docker | `false` | `docker` |
+| Linux 由系统包管理器管理 | `false` | `deb` 或 `rpm` |
+
+在仓库根目录可单独复跑以下检查。更新测试只替换临时文件，涵盖 Windows 继承权限目录、缺失目录、macOS 模拟应用包和平台限制。前端测试包括徽章状态与分页位数变化。
+
+```sh
+go test ./internal/webui -count=1 -run 'Test(SelfUpdate|DetectSelfUpdate|ColdConfigPaths|ExistingInheritedDirectory)'
+npm --prefix web test
+```
+
+### 前四批联合回归
+
 | 场景 | 操作与通过条件 |
 |---|---|
 | Windows 首次运行 | GUI、WebUI、CLI 使用三个不存在的目录。首次保存、退出重开均成功。用独立测试目录模拟不安全权限，出现「查看修复步骤」「重新检查」，只读探测不建目录，原文件与权限不变。[恢复指引](../reference/webui.md#windows-目录恢复) |
@@ -132,9 +160,15 @@ go test -C desktop -race ./...
 | 同步补齐 | 先关同步保留历史，再开启。默认最多 5 页，折叠图表仍能识别部分记录。重新关闭再开并明确勾选补齐，只扩展已选分页类别。手动拉取期间先等待。验证中断、换来源、撤销与重启均不会自动重复全量拉取，可从最近同步手动继续 |
 | 端侧兼容 | Linux SSH 测试 CLI 保活与 UI 同出口互斥、断网恢复。手机、深浅色及高 DPI 检查日期范围、禁用菜单、热力图横滑、首次引导、翻过第 9 页和第 99 页时按钮位置，以及同步配置名截断 |
 
+本轮前四批也可用合成数据快速核对，覆盖旧 ZIP 与双窗口去重、账号默认项、凭据轮换、首次补齐中断、离线更新说明和多窗口展示。
+
+```sh
+go test ./internal/config ./internal/webui -count=1 -run 'Test(SharedKeyringRotation|SnapshotAliasRoundTrip|TwoWindowPackageArchives|HelpDestinations|DeleteDefaultSuccessor|ProfileIndependentFileAndDefaults|SingleUseHistoryBackfill|BackfillCanceledDuringAuthentication|BundledIntroduction|NewInstallationBillingCard|InvalidStateCannotConsumeIntro)$'
+```
+
 ## 6. 反馈模板
 
-每项填一行，未实测的现网项目标为 `live_unverified`。只记录凭据来源类型，隐藏账号、IP、路径和金额。请勿附原始日志、配置、账单、ZIP、认证响应或未经遮盖的截图。
+按编号或场景每项填一行，注明使用真机还是模拟数据。BL-033 只需反馈运行方式、更新能力、更新方式及禁用原因，避免粘贴完整系统信息。未实测的现网项目标为 `live_unverified`。只记录凭据来源类型，隐藏账号、IP、路径和金额。请勿附原始日志、配置、账单、ZIP、认证响应或未经遮盖的截图。
 
 | 提交号 | 系统 / 架构 | 入口与场景 | 预期 | 脱敏结果 / 退出码 | 结论 |
 |---|---|---|---|---|---|

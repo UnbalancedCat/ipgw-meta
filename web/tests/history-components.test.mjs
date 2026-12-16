@@ -202,7 +202,40 @@ test("partial records depend on list coverage even when charts are collapsed", a
   assert.match(renderList({complete:false, updated:123}), /部分记录/);
   assert.doesNotMatch(renderList({complete:true}), /部分记录/);
   assert.doesNotMatch(renderList(undefined), /部分记录/);
-  assert.match(renderList(undefined), /min-width:7ch/);
+});
+
+test("history page counter stays fixed through three digits and grows for longer totals", async () => {
+  const { HistoryView, initialView } = await vite.ssrLoadModule("/src/components/HistoryCenter.tsx");
+  const view = { ...initialView, collapsed: { usage: true } };
+  const cases = [
+    [1, 1, 9], [1, 5, 9], [9, 30, 9], [10, 30, 9], [99, 300, 9],
+    [100, 300, 9], [999, 999, 9], [1, 1000, 11], [1000, 1000, 11],
+  ];
+  for (const [page, pages, width] of cases) {
+    const usage = { filter: { kind: "usage", size: 10, page }, details: { total: pages * 10, records: [] } };
+    const html = render(HistoryView, { x: { id: "a" }, vault: {}, view, memory: { usage } });
+    const counter = html.match(/<span[^>]*>\d+ \/ \d+<\/span>/)?.[0] ?? "";
+    assert.ok(counter.includes(">" + page + " / " + pages + "</span>"), counter);
+    assert.match(counter, /tabular-nums/);
+    assert.ok(counter.includes("min-width:" + width + "ch"), counter);
+  }
+});
+
+test("directory badge distinguishes first use, invalid permissions and write errors", async () => {
+  const Directory = await component("ConfigDirectoryBadge");
+  const badge = (state, writable) => render(Directory, {
+    info: { data_directory_state: state, data_writable: writable },
+  });
+  const firstUse = badge("uninitialized", false);
+  assert.match(firstUse, /配置目录尚未初始化/);
+  assert.match(firstUse, /text-muted-foreground/);
+  assert.doesNotMatch(firstUse, /text-red/);
+  assert.match(badge("invalid", false), /text-red[^>]*>配置目录权限异常/);
+  for (const state of ["ready", undefined]) {
+    assert.match(badge(state, true), /text-emerald[^>]*>配置目录可写/);
+    assert.match(badge(state, false), /text-red[^>]*>目录不可写/);
+  }
+  assert.match(badge("unavailable", false), /text-red[^>]*>目录不可写/);
 });
 
 test("local notes include all groups and previews do not request release history", async () => {

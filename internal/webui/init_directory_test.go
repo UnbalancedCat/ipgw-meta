@@ -23,7 +23,7 @@ func TestColdConfigPaths(t *testing.T) {
 		t.Run(first, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "empty", "cfg")
 			store := &config.Store{Path: filepath.Join(dir, "config.yaml")}
-			if checkDirWritable(dir) || dataDirectoryState(dir) != "uninitialized" {
+			if checkConfigDirWritable(dir) || dataDirectoryState(dir) != "uninitialized" {
 				t.Fatal("missing is not empty")
 			}
 			if _, e := os.Stat(dir); !os.IsNotExist(e) {
@@ -50,7 +50,7 @@ func TestColdConfigPaths(t *testing.T) {
 				})
 			}
 			wg.Wait()
-			if !checkDirWritable(dir) {
+			if !checkConfigDirWritable(dir) {
 				t.Fatal("expected initialized private directory")
 			}
 			if err := store.Save(config.Default()); err != nil {

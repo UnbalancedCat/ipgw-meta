@@ -638,26 +638,38 @@ export function HistoryView({
       )}
       <div className={header + " justify-end"}>
         <Select
-          className="mr-auto"
+          className="mr-auto max-sm:px-2"
           ariaLabel="每页显示"
           value={String(filter.size)}
           onValueChange={(v) => update({ size: +v })}
           options={[10, 20, 50, 100].map((v) => ({ value: String(v), label: v + " 条 / 页" }))}
         />
-        <button className="v-btn" disabled={page <= 1} onClick={() => update({ page: page - 1 })}>
-          上一页
-        </button>
-        <span className="text-center tabular-nums whitespace-nowrap"
-          style={{ minWidth: (String(pages).length * 2 + 3) + "ch" }}>
-          {page} / {pages}
-        </span>
-        <button className="v-btn" disabled={page >= pages} onClick={() => update({ page: page + 1 })}>
-          下一页
-        </button>
+        <HistoryPager page={page} pages={pages} onChange={(page) => update({ page })} />
       </div>
     </>
   );
 }
+
+type PagerProps = { page: number; pages: number; onChange: (page: number) => void };
+
+export function HistoryPager({ page, pages, onChange }: PagerProps) {
+  // Reserve both sides of "999 / 999" even when filtering reduces the total.
+  const digits = Math.max(3, String(pages).length);
+  return (
+    <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+      <button type="button" className="v-btn" disabled={page <= 1} onClick={() => onChange(page - 1)}>
+        上一页
+      </button>
+      <span className="text-center tabular-nums whitespace-nowrap" style={{ minWidth: (digits * 2 + 3) + "ch" }}>
+        {page} / {pages}
+      </span>
+      <button type="button" className="v-btn" disabled={page >= pages} onClick={() => onChange(page + 1)}>
+        下一页
+      </button>
+    </div>
+  );
+}
+
 export function SyncIndicator({ vault }: { vault: Vault }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
