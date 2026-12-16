@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/UnbalancedCat/ipgw-meta/internal/keepalive"
 	"os"
 	"strings"
 	"testing"
@@ -22,6 +23,20 @@ func TestHistoryStartLockUnavailablePauseAndRetry(t *testing.T) {
 	if err := os.Mkdir(path, 0700); err != nil {
 		t.Fatal(err)
 	}
+	var attempts int
+	s.history.acquire = func(ctx context.Context, path string, priority bool) (func(), error) {
+		attempts++
+		start := time.Now()
+		release, err := keepalive.AcquireAuthentication(ctx, path, priority)
+		reason := "ok"
+		if errors.Is(err, context.DeadlineExceeded) {
+			reason = "deadline"
+		} else if err != nil {
+			reason = "unavailable"
+		}
+		t.Logf("admission #%d elapsed=%s result=%s", attempts, time.Since(start), reason)
+		return release, err
+	}
 	x := applyHistoryGrant(t, s, req, nil)
 	events, unsubscribe := s.broker.Subscribe()
 	defer unsubscribe()
@@ -30,7 +45,7 @@ func TestHistoryStartLockUnavailablePauseAndRetry(t *testing.T) {
 	select {
 	case event := <-events:
 		if event.Type != "history_changed" {
-			t.Fatal("missing schedule update")
+			t.Fatalf("unexpected first event type %q", event.Type)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("no notification of failed start")
@@ -39,7 +54,7 @@ func TestHistoryStartLockUnavailablePauseAndRetry(t *testing.T) {
 	if !p.Auto || p.PauseReason != "lock_unavailable" || p.Next != 0 || p.Pause == "" || p.Revision == x.Policy.Revision ||
 		p.recordsRevision() != x.Policy.recordsRevision() || p.authority != x.Policy.authority || p.Binding != x.Policy.Binding ||
 		strings.Contains(p.Pause, path) || g.opened.Load() != 0 {
-		t.Fatal("failed start must pause the existing grant, preserving the record generation")
+		t.Fatalf("pause: enabled=%v lockFailure=%v revisionChanged=%v generationChanged=%v calls=%d", p.Auto, p.PauseReason == "lock_unavailable", p.Revision != x.Policy.Revision, p.recordsRevision() != x.Policy.recordsRevision(), g.opened.Load())
 	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
@@ -53,9 +68,88 @@ func TestHistoryStartLockUnavailablePauseAndRetry(t *testing.T) {
 	applyHistoryGrant(t, s, req, nil)
 	s.kickHistory(x.ID)
 	s.history.wg.Wait()
+	// As in serveHistory, only a pending admission may be retried.
+	if s.history.waiting {
+		if g.opened.Load() != 0 {
+			t.Fatal("pending retry already opened a session")
+		}
+		s.retryWaitingHistory()
+		s.history.wg.Wait()
+	}
 	y := activeHistory(t, s)
 	if g.opened.Load() != 1 || y.Policy.Pause != "" || y.Count != 1 {
-		t.Fatal("explicit retry did not run the incremental sync")
+		t.Fatalf("retry: waiting=%v calls=%d paused=%v count=%d", s.history.waiting, g.opened.Load(), y.Policy.Pause != "", y.Count)
+	}
+}
+
+// Exercise the scheduler's two-second tick synchronously. A probe and the
+// actual acquisition can fail independently. Never depend on CPU load.
+func TestHistoryAdmissionTick(t *testing.T) {
+	for _, tc := range []string{"immediate", "probe-timeout", "start-timeout", "another-account", "revoked", "canceled", "unavailable"} {
+		t.Run(tc, func(t *testing.T) {
+			s, store, g, req := historyDesktopFixture(t)
+			defer s.closeHistory()
+			x := applyHistoryGrant(t, s, req, nil)
+			attempts := 0
+			s.history.acquire = func(ctx context.Context, _ string, _ bool) (func(), error) {
+				attempts++
+				if _, ok := ctx.Deadline(); !ok {
+					t.Fatal("unbounded admission")
+				}
+				if tc == "unavailable" {
+					return nil, os.ErrPermission
+				}
+				if (attempts == 1 && tc == "probe-timeout") || (attempts == 2 && tc != "immediate" && tc != "probe-timeout") {
+					return nil, context.DeadlineExceeded
+				}
+				return func() {}, nil
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			s.history.parent = ctx
+			s.kickHistory(x.ID)
+			s.history.wg.Wait()
+			if tc == "unavailable" {
+				s.retryWaitingHistory()
+				s.scheduleHistory()
+				s.history.wg.Wait()
+				if s.history.waiting || activeHistory(t, s).Policy.PauseReason != "lock_unavailable" || g.opened.Load() != 0 {
+					t.Fatal("failed admission did not stay paused")
+				}
+				return
+			}
+			if tc == "immediate" {
+				if s.history.waiting || g.opened.Load() != 1 {
+					t.Fatal("immediate start did not finish once")
+				}
+			} else if !s.history.waiting || g.opened.Load() != 0 {
+				t.Fatalf("expected pending admission: waiting=%v calls=%d attempts=%d", s.history.waiting, g.opened.Load(), attempts)
+			}
+			want := int32(1)
+			switch tc {
+			case "another-account":
+				// A targeted check for another account must not consume this tick.
+				p := store.cfg.Profiles["campus"]
+				p.Username = "second-fixture"
+				store.cfg.Profiles["second"] = p
+				s.kickHistory(accountKey(p.Username))
+			case "revoked":
+				req.Action = "schedule"
+				req.Auto = false
+				applyHistoryGrant(t, s, req, nil)
+				want = 0
+			case "canceled":
+				cancel()
+				want = 0
+			}
+			for range 2 {
+				s.retryWaitingHistory()
+				s.history.wg.Wait()
+			}
+			if s.history.waiting || g.opened.Load() != want {
+				t.Fatalf("after tick: waiting=%v calls=%d want=%d attempts=%d", s.history.waiting, g.opened.Load(), want, attempts)
+			}
+		})
 	}
 }
 

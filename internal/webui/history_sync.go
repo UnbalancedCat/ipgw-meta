@@ -39,13 +39,16 @@ type historyTask struct {
 	window   string
 }
 type historyManager struct {
-	backfills map[string]string // account to grant revision, guarded by mu
-	mu        sync.Mutex
-	parent    context.Context
-	jobs      map[string]historyTask
-	wg        sync.WaitGroup
-	interval  time.Duration
-	waiting   bool
+	// Optional per-server admission primitive. Configured before scheduling.
+	acquire      func(context.Context, string, bool) (func(), error)
+	backfills    map[string]string // account to grant revision, guarded by mu
+	mu           sync.Mutex
+	parent       context.Context
+	jobs         map[string]historyTask
+	wg           sync.WaitGroup
+	interval     time.Duration
+	waiting      bool
+	waitRevision uint64
 }
 
 func (s *Server) serveHistory(parent context.Context) func() {
@@ -71,12 +74,7 @@ func (s *Server) serveHistory(parent context.Context) func() {
 			case <-ticker.C:
 				s.scheduleHistory()
 			case <-waiting.C:
-				h.mu.Lock()
-				pending := h.waiting
-				h.mu.Unlock()
-				if pending {
-					s.kickHistory("")
-				}
+				s.retryWaitingHistory()
 			case ev, ok := <-events:
 				if !ok {
 					return
@@ -161,6 +159,16 @@ func historyDue(p policy, now time.Time) bool {
 	return usage || snapshots || officialDue(p, now) || localDay(time.Unix(p.Daily, 0)) != localDay(now)
 }
 
+func (s *Server) retryWaitingHistory() {
+	h := &s.history
+	h.mu.Lock()
+	pending := h.waiting
+	h.mu.Unlock()
+	if pending {
+		s.kickHistory("")
+	}
+}
+
 func (s *Server) scheduleHistory() {
 	s.reconcileHistory()
 	s.kickHistory("")
@@ -169,6 +177,12 @@ func (s *Server) scheduleHistory() {
 // The first validation IS the due incremental sync. If another process owns
 // the manual lease, only recheck local state while waiting for it to finish.
 func (s *Server) kickHistory(account string) {
+	// A targeted kick cannot discharge another account's pending retry.
+	// A concurrent admission can also register a new wait during a full pass.
+	h := &s.history
+	h.mu.Lock()
+	revision := h.waitRevision
+	h.mu.Unlock()
 	accounts, err := s.historyAccounts("")
 	if err != nil {
 		return
@@ -193,9 +207,14 @@ func (s *Server) kickHistory(account string) {
 			}
 		}
 	}
-	s.history.mu.Lock()
-	s.history.waiting = waiting
-	s.history.mu.Unlock()
+	h.mu.Lock()
+	if waiting {
+		h.waiting = true
+		h.waitRevision++
+	} else if account == "" && h.waitRevision == revision {
+		h.waiting = false
+	}
+	h.mu.Unlock()
 }
 
 // A failure before claiming the lease cannot use finishHistory. Only update
@@ -333,7 +352,11 @@ func (s *Server) enterHistory(id string) (func(), error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	release, err := keepalive.AcquireAuthentication(ctx, s.bg.path+".pull-"+digest(id)[:24], false)
+	acquire := s.history.acquire
+	if acquire == nil {
+		acquire = keepalive.AcquireAuthentication
+	}
+	release, err := acquire(ctx, s.bg.path+".pull-"+digest(id)[:24], false)
 	if errors.Is(err, context.DeadlineExceeded) {
 		return nil, errInProgress
 	}
