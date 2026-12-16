@@ -392,7 +392,15 @@ func listRecords(tx *sql.Tx, a, win string, f historyFilter) (any, error) {
 	}
 	out := []historyRow{}
 	err = scanRecordRows(rs, func(r historyRow) error { out = append(out, r); return nil })
-	return map[string]any{"records": out, "total": total}, err
+	if err != nil {
+		return nil, err
+	}
+	result := map[string]any{"records": out, "total": total}
+	coverage, err := readCoverage(tx, a, win, f)
+	if coverage != nil {
+		result["coverage"] = coverage
+	}
+	return result, err
 }
 
 type chartPoint struct {
@@ -535,24 +543,9 @@ func statistics(tx *sql.Tx, a, win string, f historyFilter) (any, error) {
 			return nil, err
 		}
 	}
-	var info string
-	err := tx.QueryRow("SELECT body FROM vault.coverage WHERE a=? AND k=? UNION ALL SELECT body FROM window_coverage WHERE win=? AND a=? AND k=? LIMIT 1", a, f.Kind, win, a, f.Kind).Scan(&info)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	coverage, err := readCoverage(tx, a, win, f)
+	if err != nil {
 		return nil, err
-	}
-	var coverage *coverageInfo
-	if info != "" {
-		var item coverageInfo
-		if json.Unmarshal([]byte(info), &item) != nil {
-			return nil, errInvalidHistory
-		}
-		p, e := getPolicy(tx, a)
-		if e != nil {
-			return nil, e
-		}
-		if item.clip(cutoff(p.Months[f.Kind], time.Now())) {
-			coverage = &item
-		}
 	}
 	return map[string]any{"points": points, "sources": alternatives, "skipped": skipped, "coverage": coverage}, nil
 }
@@ -623,4 +616,27 @@ func legacyPoints(tx *sql.Tx, a string, bills []historyRow) ([]chartPoint, int, 
 		}
 	}
 	return out, pending, rows.Err()
+}
+
+func readCoverage(tx *sql.Tx, a, win string, f historyFilter) (*coverageInfo, error) {
+	var info string
+	err := tx.QueryRow("SELECT body FROM vault.coverage WHERE a=? AND k=? UNION ALL SELECT body FROM window_coverage WHERE win=? AND a=? AND k=? LIMIT 1", a, f.Kind, win, a, f.Kind).Scan(&info)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	var coverage *coverageInfo
+	if info != "" {
+		var item coverageInfo
+		if json.Unmarshal([]byte(info), &item) != nil {
+			return nil, errInvalidHistory
+		}
+		p, e := getPolicy(tx, a)
+		if e != nil {
+			return nil, e
+		}
+		if item.clip(cutoff(p.Months[f.Kind], time.Now())) {
+			coverage = &item
+		}
+	}
+	return coverage, nil
 }

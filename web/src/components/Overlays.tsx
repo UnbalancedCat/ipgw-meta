@@ -126,12 +126,14 @@ export function Float({
 }
 
 export function Help({
+  trigger,
   children,
   info = false,
   label = "说明",
 }: {
   children: ReactNode;
   info?: boolean;
+  trigger?: string;
   label?: string;
 }) {
   const id = useId();
@@ -171,7 +173,7 @@ export function Help({
           set((m) => (m === "fixed" ? null : "fixed"));
         }}
       >
-        {info ? <Info size={16} /> : <HelpCircle size={14} />}
+        {trigger}{info ? <Info size={16} /> : <HelpCircle size={14} />}
       </button>
       {mode && ref.current && (
         <Float soft anchor={ref.current} close={close} enter={stop} leave={leave} id={id}>

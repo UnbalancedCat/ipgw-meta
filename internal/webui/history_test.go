@@ -27,6 +27,7 @@ func (g *sampleSource) OpenDashboard(ctx context.Context, opts app.DashboardOpti
 }
 
 type sampleDashboard struct {
+	longHistory bool
 	app.DashboardSession
 	user       string
 	daily      []ipgw.DailyTraffic
@@ -62,6 +63,9 @@ func (d *sampleDashboard) ListUsageHistory(ctx context.Context, p ipgw.PageReque
 	}
 	d.pages = append(d.pages, p.Page)
 	n := min(p.Page, 3)
+	if d.longHistory {
+		n = min(p.Page, 7)
+	}
 	var data []ipgw.UsageRecord
 	for i := 0; i < 10; i++ {
 		end := time.Date(2026, 11, 12, 0, 0, 0, 0, campusTime).Add(-time.Minute * time.Duration(n*9+i))
@@ -521,5 +525,55 @@ func TestTwoWindowPackageArchives(t *testing.T) {
 	}
 	if n := activeHistory(t, s).Count; n != 2 {
 		t.Fatal(n)
+	}
+}
+
+func TestSingleUseHistoryBackfill(t *testing.T) {
+	for _, mode := range []string{"incremental", "backfill", "restart", "revoked"} {
+		t.Run(mode, func(t *testing.T) {
+			s, _, g, req := historyDesktopFixture(t)
+			g.d.longHistory = true
+			req.BackfillOnce = true
+			applyHistoryGrant(t, s, req, errParams)
+			req.Months = map[string]int{"usage": 0}
+			req.BackfillOnce = mode != "incremental"
+			x := applyHistoryGrant(t, s, req, nil)
+			req.BackfillOnce = true
+			applyHistoryGrant(t, s, req, errParams)
+			if mode == "restart" {
+				s.history.backfills = nil
+			}
+			if mode == "revoked" {
+				applyHistoryGrant(t, s, historyRequest{Action: "schedule", Hours: 6}, nil)
+				req.BackfillOnce = false
+				x = applyHistoryGrant(t, s, req, nil)
+			}
+			s.kickHistory(x.ID)
+			job := waitHistory(t, s, x)
+			want := 5
+			if mode == "backfill" {
+				want = 8
+			}
+			if job.State != "done" || job.Full || job.Backfill != (mode == "backfill") || len(g.d.pages) != want || len(s.history.backfills) > 0 {
+				t.Fatalf("state=%s pages=%v backfill=%v", job.State, g.d.pages, job.Backfill)
+			}
+			latest := activeHistory(t, s)
+			if (latest.Policy.Backfill != "") != (mode == "restart") {
+				t.Fatalf("unexpected status: %q", latest.Policy.Backfill)
+			}
+			if e := s.historyRead(context.Background(), func(tx *sql.Tx) error {
+				out, e := listRecords(tx, x.ID, "test", historyFilter{Kind: "usage"})
+				if e != nil {
+					return e
+				}
+				c, ok := out.(map[string]any)["coverage"].(*coverageInfo)
+				if !ok || c.Complete != (mode == "backfill") || c.Page != want {
+					t.Errorf("list coverage: %+v", c)
+				}
+				return nil
+			}); e != nil {
+				t.Fatal(e)
+			}
+		})
 	}
 }

@@ -43,6 +43,8 @@ func (p policy) accepts(rev string) bool {
 }
 
 type policy struct {
+	// Status only. The single-use intent is held exclusively in the granting process.
+	Backfill      string            `json:"backfill_status,omitempty"`
 	DataRevision  string            `json:"data_revision,omitempty"`
 	User          string            `json:"user,omitempty"`
 	Revision      string            `json:"revision"`

@@ -175,9 +175,11 @@ function Editor({
   const [declared, checkDeclaration] = useState(false);
   const [setup, openSetup] = useState(false);
   const [busy, pending] = useState(false);
+  const [backfill, setBackfill] = useState(false);
   const [confirm, ask] = useState<{
     text: string;
-    run: () => Promise<void>;
+    run: (once?: boolean) => Promise<void>;
+    allowBackfill?: boolean;
     title?: string;
     initial?: Retention;
     declaration?: string;
@@ -314,7 +316,9 @@ function Editor({
       const initial = saved ? undefined : selected ? months : allMonths(months, p.months);
       const count = initial ? await preview(initial) : 0;
       checkDeclaration(false);
+      setBackfill(false);
       ask({
+        allowBackfill: !p.auto && ["usage", "bills", "recharges"].some(k => k in (initial ?? p.months)),
         title: initial
           ? "开启自动同步"
           : reauthorize
@@ -325,12 +329,13 @@ function Editor({
         text: initial ? access + "\n\n将纳入本窗口 " + count + " 条记录。" + savedContent(initial) : access,
         initial,
         declaration: declaration ? source.name : undefined,
-        run: async () => {
+        run: async (once) => {
           const confirmed = declaration ? await declarePassword(source) : source;
           const target = declaration ? await afterDeclaration(x) : x;
           await postHistory("settings", target, {
             ...(initial ? { months: initial } : { action: "schedule" }),
             auto: true,
+            ...(once ? { backfill_once: true } : {}),
             profile: confirmed.name,
             hours,
             binding: confirmed.binding,
@@ -453,21 +458,6 @@ function Editor({
             {!remote &&
               (source ? (
                 <div className={row}>
-                  <Select
-                    ariaLabel="同步配置"
-                    className="max-w-full [&>span:first-child]:truncate"
-                    value={source.name}
-                    onValueChange={select}
-                    options={sources.map((v) => ({
-                      value: v.name,
-                      label:
-                        v.name +
-                        " · " +
-                        providerLabels[v.credential.provider] +
-                        " · " +
-                        purposeLabels[purposeOf(v)],
-                    }))}
-                  />
                   <div className="flex items-center gap-2 whitespace-nowrap">
                     每
                     <div className="flex w-40">
@@ -481,6 +471,21 @@ function Editor({
                       />
                     </div>
                   </div>
+                  <Select
+                    ariaLabel="同步配置"
+                    className="min-w-0 flex-[1_1_10rem] max-w-full [&>span:first-child]:truncate"
+                    value={source.name}
+                    onValueChange={select}
+                    options={sources.map((v) => ({
+                      value: v.name,
+                      label:
+                        v.name +
+                        " · " +
+                        providerLabels[v.credential.provider] +
+                        " · " +
+                        purposeLabels[purposeOf(v)],
+                    }))}
+                  />
                   {p.auto && (
                     <button
                       className="v-btn ml-auto"
@@ -711,6 +716,18 @@ function Editor({
             </>
           )}
           <p className="whitespace-pre-line leading-relaxed">{confirm.text}</p>
+          {confirm.allowBackfill && (
+            <div className="space-y-2">
+              <div className={row}>
+                <Switch ariaLabel="仅这次补齐所选历史" checked={backfill} onCheckedChange={setBackfill} />
+                仅这次补齐所选历史
+                <Help info label="补齐范围">
+                  在首次同步中按保存期限补齐已选的上网明细、结算账单和缴费记录。等待手动拉取完成，退出后不再自动补齐。
+                </Help>
+              </div>
+              {backfill && <p className="text-amber-600">可能重新取得已清空的历史。中断后请手动继续。</p>}
+            </div>
+          )}
           {confirm.declaration && (
             <label className={row}>
               <Switch ariaLabel="这是统一身份认证密码（CAS）" checked={declared} onCheckedChange={checkDeclaration} />「
@@ -737,7 +754,7 @@ function Editor({
               disabled={(confirm.exportOnly ? unavailable : locked) || (!!confirm.declaration && !declared)}
               onClick={() => {
                 ask(undefined);
-                void run(confirm.run);
+                void run(() => confirm.run(!!confirm.allowBackfill && backfill));
               }}
             >
               {confirm.initial ? "确认保存并开启" : "确认"}

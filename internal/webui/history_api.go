@@ -19,21 +19,22 @@ import (
 const historyPrefix = "/api/v1/account/history/"
 
 type historyRequest struct {
-	Source   string         `json:"source"`
-	Account  string         `json:"account"`
-	Revision string         `json:"revision"`
-	Action   string         `json:"action"`
-	Filter   historyFilter  `json:"filter"`
-	Months   map[string]int `json:"months"`
-	Auto     bool           `json:"auto"`
-	Hours    int            `json:"hours"`
-	Profile  string         `json:"profile"`
-	Binding  string         `json:"binding,omitempty"`
-	Consent  bool           `json:"consent"`
-	Password string         `json:"password"`
-	Full     bool           `json:"full"`
-	First    string         `json:"first"`
-	Second   string         `json:"second"`
+	BackfillOnce bool           `json:"backfill_once,omitempty"`
+	Source       string         `json:"source"`
+	Account      string         `json:"account"`
+	Revision     string         `json:"revision"`
+	Action       string         `json:"action"`
+	Filter       historyFilter  `json:"filter"`
+	Months       map[string]int `json:"months"`
+	Auto         bool           `json:"auto"`
+	Hours        int            `json:"hours"`
+	Profile      string         `json:"profile"`
+	Binding      string         `json:"binding,omitempty"`
+	Consent      bool           `json:"consent"`
+	Password     string         `json:"password"`
+	Full         bool           `json:"full"`
+	First        string         `json:"first"`
+	Second       string         `json:"second"`
 }
 type historyAccount struct {
 	generation uint64
@@ -150,7 +151,7 @@ func (s *Server) changeHistory(op, win string, x historyAccount, r historyReques
 }
 func (s *Server) changeHistoryContext(ctx context.Context, op, win string, x historyAccount, r historyRequest) error {
 	a := x.ID
-	if r.Revision == "" {
+	if r.Revision == "" || r.BackfillOnce && op != "settings" {
 		return errParams
 	}
 	// Keep admission and completion ordered with policy edits. In particular,
@@ -160,6 +161,7 @@ func (s *Server) changeHistoryContext(ctx context.Context, op, win string, x his
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	task, local := h.jobs[a]
+	revision := rand.Text()
 	scheduleOnly := op == "settings" && r.Action == "schedule"
 	promote, private := false, false
 	err := s.historyWrite(ctx, true, func(tx *sql.Tx) error {
@@ -190,6 +192,17 @@ func (s *Server) changeHistoryContext(ctx context.Context, op, win string, x his
 				if !validKind(k) || !(validRetention(n) || n == 36 || n == 48 || n == 0) {
 					return errParams
 				}
+			}
+			if r.BackfillOnce {
+				_, usage := r.Months["usage"]
+				_, bills := r.Months["bills"]
+				_, recharges := r.Months["recharges"]
+				if !r.Auto || !r.Consent || r.Action == "storage" || p.Auto || r.Full || !usage && !bills && !recharges {
+					return errParams
+				}
+				p.Backfill = "waiting"
+			} else if p.Backfill == "waiting" {
+				p.Backfill = "incomplete"
 			}
 			if err := s.checkHistoryScope(p, r); err != nil {
 				return err
@@ -233,7 +246,7 @@ func (s *Server) changeHistoryContext(ctx context.Context, op, win string, x his
 					return err
 				}
 				p.DataRevision = p.recordsRevision()
-				p.Revision = rand.Text()
+				p.Revision = revision
 				return savePolicy(tx, a, p)
 			}
 			// First opt-in applies to the confirming window only, regardless
@@ -340,9 +353,18 @@ func (s *Server) changeHistoryContext(ctx context.Context, op, win string, x his
 			}
 			p.DataRevision = ""
 		}
-		p.Revision = rand.Text()
+		p.Revision = revision
 		return savePolicy(tx, a, p)
 	})
+	if err == nil {
+		delete(h.backfills, a)
+		if r.BackfillOnce {
+			if h.backfills == nil {
+				h.backfills = make(map[string]string)
+			}
+			h.backfills[a] = revision
+		}
+	}
 	if err == nil && local && !private {
 		if promote {
 			task.window = ""
@@ -469,7 +491,7 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req historyRequest
-	if decodeJSONBody(r, &req) != nil || req.Account == "" {
+	if decodeJSONBody(r, &req) != nil || req.Account == "" || req.BackfillOnce && op != "settings" {
 		historyError(w, errParams)
 		return
 	}

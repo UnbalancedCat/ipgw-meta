@@ -45,6 +45,7 @@ func (p *policy) resetPause() {
 }
 
 func (p *policy) disableSync() {
+	p.Backfill = ""
 	p.resetPause()
 	p.Auto, p.Next = false, 0
 	p.Binding, p.authority, p.Profile, p.Scope = "", "", "", ""

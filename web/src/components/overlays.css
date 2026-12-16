@@ -57,12 +57,17 @@
   padding: 0.5rem 0.75rem;
   border-radius: 0.5rem;
 }
-.ip-menu > button:hover,
-.ip-menu > label:hover {
+.ip-menu > button:disabled,
+.ip-menu > label:has(:disabled) {
+  opacity: .45;
+  cursor: not-allowed;
+}
+.ip-menu > button:enabled:hover,
+.ip-menu > label:not(:has(:disabled)):hover {
   background: var(--muted);
 }
 .ip-calendar {
-  width: min(28rem, calc(100vw - 32px));
+  width: min(21.5rem, calc(100vw - 32px));
   padding: 0.8rem;
   overflow: hidden;
 }
@@ -71,6 +76,7 @@
   border-radius: 0.45rem;
   cursor: pointer;
 }
+.ip-calendar .grid-cols-7 button { aspect-ratio: 1; width: 100%; }
 .ip-calendar button:disabled {
   opacity: 0.35;
   cursor: default;

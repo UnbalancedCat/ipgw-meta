@@ -18,6 +18,8 @@ import (
 )
 
 type historyProgress struct {
+	allKinds    bool
+	Backfill    bool   `json:"backfill_once,omitempty"`
 	Account     string `json:"account"`
 	ID          string `json:"id"`
 	State       string `json:"state"`
@@ -37,12 +39,13 @@ type historyTask struct {
 	window   string
 }
 type historyManager struct {
-	mu       sync.Mutex
-	parent   context.Context
-	jobs     map[string]historyTask
-	wg       sync.WaitGroup
-	interval time.Duration
-	waiting  bool
+	backfills map[string]string // account to grant revision, guarded by mu
+	mu        sync.Mutex
+	parent    context.Context
+	jobs      map[string]historyTask
+	wg        sync.WaitGroup
+	interval  time.Duration
+	waiting   bool
 }
 
 func (s *Server) serveHistory(parent context.Context) func() {
@@ -433,7 +436,7 @@ func (s *Server) startHistory(x historyAccount, req historyRequest, win string, 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	p := historyProgress{Account: x.ID, ID: rand.Text(), State: "running", Kind: "snapshots", Automatic: auto, Full: req.Full, Updated: time.Now().Unix()}
+	p := historyProgress{allKinds: req.Filter.Kind == "", Account: x.ID, ID: rand.Text(), State: "running", Kind: "snapshots", Automatic: auto, Full: req.Full, Updated: time.Now().Unix()}
 	durable := len(x.Policy.Months) > 0
 	ownerWin := win
 	release, err := s.enterHistory(x.ID)
@@ -456,11 +459,23 @@ func (s *Server) startHistory(x historyAccount, req historyRequest, win string, 
 		if !durable {
 			return nil
 		}
+		if auto && current.Backfill == "waiting" {
+			// Even if another instance gets the first lease, no subsequent
+			// incremental run may turn into an unattended full pull.
+			p.Backfill = req.Revision != "" && h.backfills[x.ID] == req.Revision
+			current.Backfill = "incomplete"
+			if e = savePolicy(tx, x.ID, current); e != nil {
+				return e
+			}
+		}
 		return claimHistory(tx, p)
 	})
 	if err != nil {
 		release()
 		return nil, err
+	}
+	if auto {
+		delete(h.backfills, x.ID)
 	}
 	if durable {
 		release()
@@ -603,6 +618,9 @@ func (s *Server) finishHistory(x historyAccount, p historyProgress, err error) {
 		p.State = "paused"
 		p.Message = "同步暂停，请检查自助服务认证、数据格式与存储空间"
 	}
+	if p.Backfill && err != nil {
+		p.Message += "。历史未补齐，可手动继续"
+	}
 	h := &s.history
 	h.mu.Lock()
 	// Recovery also holds h.mu across switching the database generation.
@@ -641,6 +659,10 @@ func (s *Server) finishHistory(x historyAccount, p historyProgress, err error) {
 					q.Next = max(q.Next, now.Add(max(limited.RetryAfter(), time.Minute)).Unix())
 					return savePolicy(tx, x.ID, q)
 				}
+				if p.Full && err == nil && q.Backfill == "incomplete" && q.Revision == x.Policy.Revision && p.allKinds {
+					q.Backfill = ""
+					return savePolicy(tx, x.ID, q)
+				}
 				kick = current && !errors.Is(err, context.Canceled) && q.Revision != x.Policy.Revision && historyDue(q, now)
 				return nil
 			}
@@ -653,6 +675,9 @@ func (s *Server) finishHistory(x historyAccount, p historyProgress, err error) {
 			}
 			switch {
 			case err == nil:
+				if p.Backfill {
+					q.Backfill = ""
+				}
 				q.Daily = now.Unix()
 				q.resetPause()
 			case reason != "":
@@ -798,12 +823,13 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 			s.publishProgress(*p)
 		}
 	}
+	full := p.Full || p.Backfill
 	for _, kind := range []string{"bills", "recharges", "usage"} {
 		if req.Filter.Kind != "" && req.Filter.Kind != kind {
 			continue
 		}
 		_, persist := x.Policy.Months[kind]
-		if p.Automatic && (!persist || kind != "usage" && localDay(time.Unix(x.Policy.Daily, 0)) == localDay(time.Now())) {
+		if p.Automatic && (!persist || !p.Backfill && kind != "usage" && localDay(time.Unix(x.Policy.Daily, 0)) == localDay(time.Now())) {
 			continue
 		}
 		p.Kind = kind
@@ -831,7 +857,7 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 		descending := true
 		last := ""
 		known := 0
-		resume := p.Full && prev.Page > 2 && !prev.Complete
+		resume := full && prev.Page > 2 && !prev.Complete
 		for n := 1; ; n++ {
 			if n > 1000000 {
 				return errInvalidHistory
@@ -887,7 +913,7 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 				}
 			}
 			rows = seq.merge(rows)
-			if !p.Full && count == 10 && descending {
+			if !full && count == 10 && descending {
 				all, err := s.allKnown(ctx, x.ID, win, rows)
 				if err != nil {
 					return err
@@ -898,7 +924,7 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 					known = 0
 				}
 			}
-			if err = save(rows, p.Full); err != nil {
+			if err = save(rows, full); err != nil {
 				return err
 			}
 			p.Page = n
@@ -912,7 +938,10 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 			cursor.Last = fingerprint
 			cursor.Updated = p.Updated
 			cursor.Complete = count < 10 || repeated
-			if (persist || win != "") && !resume && (p.Full || !prev.Complete && cursor.Page >= prev.Page || cursor.Complete) {
+			if p.Backfill && descending && count > 0 && last != "" && last < cutoff(x.Policy.Months[kind], time.Now()) {
+				cursor.Complete = true
+			}
+			if (persist || win != "") && !resume && (full || !prev.Complete && cursor.Page >= prev.Page || cursor.Complete) {
 				windowOnly := !p.Automatic && s.windowHistoryTask(x.ID, p.ID)
 				err = s.historyWrite(ctx, false, func(tx *sql.Tx) error {
 					if x.generation != s.archive.generation.Load() {
@@ -930,7 +959,7 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 					// its current retention, never the initial request's.
 					info := cursor
 					floor := cutoff(current.Months[kind], time.Now())
-					if !p.Full {
+					if !full {
 						since, _, _ := strings.Cut(current.Since[kind], " ")
 						floor = max(floor, since)
 					}
@@ -942,7 +971,7 @@ func (s *Server) runHistory(ctx context.Context, x historyAccount, req historyRe
 					return err
 				}
 			}
-			if cursor.Complete || known >= 2 || !p.Full && n >= 5 {
+			if cursor.Complete || known >= 2 || !full && n >= 5 {
 				break
 			}
 			if resume && n == 1 {

@@ -117,6 +117,7 @@ export function Checkbox({
 export const DialogHost=React.createContext<HTMLElement|null>(null)
 
 export interface SelectOption {
+  disabled?: boolean;
   value: string;
   label: string;
   description?: string;
@@ -140,10 +141,10 @@ export function Select({
   disabled?: boolean;
 }) {
   return (
-    <RadixSelect.Root value={value || undefined} onValueChange={onValueChange} disabled={disabled}>
+    <RadixSelect.Root value={value} onValueChange={onValueChange} disabled={disabled}>
       <RadixSelect.Trigger aria-label={ariaLabel}
         className={cn(
-          "inline-flex h-9 items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-muted/40 focus:outline-none focus:ring-2 focus:ring-primary/25 disabled:opacity-50 cursor-pointer",
+          "inline-flex h-9 items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground shadow-2xs transition-colors enabled:hover:bg-muted/40 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-primary/25 disabled:opacity-50 cursor-pointer",
           className
         )}
       >
@@ -164,7 +165,8 @@ export function Select({
               <RadixSelect.Item
                 key={opt.value}
                 value={opt.value}
-                className="relative flex w-full cursor-pointer select-none items-center rounded-lg py-2 pl-8 pr-3 text-xs outline-none transition-colors data-[highlighted]:bg-muted data-[state=checked]:font-medium"
+                disabled={opt.disabled}
+                className="relative data-[disabled]:opacity-45 data-[disabled]:cursor-not-allowed flex w-full cursor-pointer select-none items-center rounded-lg py-2 pl-8 pr-3 text-xs outline-none transition-colors data-[highlighted]:bg-muted data-[state=checked]:font-medium"
               >
                 <span className="absolute left-2.5 flex h-3.5 w-3.5 items-center justify-center text-primary">
                   <RadixSelect.ItemIndicator>

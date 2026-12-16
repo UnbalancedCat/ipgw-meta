@@ -192,3 +192,15 @@ test("profiles default to local interactive input on web and password on desktop
   assert.match(editing,/保留当前引用/);
   assert.doesNotMatch(editing,/autocomplete="new-password"/i);
 });
+
+test("partial records depend on list coverage even when charts are collapsed", async () => {
+  const { HistoryView, initialView } = await vite.ssrLoadModule("/src/components/HistoryCenter.tsx");
+  const renderList = (coverage) => render(HistoryView, {
+    x: {id:"a"}, vault: {}, view: {...initialView, collapsed:{usage:true}},
+    memory: { usage: {details:{total:530, records:[], coverage}} }
+  });
+  assert.match(renderList({complete:false, updated:123}), /部分记录/);
+  assert.doesNotMatch(renderList({complete:true}), /部分记录/);
+  assert.doesNotMatch(renderList(undefined), /部分记录/);
+  assert.match(renderList(undefined), /min-width:7ch/);
+});

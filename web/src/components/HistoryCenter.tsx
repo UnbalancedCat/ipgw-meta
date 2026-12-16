@@ -33,7 +33,7 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : "操作失�
 const shortTime = (s?: string) => s?.split(".")[0].replace("T", " ") ?? "—";
 const duration = (r: HistoryRow) => r.source === "gateway" ? "—" : formatDuration(r.seconds ?? 0);
 const header = "flex flex-wrap items-center gap-2";
-type Details = { records: HistoryRow[]; total: number };
+type Details = { records: HistoryRow[]; total: number; coverage?: Stats["coverage"] };
 type PageMemory = {
   filter: Filter;
   search: string;
@@ -152,12 +152,17 @@ function AccountHistory({
                 {job && (
                   <p className="text-xs text-muted-foreground">{campusTime(new Date(job.updated * 1000))}</p>
                 )}
-                {job && !running && job.state !== "done" && (
+                {!running && x.policy.backfill_status && !(x.policy.backfill_status === "waiting" && x.policy.waiting_manual) ? (
+                  <>
+                    <p>历史未补齐，可手动继续。</p>
+                    <Button size="sm" onClick={() => { close(); open(true); }}>选择范围并继续</Button>
+                  </>
+                ) : job && !running && job.state !== "done" && (
                   <Button
                     size="sm"
                     onClick={() => {
                       close();
-                      open(job.full);
+                      open(job.full || !!job.backfill_once);
                     }}
                   >
                     重新选择范围并重试
@@ -217,7 +222,7 @@ function AccountHistory({
           <Button onClick={() => open(failure.full, failure.scope)}>重试</Button>
         </Sheet>
       )}
-      <HistoryView key={kind} x={x} vault={vault} view={view} change={change} memory={memory} />
+      <HistoryView pull={busy || running ? undefined : () => open(true, kind)} key={kind} x={x} vault={vault} view={view} change={change} memory={memory} />
     </section>
   );
 }
@@ -259,12 +264,13 @@ export function ExportCSV({ x, filter }: { x: Account; filter: Filter }) {
   );
 }
 export function HistoryView({
+  pull,
   x,
   vault,
   view,
   change,
   memory,
-}: Pick<Props, "vault" | "view" | "change"> & { x: Account; memory?: Memory }) {
+}: Pick<Props, "vault" | "view" | "change"> & { x: Account; memory?: Memory; pull?: () => void }) {
   const { kind, mode } = view;
   const usage = kind === "usage",
     money = kind === "recharges",
@@ -488,6 +494,18 @@ export function HistoryView({
           <span className="font-normal text-muted-foreground tabular-nums">
             {details ? details.total + " 条" : "—"}
           </span>
+          <span className="history-coverage">
+            {details?.coverage?.complete === false && (
+              <Help info label="部分记录" trigger="部分记录">
+                <p>尚未拉到末页。增量查询每类最多 5 页，保存范围受期限限制。</p>
+                {details.coverage.from && details.coverage.to && (
+                  <p>{details.coverage.from} 至 {details.coverage.to}</p>
+                )}
+                <p>最近查询 {campusTime(new Date(details.coverage.updated * 1000))}</p>
+                <button className="v-btn mt-2" disabled={!pull} onClick={pull}>拉取全部历史</button>
+              </Help>
+            )}
+          </span>
         </strong>
         <div className="history-search">
           <input
@@ -629,7 +647,8 @@ export function HistoryView({
         <button className="v-btn" disabled={page <= 1} onClick={() => update({ page: page - 1 })}>
           上一页
         </button>
-        <span>
+        <span className="text-center tabular-nums whitespace-nowrap"
+          style={{ minWidth: (String(pages).length * 2 + 3) + "ch" }}>
           {page} / {pages}
         </span>
         <button className="v-btn" disabled={page >= pages} onClick={() => update({ page: page + 1 })}>

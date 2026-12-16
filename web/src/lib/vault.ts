@@ -14,6 +14,7 @@ export type HistoryKind = keyof typeof historyLabels;
 export const historyKinds = Object.keys(historyLabels) as HistoryKind[];
 export type Retention = Partial<Record<HistoryKind, number>>;
 export type Policy = {
+  backfill_status?: "waiting" | "incomplete";
   scope?: "windows_desktop";
   pause_reason?: string;
   wake_retry?: boolean;
@@ -66,6 +67,7 @@ export type Job = {
   count: number;
   full: boolean;
   automatic: boolean;
+  backfill_once?: boolean;
   message: string;
   updated: number;
 };
