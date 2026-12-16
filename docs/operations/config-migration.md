@@ -18,6 +18,8 @@ ipgw-meta profile import campus.json
 ipgw-meta profile import campus.json --credential campus=env:IPGW_KEY --yes
 ```
 
+v1.9.4 支持选项与文件混排，例如 `profile import --skip-existing profiles.json --credential campus=prompt -y`。同一账号只能指定一次映射，不接受重复范围、缺值、多个文件或用于迁移的 `--bind-ip`。`--` 后只接受一个文件名，例如 `profile export --all -- -backup.json`。仍拒绝疑似明文密码参数，以 `-p` 开头的文件名请加 `./` 或 Windows 的 `.\` 前缀。
+
 交换文件是上限 1 MiB 的独立 JSON 对象。`schema_version` 为整数 1，`profiles` 是非空数组，每项含 `name`、`username`，可选 `qr_provider` 和布尔 `default`。最多一个默认项。拒绝同名条目、重复键、未知字段、非法值和追加文档。它与旧配置迁移及 UI 备份格式各自独立。
 
 文件包含用户名，源机用私有临时文件和同目录硬链接原子发布（Unix 0600，Windows 当前用户 ACL）。不支持硬链接时请选择其他本地文件系统。复制后保护目标文件权限。导出不包含凭据、引用、网卡 IP、换号授权、启动器或 UI 状态。

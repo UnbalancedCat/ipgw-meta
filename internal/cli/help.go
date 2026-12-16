@@ -210,7 +210,8 @@ func (r commandRuntime) printMetaCommandHelp(topic string) {
 			{Left: "ipgw-meta profile default backup", Right: "切换默认账号为 backup"},
 			{Left: "ipgw-meta profile migrate", Right: "交互式预览并迁移旧版配置"},
 			{Left: "ipgw-meta profile export profiles.json --profile campus", Right: "导出单个账号配置"},
-			{Left: "ipgw-meta profile import profiles.json --credential campus=prompt --yes", Right: "导入并在登录时交互输入凭据"},
+			{Left: "ipgw-meta profile export --all -- -backup.json", Right: "选项可放在文件前后，-- 后仅接一个文件名"},
+			{Left: "ipgw-meta profile import --credential campus=prompt profiles.json --yes", Right: "导入并在登录时交互输入凭据"},
 		})
 		return
 

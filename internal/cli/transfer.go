@@ -10,17 +10,77 @@ import (
 	"github.com/UnbalancedCat/ipgw-meta/internal/config"
 )
 
+func isTransfer(args []string) bool {
+	return len(args) >= 2 && args[0] == "profile" && (args[1] == "import" || args[1] == "export")
+}
+
+type transferOptions struct {
+	file           string
+	all, skip, yes bool
+	credentials    map[string]config.CredentialRef
+}
+
+// Consume flags and their values together. Do not reorder a missing mapping
+// past a different flag or treat user-supplied option values as filenames.
+func parseTransfer(args []string, importing bool) (transferOptions, bool) {
+	var o transferOptions
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--":
+			if o.file != "" || i+2 != len(args) {
+				return o, false
+			}
+			i++
+			o.file = args[i]
+		case !strings.HasPrefix(a, "-"):
+			if o.file != "" || a == "" {
+				return o, false
+			}
+			o.file = a
+		case !importing && a == "--all" && !o.all:
+			o.all = true
+		case importing && a == "--skip-existing" && !o.skip:
+			o.skip = true
+		case importing && (a == "--yes" || a == "-y") && !o.yes:
+			o.yes = true
+		case importing && (a == "--credential" || strings.HasPrefix(a, "--credential=")):
+			_, value, inline := splitLongFlag(a)
+			if !inline {
+				i++
+				if i == len(args) || strings.HasPrefix(args[i], "--") {
+					return o, false
+				}
+				value = args[i]
+			}
+			name, ref, err := parseMigrationCredential(value)
+			if err != nil || ref.Provider == config.ProviderKeyring {
+				return o, false
+			}
+			if _, ok := o.credentials[name]; ok {
+				return o, false
+			}
+			if o.credentials == nil {
+				o.credentials = make(map[string]config.CredentialRef)
+			}
+			o.credentials[name] = ref
+		default:
+			return o, false
+		}
+	}
+	return o, strings.TrimSpace(o.file) != ""
+}
+
 func (r commandRuntime) exportProfiles(ctx context.Context, args []string) int {
 	const cmd = "profile.export"
-	all := len(args) == 2 && args[1] == "--all"
-	single := len(args) == 1 && r.profile != ""
-	if (!single && !all) || (all && r.profile != "") || strings.HasPrefix(args[0], "-") || args[0] == "" || r.bindIP != "" {
+	o, ok := parseTransfer(args, false)
+	if !ok || o.all == (r.profile != "") || r.bindIP != "" {
 		if r.render.mode == outputHuman {
 			fmt.Fprintln(r.render.err, "请指定输出文件，并用 --profile NAME 或 --all 选择导出范围。")
 		}
 		return r.render.failure(cmd, invalidArgument(errors.New("explicit export scope required")))
 	}
-	count, err := r.store.ExportProfiles(ctx, args[0], r.profile)
+	count, err := r.store.ExportProfiles(ctx, o.file, r.profile)
 	if err != nil {
 		if r.render.mode == outputHuman {
 			switch {
@@ -44,38 +104,18 @@ func (r commandRuntime) importProfiles(ctx context.Context, args []string) int {
 	const cmd = "profile.import"
 	bad := func() int {
 		if r.render.mode == outputHuman {
-			fmt.Fprintln(r.render.err, "用法：profile import FILE [--skip-existing] [--credential NAME=env:VAR|file:ABS|prompt] [--yes]")
+			fmt.Fprintln(r.render.err, "用法：profile import [--skip-existing] [--credential NAME=env:VAR|file:ABS|prompt] [-y|--yes] [--] FILE（文件也可在选项前）")
 		}
 		return r.render.failure(cmd, invalidArgument(errors.New("invalid import arguments")))
 	}
-	if len(args) == 0 || args[0] == "" || strings.HasPrefix(args[0], "-") || r.bindIP != "" || r.profile != "" {
+	opts, ok := parseTransfer(args, true)
+	if !ok || r.bindIP != "" || r.profile != "" {
 		return bad()
-	}
-	skip := false
-	flags := []string{}
-	for _, arg := range args[1:] {
-		if arg == "--skip-existing" {
-			if skip {
-				return bad()
-			}
-			skip = true
-		} else {
-			flags = append(flags, arg)
-		}
-	}
-	opts, err := parseMigrationArguments(flags)
-	if err != nil {
-		return bad()
-	}
-	for _, ref := range opts.credentials {
-		if ref.Provider == config.ProviderKeyring {
-			return bad()
-		}
 	}
 	if ctx.Err() != nil {
 		return r.render.failure(cmd, ctx.Err())
 	}
-	plan, err := r.store.PreviewImport(args[0], skip, opts.credentials)
+	plan, err := r.store.PreviewImport(opts.file, opts.skip, opts.credentials)
 	if err != nil {
 		if r.render.mode == outputHuman {
 			fmt.Fprintln(r.render.err, "请检查导入文件、配置和凭据映射。")
