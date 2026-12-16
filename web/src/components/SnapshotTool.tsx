@@ -12,7 +12,7 @@ import {
   type Vault,
 } from "../lib/vault";
 import { formatDuration, formatBytes } from "../lib/utils";
-import { ExportCSV, HistoryPager } from "./HistoryCenter";
+import { ExportCSV, HistoryPager } from "./HistoryControls";
 import { DatePicker } from "./DatePicker";
 import { Sheet } from "./Overlays";
 import { Checkbox, Select } from "./ui";

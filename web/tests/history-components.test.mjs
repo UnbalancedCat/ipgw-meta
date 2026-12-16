@@ -12,6 +12,8 @@ const vite = await createServer({
   esbuild: { jsx: "automatic" },
 });
 after(() => vite.close());
+const { HistoryView } = await vite.ssrLoadModule("/src/components/HistoryView.tsx");
+const { initialView } = await vite.ssrLoadModule("/src/lib/historyView.ts");
 const component = async (name) => (await vite.ssrLoadModule("/src/components/" + name + ".tsx"))[name];
 const render = (View, props) => renderToStaticMarkup(createElement(View, props));
 
@@ -92,7 +94,6 @@ test("plain LAN login explains disabled secrets and the profile form asks for fr
 });
 
 test("imported gateway records on mobile and desktop agree about missing duration", async () => {
-  const { HistoryView, initialView } = await vite.ssrLoadModule("/src/components/HistoryCenter.tsx");
   const row = {
     key: "sample", at: "2026-03-01T12:30", date: "2026-03-01", value: 0, source: "gateway", imported: true,
   };
@@ -194,7 +195,6 @@ test("profiles default to local interactive input on web and password on desktop
 });
 
 test("partial records depend on list coverage even when charts are collapsed", async () => {
-  const { HistoryView, initialView } = await vite.ssrLoadModule("/src/components/HistoryCenter.tsx");
   const renderList = (coverage) => render(HistoryView, {
     x: {id:"a"}, vault: {}, view: {...initialView, collapsed:{usage:true}},
     memory: { usage: {details:{total:530, records:[], coverage}} }
@@ -205,7 +205,6 @@ test("partial records depend on list coverage even when charts are collapsed", a
 });
 
 test("history page counter stays fixed through three digits and grows for longer totals", async () => {
-  const { HistoryView, initialView } = await vite.ssrLoadModule("/src/components/HistoryCenter.tsx");
   const view = { ...initialView, collapsed: { usage: true } };
   const cases = [
     [1, 1, 9], [1, 5, 9], [9, 30, 9], [10, 30, 9], [99, 300, 9],

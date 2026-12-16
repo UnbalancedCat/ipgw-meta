@@ -313,52 +313,6 @@ export interface SMSLoginStatus {
   message?: string;
 }
 
-export interface UsageRecord {
-  started_at: string;
-  ended_at: string;
-  ip: string;
-  traffic_bytes: number;
-  duration_seconds: number;
-}
-
-export interface BillPoint {
-  key: string;
-  date: string;
-  traffic_bytes: number;
-  queried_at: string;
-  proof?: string;
-}
-
-export interface BillHistory {
-  enabled: boolean;
-  months: number;
-  revision: string;
-  points: BillPoint[];
-}
-
-export interface BillPage {
-  page: number;
-  records: BillRecord[];
-  points: BillPoint[];
-  queried_at: string;
-  revision: string;
-  history_warning?: string;
-}
-
-export interface BillRecord {
-  id: string;
-  cost?: Money | null;
-  traffic_bytes: number;
-  duration_seconds: number;
-  date: string;
-}
-
-export interface RechargeRecord {
-  id: string;
-  amount?: Money | null;
-  paid_at: string;
-}
-
 export interface NetworkInterface {
   name: string;
   index: number;
@@ -707,47 +661,6 @@ export const api = {
       method: "POST",
       body: JSON.stringify(params),
     }),
-
-  accountUsage: (page: number, profile?: string, password?: string) => {
-    const q = `?page=${page}${profile ? `&profile=${encodeURIComponent(profile)}` : ""}`;
-    if (password) {
-      return request<{ page: number; records: UsageRecord[] }>(`/api/v1/account/usage${q}`, {
-        method: "POST",
-        body: JSON.stringify({ profile: profile ?? "", password }),
-      });
-    }
-    return request<{ page: number; records: UsageRecord[] }>(`/api/v1/account/usage${q}`);
-  },
-  billHistory: (profile: string) =>
-    request<BillHistory>(`/api/v1/account/bills/history?profile=${encodeURIComponent(profile)}`),
-  saveBillHistory: (profile: string, settings: Omit<BillHistory, "points">, include: BillPoint[]) =>
-    request<BillHistory>(`/api/v1/account/bills/history?profile=${encodeURIComponent(profile)}`, {
-      method: "PUT", body: JSON.stringify({ ...settings, include }),
-    }),
-  clearBillHistory: (profile: string, revision: string) =>
-    request<BillHistory>(`/api/v1/account/bills/history?profile=${encodeURIComponent(profile)}&revision=${encodeURIComponent(revision)}`, {
-      method: "DELETE",
-    }),
-  accountBills: (page: number, profile?: string, password?: string) => {
-    const q = `?page=${page}${profile ? `&profile=${encodeURIComponent(profile)}` : ""}`;
-    if (password) {
-      return request<BillPage>(`/api/v1/account/bills${q}`, {
-        method: "POST",
-        body: JSON.stringify({ profile: profile ?? "", password }),
-      });
-    }
-    return request<BillPage>(`/api/v1/account/bills${q}`);
-  },
-  accountRecharges: (page: number, profile?: string, password?: string) => {
-    const q = `?page=${page}${profile ? `&profile=${encodeURIComponent(profile)}` : ""}`;
-    if (password) {
-      return request<{ page: number; records: RechargeRecord[] }>(`/api/v1/account/recharges${q}`, {
-        method: "POST",
-        body: JSON.stringify({ profile: profile ?? "", password }),
-      });
-    }
-    return request<{ page: number; records: RechargeRecord[] }>(`/api/v1/account/recharges${q}`);
-  },
 
   listInterfaces: () => request<{ interfaces: NetworkInterface[] }>("/api/v1/network/interfaces"),
   scanNetwork: (scope: "all" | "bound" = "all", bind_ip?: string) =>

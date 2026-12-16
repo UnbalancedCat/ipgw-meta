@@ -577,3 +577,29 @@ func TestSingleUseHistoryBackfill(t *testing.T) {
 		})
 	}
 }
+
+// The UI now uses the history service for both series. Keep identity and
+// adjacent-page overlap coverage here, next to the authoritative aggregation.
+func TestHistorySeriesIdentity(t *testing.T) {
+	bills := historyRows([]ipgw.BillRecord{
+		{ID: "a", Date: "2026-01-01 00:05", TrafficBytes: 10},
+		{ID: "b", Date: "2026-01-01 00:05", TrafficBytes: 10},
+		{ID: "a", Date: "2026-01-01 00:05", TrafficBytes: 20},
+		{ID: "a", Date: "2026-02-01 00:05", TrafficBytes: 10},
+	})
+	if bills[0].Key == bills[1].Key || bills[0].Key != bills[2].Key || bills[0].Key == bills[3].Key {
+		t.Fatal("only corrections to the same bill at the same time should merge")
+	}
+	a := historyRow{Kind: "usage", Value: 1}
+	b := historyRow{Kind: "usage", Value: 2}
+	a.Key, b.Key = a.identity(), b.identity()
+	var seq usageSequence
+	first := seq.merge([]historyRow{a, a, b})
+	next := seq.merge([]historyRow{a, b, a})
+	if len(first) != 3 || first[0].Key == first[1].Key || len(next) != 1 || next[0].Occurrence != 2 {
+		t.Fatal("remove overlapping prefixes while retaining repeated usage within pages")
+	}
+	if len(seq.merge([]historyRow{a, b, a})) != 0 {
+		t.Fatal("a repeated page should not increase usage")
+	}
+}
