@@ -13,7 +13,8 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const { HistoryView } = await vite.ssrLoadModule("/src/components/HistoryView.tsx");
-const { initialView } = await vite.ssrLoadModule("/src/lib/historyView.ts");
+const historyAccount = { id: "a", policy: { months: {} } };
+const { initialView, retentionLabel } = await vite.ssrLoadModule("/src/lib/historyView.ts");
 const component = async (name) => (await vite.ssrLoadModule("/src/components/" + name + ".tsx"))[name];
 const render = (View, props) => renderToStaticMarkup(createElement(View, props));
 
@@ -99,7 +100,7 @@ test("imported gateway records on mobile and desktop agree about missing duratio
   };
   const view = { ...initialView, collapsed: { usage: true } };
   const usage = { details: { total: 1, records: [row] } };
-  const html = render(HistoryView, { x: { id: "a" }, vault: {}, view, memory: { usage } });
+  const html = render(HistoryView, { x: historyAccount, vault: {}, view, memory: { usage } });
   const article = html.match(/<article[\s\S]*?<\/article>/)?.[0];
   const table = html.match(/<tbody[\s\S]*?<\/tbody>/)?.[0];
   assert.match(article, / · 导入/);
@@ -194,9 +195,16 @@ test("profiles default to local interactive input on web and password on desktop
   assert.doesNotMatch(editing,/autocomplete="new-password"/i);
 });
 
+test("history scopes distinguish temporary data, unlimited storage and natural months", () => {
+  assert.equal(retentionLabel(undefined), "仅本窗口");
+  assert.equal(retentionLabel(0), "永久保存");
+  for (const n of [3, 6, 12, 24, 36, 48])
+    assert.equal(retentionLabel(n), `最近 ${n} 个自然月（含本月）`);
+});
+
 test("partial records depend on list coverage even when charts are collapsed", async () => {
   const renderList = (coverage) => render(HistoryView, {
-    x: {id:"a"}, vault: {}, view: {...initialView, collapsed:{usage:true}},
+    x: historyAccount, vault: {}, view: {...initialView, collapsed:{usage:true}},
     memory: { usage: {details:{total:530, records:[], coverage}} }
   });
   assert.match(renderList({complete:false, updated:123}), /部分记录/);
@@ -212,7 +220,7 @@ test("history page counter stays fixed through three digits and grows for longer
   ];
   for (const [page, pages, width] of cases) {
     const usage = { filter: { kind: "usage", size: 10, page }, details: { total: pages * 10, records: [] } };
-    const html = render(HistoryView, { x: { id: "a" }, vault: {}, view, memory: { usage } });
+    const html = render(HistoryView, { x: historyAccount, vault: {}, view, memory: { usage } });
     const counter = html.match(/<span[^>]*>\d+ \/ \d+<\/span>/)?.[0] ?? "";
     assert.ok(counter.includes(">" + page + " / " + pages + "</span>"), counter);
     assert.match(counter, /tabular-nums/);

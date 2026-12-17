@@ -12,13 +12,13 @@ export function SyncIndicator({ vault }: { vault: Vault }) {
     <div className="vault fixed right-5 bottom-24 sm:bottom-6 z-30 rounded-xl border border-border bg-card shadow-lg max-w-[90vw] p-3 space-y-2">
       <button className={header} onClick={() => setOpen(!open)}>
         <RefreshCw size={14} className="animate-spin" />
-        正在同步 {active.length} 个账号 · {active[0].count} 条 <ChevronUp size={14} />
+        正在同步 {active.length} 个账号 · 已处理 {active.reduce((n, j) => n + j.count, 0)} 条 <ChevronUp size={14} />
       </button>
       {open &&
         active.map((j) => (
           <div key={j.id} className={header}>
             <span>
-              {vault.accounts[j.account].user} · {historyLabels[j.kind]}
+              {vault.accounts[j.account].user} · 已处理 {j.count} 条 · {historyLabels[j.kind]}
               {j.kind !== "daily" && j.kind !== "snapshots" && " · 第 " + (j.page || 1) + " 页"}
             </span>
             <button

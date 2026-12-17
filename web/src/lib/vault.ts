@@ -71,6 +71,11 @@ export type Job = {
   message: string;
   updated: number;
 };
+export function syncSummary(job: Job) {
+  return (job.state === "running" ? "同步中" : job.message) +
+    (job.kind === "snapshots" ? "" : " · 本次处理 " + job.count + " 条");
+}
+
 type Index = { storage: "ready" | "temporary"; accounts: Record<string, Account>; bytes: number; warning: string };
 export type Point = {
   date: string;
@@ -207,7 +212,7 @@ export function useVault(
         for (const j of completed) {
           if (j.state !== "done" && j.state !== "canceled") {
             notify("error", j.message + "，可从「最近同步」重试");
-          } else notify("info", j.message + (j.kind === "snapshots" ? "" : " · " + j.count + " 条"));
+          } else notify("info", syncSummary(j));
         }
         if (list.some((j) => j.state === "running")) return 1200;
       } catch {

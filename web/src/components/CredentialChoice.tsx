@@ -8,6 +8,7 @@ type Choice = {
   method?: "password" | "key";
   secure: boolean;
   login?: boolean;
+  dialog?: boolean;
   busy?: boolean;
   confirmLabel?: string;
   onConfirm: (password?: string, remember?: boolean, method?: "password" | "key") => void;
@@ -19,11 +20,13 @@ export function CredentialChoice({
   method: initial = "password",
   secure,
   login = false,
+  dialog = false,
   busy,
   confirmLabel = "确认查询",
   onConfirm,
   onCancel,
 }: Choice) {
+  const buttonSize = dialog ? "md" : "sm";
   const [method, chooseMethod] = useState(initial);
   const mode = manualChoice(profile, method);
   const label = purposeLabels[method];
@@ -37,7 +40,7 @@ export function CredentialChoice({
   ];
   return (
     <form
-      className="space-y-3 text-xs"
+      className={dialog ? "space-y-3 text-sm" : "space-y-3 text-xs"}
       onSubmit={(e) => {
         e.preventDefault();
         if (busy || (needsInput && !secure)) return;
@@ -48,8 +51,8 @@ export function CredentialChoice({
         onConfirm(input, !needsInput && canRemember && choice === "remember", method);
       }}
     >
-      <p className="leading-relaxed break-words">
-        「{profile.name}」{profile.username} ·{" "}
+      <p className={dialog ? "leading-relaxed wrap-anywhere" : "leading-relaxed break-words"}>
+        「{profile.name}」{profile.username}{dialog ? <br /> : " · "}
         {mode === "mismatch"
           ? "已声明为 " + purposeLabels[purposeOf(profile)] + "，不能用作" + label + "。"
           : profile.purpose_unavailable
@@ -105,10 +108,10 @@ export function CredentialChoice({
           <p role="alert">请通过 HTTPS 或本机回环地址临时输入，或返回选择其他配置。</p>
         ))}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={onCancel} disabled={busy}>
+        <Button type="button" variant="outline" size={buttonSize} onClick={onCancel} disabled={busy}>
           取消
         </Button>
-        <Button type="submit" size="sm" disabled={busy || (needsInput && !secure)}>
+        <Button type="submit" size={buttonSize} disabled={busy || (needsInput && !secure)}>
           {confirmLabel}
         </Button>
       </div>

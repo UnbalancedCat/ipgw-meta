@@ -1,9 +1,9 @@
-import type { Memory, ViewState } from "../lib/historyView";
+import { retentionLabel, type Memory, type ViewState } from "../lib/historyView";
 import { CredentialChoice } from "./CredentialChoice";
 import type { DeclarePassword } from "../lib/credentials";
 import { useState } from "react";
 import { RefreshCw, History, Clock3 } from "lucide-react";
-import { categories, kinds, historyLabels, afterDeclaration, type Account, type Vault } from "../lib/vault";
+import { categories, kinds, historyLabels, afterDeclaration, syncSummary, type Account, type Vault } from "../lib/vault";
 import type { ProfileItem } from "../lib/api";
 import { campusTime } from "../lib/history";
 import { Button, Select } from "./ui";
@@ -11,6 +11,7 @@ import { Menu, Sheet } from "./Overlays";
 import { StorageNotice } from "./StorageNotice";
 import { HistoryView } from "./HistoryView";
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "操作失败，请重试");
+const syncKinds = [...kinds, "daily" as const];
 const header = "flex flex-wrap items-center gap-2";
 type Props = {
   vault: Vault;
@@ -62,6 +63,8 @@ function AccountHistory({
   const job = vault.jobs[x.id];
   const running = job?.state === "running";
   const kind = view.kind;
+  const selected = syncKinds.filter((k) => scope === "all" || k === scope || (scope === "usage" && k === "daily"));
+  const months = vault.storage === "temporary" ? {} : x.policy.months;
   function open(full: boolean, selected = full ? "all" : kind) {
     setFailure(undefined);
     setScope(selected);
@@ -95,7 +98,7 @@ function AccountHistory({
             </button>
           ))}
         </div>
-        <div className="flex gap-2 items-center">
+        <div className="history-actions flex flex-wrap gap-2 items-center">
           <Menu
             label="最近同步"
             button={
@@ -105,12 +108,10 @@ function AccountHistory({
             {(close) => (
               <div className="p-3 max-w-64 space-y-2">
                 <strong>最近同步</strong>
-                <p>
-                  {job
-                    ? (running ? "同步中" : job.message) +
-                      (job.kind === "snapshots" ? "" : " · " + job.count + " 条")
-                    : "尚无同步记录"}
-                </p>
+                <p>{job ? syncSummary(job) : "尚无同步记录"}</p>
+                {job && job.kind !== "snapshots" && (
+                  <p className="text-xs">处理量合计本次各类别记录，含重复和超出保留期的记录。</p>
+                )}
                 {job && (
                   <p className="text-xs text-muted-foreground">{campusTime(new Date(job.updated * 1000))}</p>
                 )}
@@ -149,7 +150,7 @@ function AccountHistory({
           </Menu>
           <button className="v-btn" disabled={busy || running} onClick={() => open(false)}>
             <RefreshCw size={14} />
-            刷新最新
+            刷新近期记录
           </button>
           <button className="v-btn primary" disabled={busy || running} onClick={() => open(true)}>
             <History size={14} />
@@ -158,7 +159,7 @@ function AccountHistory({
         </div>
       </div>
       {action && (
-        <Sheet title={action === "full" ? "拉取全部历史" : "刷新最新"} close={() => setAction(null)}>
+        <Sheet title={action === "full" ? "拉取全部历史" : "刷新近期记录"} close={() => setAction(null)}>
           <div className={header}>
             同步范围
             <Select
@@ -167,19 +168,28 @@ function AccountHistory({
               onValueChange={setScope}
               options={[
                 { value: "all", label: "全部类别" },
-                ...[...kinds, "daily" as const].map((k) => ({
+                ...syncKinds.map((k) => ({
                   value: k,
                   label: k === "usage" ? "上网明细与每日流量" : historyLabels[k],
                 })),
               ]}
             />
           </div>
-          <p className="text-muted-foreground">
-            {action === "full"
-              ? "获取官网仍可见的记录，可能重新获取清空过的数据。"
-              : "合并最近的记录，保留已加载历史。"}
-            未开启保存的类别仅在当前窗口可见。
-          </p>
+          <div className="space-y-1 text-note text-muted-foreground">
+            <p>
+              {scope === "daily"
+                ? "查询官网提供的每日流量。"
+                : action === "full"
+                  ? "拉取官网仍可查的历史，可能取回已清空的记录。各类仍按保存期限保留。"
+                  : "从最新记录开始合并，每个分页类别最多 5 页。"}
+            </p>
+            {selected.map((k) => (
+              <p key={k}>{historyLabels[k]} · {retentionLabel(months[k])}</p>
+            ))}
+            {scope !== "daily" && selected.some((k) => months[k]) && (
+              <p>如需更早记录，请先延长保存期限，再选择「拉取全部历史」。</p>
+            )}
+          </div>
           <CredentialChoice
             profile={profile}
             secure={secure}

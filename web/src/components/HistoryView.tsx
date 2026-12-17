@@ -1,5 +1,5 @@
 import { ExportCSV, HistoryPager } from "./HistoryControls";
-import type { Details, Memory, ViewState } from "../lib/historyView";
+import { retentionLabel, type Details, type Memory, type ViewState } from "../lib/historyView";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { RotateCcw, X } from "lucide-react";
 import {
@@ -122,6 +122,7 @@ export function HistoryView({
           : [...stats.points].sort((a, b) => a.date.localeCompare(b.date)),
     [stats, year, money],
   );
+  const partial = details?.coverage?.complete === false;
   const page = filter.page ?? 1,
     pages = Math.max(1, Math.ceil((details?.total ?? 0) / (filter.size ?? 10)));
   const pickPoint = (p: Point) => {
@@ -262,21 +263,25 @@ export function HistoryView({
         <strong>
           {categories[kind]}{" "}
           <span className="font-normal text-muted-foreground tabular-nums">
-            {details ? details.total + " 条" : "—"}
+            {details ? "当前显示 " + details.total + " 条" : "—"}
           </span>
           <span className="history-coverage">
-            {details?.coverage?.complete === false && (
-              <Help info label="部分记录" trigger="部分记录">
-                <p>尚未拉到末页。增量查询每类最多 5 页，保存范围受期限限制。</p>
-                {details.coverage.from && details.coverage.to && (
+            {details && (
+              <Help info label={partial ? "部分记录" : "显示范围"} trigger={partial ? "部分记录" : undefined}>
+                <p>{categories[kind]} · {retentionLabel(vault.storage === "temporary" ? undefined : x.policy.months[kind])}</p>
+                <p>{filter.from || filter.to || filter.search ? "已按当前条件筛选" : "未附加筛选"}，共 {details.total} 条。</p>
+                {partial && <p>尚未拉到末页。刷新近期记录每类最多 5 页。</p>}
+                {details.coverage?.from && details.coverage.to && (
                   <p>
                     {details.coverage.from} 至 {details.coverage.to}
                   </p>
                 )}
-                <p>最近查询 {campusTime(new Date(details.coverage.updated * 1000))}</p>
-                <button className="v-btn mt-2" disabled={!pull} onClick={pull}>
-                  拉取全部历史
-                </button>
+                {details.coverage && <p>最近查询 {campusTime(new Date(details.coverage.updated * 1000))}</p>}
+                {partial && (
+                  <button className="v-btn mt-2" disabled={!pull} onClick={pull}>
+                    拉取全部历史
+                  </button>
+                )}
               </Help>
             )}
           </span>
@@ -406,7 +411,7 @@ export function HistoryView({
             ? "读取中…"
             : filter.from || filter.to || search
               ? "没有符合筛选的记录"
-              : "暂无记录，可刷新最新或拉取全部历史"}
+              : "暂无记录，可选择「刷新近期记录」或「拉取全部历史」"}
         </p>
       )}
       <div className={header + " justify-end"}>

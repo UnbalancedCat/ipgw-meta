@@ -39,6 +39,7 @@ export default defineConfig({
             case "HistoryCenter":
             case "HistoryControls":
             case "HistoryView":
+            case "dates":
             case "DatePicker":
             case "trends":
             case "SeriesChart":
@@ -46,6 +47,7 @@ export default defineConfig({
               return "history";
             case "AboutPage":
             case "SettingsPage":
+            case "AuthRecoveryCard":
             case "ConfigDirectoryBadge":
             case "clipboard":
             case "DiagnosticsExport":

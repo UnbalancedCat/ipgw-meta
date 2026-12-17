@@ -117,8 +117,8 @@ export function Navigation({
                         type="button"
                         title={item.label}
                         onClick={() => selectTab(item.key)}
-                        className={`relative flex items-center rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                          isCompactSidebar ? "justify-center px-2" : "gap-2.5 px-3"
+                        className={`relative flex items-center rounded-lg py-2 font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                          isCompactSidebar ? "justify-center px-2 text-xs" : "gap-2.5 px-3 text-sm"
                         } ${
                           tab === item.key
                             ? "bg-primary text-primary-foreground"

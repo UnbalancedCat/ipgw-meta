@@ -79,10 +79,11 @@ export function GlobalDialogs({ app, compact = false }: { app: AppView; compact?
   const credentialDialog = pendingPrompt && (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 backdrop-blur-xs">
       <Card className="w-full sm:max-w-sm rounded-t-2xl rounded-b-none sm:rounded-xl p-5 safe-bottom-sheet max-h-[88dvh] overflow-y-auto space-y-4">
-        <h3 className="text-sm font-semibold">
+        <h3 className="text-base font-semibold">
           {pendingPrompt.login ? "本次网关登录" : pendingPrompt.purpose}
         </h3>
         <CredentialChoice
+          dialog
           profile={pendingPrompt.profile}
           method={pendingPrompt.method}
           login={pendingPrompt.login}
