@@ -328,19 +328,35 @@ export function MarkdownView({
         i++;
       }
       blocks.push(
-        <ul key={`ul-${startIdx}`} className="space-y-1">
-          {items.map((item, idx) => (
-            <li
-              key={idx}
-              style={item.indent > 0 ? { paddingLeft: `${item.indent * 12}px` } : undefined}
-              className="flex items-start gap-2 leading-relaxed text-muted-foreground"
-            >
-              <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-muted-foreground/70" />
-              <span className="min-w-0 flex-1 break-words">
-                {renderInline(item.text, `ul-${startIdx}-${idx}`)}
-              </span>
-            </li>
-          ))}
+        <ul key={`ul-${startIdx}`} className="space-y-1.5">
+          {items.map((item, idx) => {
+            // Short release notes use a leading bold label. Older Markdown keeps its bullets.
+            const change = /^\*\*(新增|改进|修复)\*\*\s+(.+)$/.exec(item.text);
+            return (
+              <li
+                key={idx}
+                style={item.indent > 0 ? { paddingLeft: `${item.indent * 12}px` } : undefined}
+                className="flex items-start gap-2 leading-relaxed"
+              >
+                {change ? (
+                  <span className={`mt-0.5 shrink-0 rounded-md px-1.5 text-xs font-medium leading-[1.125rem] ${
+                    change[1] === "新增"
+                      ? "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                      : change[1] === "改进"
+                        ? "bg-sky-500/10 text-sky-800 dark:text-sky-300"
+                        : "bg-muted text-muted-foreground"
+                  }`}>
+                    {change[1]}
+                  </span>
+                ) : (
+                  <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-muted-foreground/70" />
+                )}
+                <span className={`min-w-0 flex-1 break-words ${change ? "text-foreground" : "text-muted-foreground"}`}>
+                  {renderInline(change?.[2] ?? item.text, `ul-${startIdx}-${idx}`)}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       );
       continue;

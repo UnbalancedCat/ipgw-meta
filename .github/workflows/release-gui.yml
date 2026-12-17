@@ -16,6 +16,9 @@ on:
       - "assets/logo-256.png"
       - "install-ui.sh"
       - "install-ui.ps1"
+      - ".github/release-notes/ui-release.md.tmpl"
+      - "scripts/render-ui-notes.py"
+      - "scripts/test_release_notes.py"
       - ".github/workflows/release-gui.yml"
   workflow_dispatch:
 
@@ -31,6 +34,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
+      - name: Check bundled notes before packaging
+        if: startsWith(github.ref, 'refs/tags/ui-v')
+        run: python3 scripts/render-ui-notes.py "$UI_VERSION" > /dev/null
       - uses: actions/setup-node@v6
         with:
           node-version: "24"
@@ -289,10 +295,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VER="${GITHUB_REF_NAME#ui-v}"
           python3 scripts/render-ui-notes.py "$GITHUB_REF_NAME" > release-assets/NOTES.md
           EXTRA_FLAGS=()
-          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+          if [[ "${GITHUB_REF_NAME#ui-v}" == *-* ]]; then
             EXTRA_FLAGS+=(--prerelease)
           fi
           gh release create "${GITHUB_REF_NAME}" \

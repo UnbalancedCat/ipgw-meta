@@ -6,8 +6,6 @@ import bundledNotes from "../release-notes.md?raw";
 import { MarkdownView } from "./MarkdownView";
 import { Badge, Button, Card } from "./ui";
 
-const COLLAPSED_BODY_MAX_PX = 224; // Tailwind max-h-56 (14rem)
-
 function formatReleaseDate(raw?: string): string {
   if (!raw) return "";
   const d = new Date(raw);
@@ -15,122 +13,50 @@ function formatReleaseDate(raw?: string): string {
   return d.toLocaleDateString();
 }
 
-function ReleaseBlock({
-  rel,
-  isCurrent,
-  expanded,
-  onToggleExpand,
-}: {
-  rel: ReleaseNoteItem;
-  isCurrent: boolean;
-  expanded: boolean;
-  onToggleExpand: () => void;
-}) {
-  const bodyRef = useRef<HTMLDivElement | null>(null);
-  const [showFullBody, setShowFullBody] = useState(false);
-  const [isOverflowing, setIsOverflowing] = useState(false);
-
-  useEffect(() => {
-    setShowFullBody(false);
-  }, [rel.tag_name, rel.body]);
-
-  useEffect(() => {
-    if (!expanded || !rel.body) {
-      setIsOverflowing(false);
-      return;
-    }
-    const el = bodyRef.current;
-    if (!el) return;
-
-    const measure = () => {
-      setIsOverflowing(el.scrollHeight > COLLAPSED_BODY_MAX_PX + 8);
-    };
-    measure();
-
-    if (typeof ResizeObserver !== "undefined") {
-      const ro = new ResizeObserver(measure);
-      ro.observe(el);
-      return () => ro.disconnect();
-    }
-    return undefined;
-  }, [expanded, rel.body]);
-
+// Link only real UI release tags. A development version can contain a beta
+// number for display, but has no corresponding release page.
+function ReleaseDetails({ tag }: { tag: string }) {
+  if (!/^ui-v\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)(?:\.\d+)?)?$/.test(tag)) return null;
   return (
-    <div className="rounded-lg border border-border bg-muted/25 overflow-hidden">
-      <div
-        role="button"
-        tabIndex={0}
-        aria-expanded={expanded}
-        onClick={onToggleExpand}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            onToggleExpand();
-          }
-        }}
-        className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 cursor-pointer select-none hover:bg-muted/40 transition-colors"
-      >
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+    <a
+      href={`https://github.com/UnbalancedCat/ipgw-meta/releases/tag/${tag}`}
+      target="_blank"
+      rel="noreferrer noopener"
+      aria-label={`${tag} 详情`}
+      className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+    >
+      详情
+      <ArrowUpRight className="h-3.5 w-3.5" />
+    </a>
+  );
+}
+
+function ReleaseBlock({ rel }: { rel: ReleaseNoteItem }) {
+  const [expanded, setExpanded] = useState(false);
+  const date = formatReleaseDate(rel.published_at);
+  return (
+    <div className="border-t border-border/60">
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+          className="flex flex-1 min-w-0 flex-wrap items-center gap-2 py-2.5 cursor-pointer text-left"
+        >
           <ChevronDown
-            className={`h-3.5 w-3.5 text-muted-foreground shrink-0 transition-transform duration-150 motion-reduce:transition-none ${
+            className={`h-3.5 w-3.5 text-muted-foreground shrink-0 transition-transform motion-reduce:transition-none ${
               expanded ? "rotate-0" : "-rotate-90"
             }`}
           />
-          <span className="font-mono font-semibold text-foreground whitespace-nowrap shrink-0">
-            {rel.tag_name}
-          </span>
-          {isCurrent && (
-            <Badge tone="success" className="whitespace-nowrap shrink-0">
-              当前版本
-            </Badge>
-          )}
-          {rel.prerelease && (
-            <Badge tone="warning" className="whitespace-nowrap shrink-0">
-              Beta
-            </Badge>
-          )}
-          {rel.published_at && (
-            <span className="text-xs tabular-nums text-muted-foreground whitespace-nowrap shrink-0">
-              {formatReleaseDate(rel.published_at)}
-            </span>
-          )}
-        </div>
-        {rel.html_url && (
-          <a
-            href={rel.html_url}
-            target="_blank"
-            rel="noreferrer noopener"
-            onClick={(e) => e.stopPropagation()}
-            className="inline-flex items-center gap-1 text-xs text-primary hover:underline shrink-0"
-          >
-            详情
-            <ArrowUpRight className="h-3 w-3" />
-          </a>
-        )}
+          <span className="font-mono font-semibold break-all">{rel.tag_name}</span>
+          {date && <span className="text-muted-foreground tabular-nums">{date}</span>}
+        </button>
+        <ReleaseDetails tag={rel.tag_name} />
       </div>
-
       {expanded && (
-        <div className="border-t border-border/60 px-3.5 py-3">
+        <div className="pb-3">
           {rel.body ? (
-            <div className="space-y-2">
-              <div className="relative">
-                <div ref={bodyRef} className={showFullBody ? "" : "max-h-56 overflow-hidden"}>
-                  <MarkdownView content={rel.body} />
-                </div>
-                {!showFullBody && isOverflowing && (
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-card via-card/85 to-transparent" />
-                )}
-              </div>
-              {isOverflowing && (
-                <button
-                  type="button"
-                  onClick={() => setShowFullBody((v) => !v)}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-emerald-600 dark:hover:text-emerald-400 cursor-pointer"
-                >
-                  {showFullBody ? "收起部分内容" : "展开全部说明"}
-                </button>
-              )}
-            </div>
+            <MarkdownView content={rel.body} />
           ) : (
             <p className="text-muted-foreground">该版本未附带正文摘要。</p>
           )}
@@ -188,7 +114,14 @@ export function WhatsNewModal({
   onSettings?: () => void;
   onClose: () => void;
 }) {
-  const releases = changelog?.releases ?? [];
+  const current = changelog?.current_version ?? "";
+  const seen = new Set([current.replace(/^ui-v/, "")]);
+  const releases = (changelog?.releases ?? []).filter(({ tag_name }) => {
+    const version = tag_name.replace(/^ui-v/, "");
+    if (seen.has(version)) return false;
+    seen.add(version);
+    return true;
+  });
   const title =
     preview === "fresh"
       ? "首次安装预览"
@@ -199,7 +132,7 @@ export function WhatsNewModal({
           : preview || changelog?.mode === "upgrade"
             ? "本次更新"
             : "版本更新日志";
-  const [expandedTags, setExpandedTags] = useState<Record<string, boolean>>({});
+  const historyRef = useRef<HTMLDivElement>(null);
   const [loadedAll, setLoadedAll] = useState(false);
 
   useEffect(() => {
@@ -208,12 +141,9 @@ export function WhatsNewModal({
     }
   }, [open]);
 
-  // Default: expand only the first (latest/current) release; fold older history releases.
-  useEffect(() => {
-    if (!open || releases.length === 0) return;
-    const firstTag = releases[0].tag_name;
-    setExpandedTags({ [firstTag]: true });
-  }, [open, releases.map((r) => r.tag_name).join("|")]);
+  useLayoutEffect(() => {
+    if (loadedAll && !loading) historyRef.current?.scrollIntoView({ block: "nearest" });
+  }, [loadedAll, loading]);
 
   // Escape must work from the first visible frame of the dialog.
   useLayoutEffect(() => {
@@ -226,10 +156,6 @@ export function WhatsNewModal({
   }, [open, onClose]);
 
   if (!open) return null;
-
-  const toggleTag = (tag: string) => {
-    setExpandedTags((prev) => ({ ...prev, [tag]: !prev[tag] }));
-  };
 
   return (
     <div
@@ -244,11 +170,12 @@ export function WhatsNewModal({
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
             <Sparkles className="h-4 w-4 text-emerald-500 shrink-0" />
             <h3 className="text-base font-semibold truncate">{title}</h3>
-            {changelog?.current_version && (
+            {current && (
               <Badge tone="success" className="font-mono max-w-full whitespace-normal break-all">
-                {changelog.current_version}
+                {current}
               </Badge>
             )}
+            {!preview && <ReleaseDetails tag={current} />}
           </div>
           <Button
             variant="ghost"
@@ -300,17 +227,13 @@ export function WhatsNewModal({
               </div>
             </div>
           ) : !loadedAll ? null : releases.length === 0 ? (
-            <p className="py-8 text-center text-muted-foreground">暂无可展示的版本更新日志。</p>
+            <p className="py-8 text-center text-muted-foreground">暂无其他版本的更新日志。</p>
           ) : (
-            releases.map((rel) => (
-              <ReleaseBlock
-                key={rel.tag_name}
-                rel={rel}
-                isCurrent={rel.tag_name === changelog?.current_version}
-                expanded={Boolean(expandedTags[rel.tag_name])}
-                onToggleExpand={() => toggleTag(rel.tag_name)}
-              />
-            ))
+            <div ref={historyRef}>
+              {releases.map((rel) => (
+                <ReleaseBlock key={rel.tag_name} rel={rel} />
+              ))}
+            </div>
           )}
         </div>
 

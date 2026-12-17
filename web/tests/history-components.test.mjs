@@ -245,18 +245,26 @@ test("directory badge distinguishes first use, invalid permissions and write err
   assert.match(badge("unavailable", false), /text-red[^>]*>目录不可写/);
 });
 
-test("local notes include all groups and previews do not request release history", async () => {
+test("local notes use short labels and previews offer neither release pages nor history", async () => {
   const Modal = await component("WhatsNewModal");
-  const view = (preview, configured = false) => render(Modal, { open: true, configured, preview,
-    changelog: {mode: "existing", current_version:"ui-v0.2.0-beta", releases:[]},
+  const view = (preview, configured = false, version = "ui-v0.2.0-beta") => render(Modal, { open: true, configured, preview,
+    changelog: {mode: "existing", current_version: version, releases:[]},
     onSettings: () => {}, onLoadAll: () => {}, onClose: () => {} });
   const live = view(undefined);
-  for (const group of ["本版新内容", "登录与账号", "自动重连", "套餐与账单", "修复与兼容", "1,000,000,000", "查看历史版本", "前往设置"]) {
-    assert.ok(live.includes(group), group);
+  for (const item of ["本版新内容", ">新增</span>", ">改进</span>", ">修复</span>", "热力图", "自动同步", "自动重连", "十进制", "查看历史版本", "前往设置"]) {
+    assert.ok(live.includes(item), item);
+  }
+  const count = live.match(/<li\b/g)?.length;
+  assert.ok(count >= 4 && count <= 6);
+  assert.match(live, /href="https:\/\/github.com\/UnbalancedCat\/ipgw-meta\/releases\/tag\/ui-v0\.2\.0-beta"/);
+  for (const version of ["dev", "dev-local", "0.1.23-beta · dev · abcdef12", "ui-v0.2.0-dev", "ui-v0.2.0/path"]) {
+    assert.doesNotMatch(view(undefined, true, version), /\/releases\/tag\//);
   }
   assert.doesNotMatch(view(undefined, true), /前往设置/);
   assert.match(view("fresh"), /校园网未连接/);
   assert.match(view("billing"), /保存和同步账单历史/);
-  assert.match(view("upgrade"), /修复与兼容/);
-  for (const mode of ["fresh","billing","upgrade"]) assert.doesNotMatch(view(mode), /查看历史版本/);
+  assert.match(view("upgrade"), /热力图/);
+  for (const mode of ["fresh","billing","upgrade","startup"]) {
+    assert.doesNotMatch(view(mode), /查看历史版本|\/releases\/tag\//);
+  }
 });

@@ -26,9 +26,12 @@ for (const mode of ["upgrade", "dev"]) {
     await expect(card).toBeInViewport({ ratio: 0.99 });
     const link = card.getByRole("button", { name: settings });
     await expect(link).toBeEnabled();
-    const firstNote = dialog.getByText("登录与账号", { exact: true });
+    const firstNote = dialog.getByRole("listitem").first();
+    await expect(firstNote).toBeVisible();
     expect((await card.boundingBox()).y).toBeLessThan((await firstNote.boundingBox()).y);
-    await expect(dialog).toContainText("修复与兼容");
+    await expect(dialog).toContainText("十进制");
+    await expect(dialog.getByRole("link", { name: /详情/ })).toHaveCount(dev ? 0 : 1);
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     expect(acknowledgements).toEqual([]);
 
     await link.click();
@@ -48,8 +51,48 @@ for (const mode of ["upgrade", "dev"]) {
 test("an upgrade does not promote history when already enabled", async ({ app, page }) => {
   await app.start({ mode: "upgrade", accounts: ["demo"] });
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("修复与兼容");
+  await expect(dialog).toContainText("热力图");
   await expect(dialog.getByRole("button", { name: settings })).toHaveCount(0);
+});
+
+test("only requested history is fetched, folded and deduplicated without replacing local notes", async ({ app, page }) => {
+  let requests = 0;
+  const older = { tag_name: "ui-v0.1.16-beta", body: "### 更新内容\n\n- **旧版说明** 支持离线查看" };
+  await app.start({
+    mode: "upgrade",
+    response(op, request, data) {
+      if (op !== "update/changelog" || new URL(request.url()).searchParams.has("only_check")) return;
+      requests++;
+      if (requests === 1) return { ...data, error: "网络不可用" };
+      return {
+        ...data,
+        releases: [
+          { tag_name: "ui-v0.2.0-beta", body: "当前在线正文" },
+          { tag_name: "0.2.0-beta", body: "重复版本" },
+          older,
+          older,
+        ],
+      };
+    },
+  });
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("热力图");
+  expect(requests).toBe(0);
+  await dialog.getByRole("button", { name: "查看历史版本" }).click();
+  await expect(dialog).toContainText("网络不可用");
+  await expect(dialog).toContainText("热力图");
+  await dialog.getByRole("button", { name: "重试" }).click();
+  const row = dialog.getByRole("button", { name: older.tag_name });
+  await expect(row).toHaveAttribute("aria-expanded", "false");
+  await expect(dialog.getByRole("button", { name: /0\.2\.0-beta/ })).toHaveCount(0);
+  await expect(dialog).not.toContainText("旧版说明");
+  await row.press("Enter");
+  await expect(dialog.locator("strong")).toHaveText("旧版说明");
+  await expect(dialog).not.toContainText("当前在线正文");
+  await row.press("Space");
+  await expect(row).toHaveAttribute("aria-expanded", "false");
+  await expect(dialog).toContainText("热力图");
+  expect(requests).toBe(2);
 });
 
 test("manual upgrade and billing previews remain display-only", async ({ app, page }) => {
