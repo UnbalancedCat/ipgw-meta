@@ -68,7 +68,7 @@ docker compose up -d
 | `0.1.16-beta` | 当前已发布的精确版本标签，适合需要固定版本的环境 |
 | `sha-<7位提交>` | 按 Git 提交精确锚定的不可变标签 |
 
-固定当前版本时，在 `.env` 中设置 `IPGW_IMAGE_TAG=0.1.16-beta`。下一公开镜像计划为 `0.2.0-beta`，内置通过联合验收的 `v1.9.x` 内核。内部验证版本不推送镜像。使用 `beta` / `latest` 浮动标签时，手动拉取并重建容器以升级。
+固定当前版本时，在 `.env` 中设置 `IPGW_IMAGE_TAG=0.1.16-beta`。下一公开镜像目标为 `0.2.0-beta`，计划内置 `v1.9.5` 内核。内部验证版本不推送镜像。使用 `beta` / `latest` 浮动标签时，手动拉取并重建容器以升级。
 
 ```bash
 docker compose pull && docker compose up -d

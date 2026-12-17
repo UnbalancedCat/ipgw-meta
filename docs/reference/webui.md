@@ -189,7 +189,7 @@ location ~ ^/ {
 - `GET /api/v1/update/check` 仅通过 HTTPS 检查客户端界面 `ui-v*`。响应保留旧 `core` 对象以兼容调用方，返回 `current_version`、`platform` 和固定为 `false` 的 `update_available`，省略内核候选版本、发布链接及错误。
 - `GET /api/v1/update/status` 与 `POST /api/v1/update/apply` 提供受支持的桌面及本机 WebUI 应用内 SHA-256 校验自更新。Docker 模式禁用应用内替换。
   - 安装目录的原地更新能力由 `can_self_update`、`update_method` 和 `self_update_disabled_reason` 单独表示。普通安装目录无需符合私有配置目录的权限要求。客户端在检查平台、部署方式和安装布局后，尝试在安装目录中创建并清理临时文件。macOS 桌面端检查 `.app` 所在的父目录。
-- `GET /api/v1/update/changelog?only_check=1&local=1` 仅检查本机信息。可选 `mode` 为 `fresh`、`existing` 或 `upgrade`。返回 `billing_intro` 表示首装账单卡片待查看，`deferred` 表示等待完整窗口，`claimed_elsewhere` 表示另一个窗口正在展示。符合条件的窗口取得 `claim` 后显示内置正文。原 `only_check=1` 检查和无参数的在线查询保留，手动查看历史版本才请求最近五个版本。
+- `GET /api/v1/update/changelog?only_check=1&local=1` 仅检查本机信息。可选 `mode` 为 `fresh`、`existing` 或 `upgrade`。返回 `billing_intro` 表示首装账单卡片待查看，`deferred` 表示等待完整窗口，`claimed_elsewhere` 表示另一个窗口正在展示。符合条件的窗口取得 `claim` 后显示内置正文。原 `only_check=1` 检查和无参数的在线查询保留，更新弹窗首先展示随应用内置的「新增 / 改进 / 修复」短列表。手动查看历史版本才请求最近五个 UI 版本，列表去除当前版本和重复标签，其余按版本折叠。历史加载失败可重试，本版说明仍可离线阅读。
 - `POST /api/v1/update/changelog/seen` 支持 `action` 与 `claim`。展示中每 15 秒发送 `renew`，认领有效期 45 秒。`release` 只释放认领，`seen` 在用户关闭、按 Esc、确认或前往设置时提交。已过期或不匹配返回 409。`dismiss_billing` 单独关闭首装卡片。兼容无认领时旧版空请求，版本回退不降低已读记录。
 - `GET/PUT /api/v1/preferences`：读写无秘密本地偏好（`silent_start`、`close_to_tray`、`default_qr_provider`、`log_level`、`auto_check_update`、`confirm_before_logout`、`window_mode: full|mini`、`mini_always_on_top`、`dev_history_preview`，持久化至 `webui-state.json`）
 - `GET/PUT /api/v1/keepalive`、`POST /api/v1/keepalive/rules`、`DELETE /api/v1/keepalive/rules/{id}`、`POST /api/v1/keepalive/toggle-all`、`POST /api/v1/keepalive/trigger`：多网卡、多/同账号独立自动重连规则调度与原子批量暂停/恢复
@@ -202,7 +202,7 @@ location ~ ^/ {
 
 ### 本地开发版
 
-`dev` 和 `dev-*` 构建在设置页显示 `0.1.22-beta · dev · 短提交号`，无提交信息时省略最后一项。`GET /api/v1/auth/status` 返回显示用的 `dev_version` 和布尔值 `history_intro`。后者仅标记需要离线介绍的公开版本。开发版不自动查更新，手动检查视为最新，不显示安装入口。`GET /api/v1/update/check` 返回当前版本，无需联系发布服务。仍可主动查看发布日志。CLI 和发布包的更新规则保持原样。
+`dev` 和 `dev-*` 构建在设置页显示 `0.1.23-beta · dev · 短提交号`，无提交信息时省略最后一项。`GET /api/v1/auth/status` 返回显示用的 `dev_version` 和布尔值 `history_intro`。后者仅标记需要离线介绍的公开版本。开发版不自动查更新，手动检查视为最新，不显示安装入口。`GET /api/v1/update/check` 返回当前版本，无需联系发布服务。仍可主动查看发布日志，开发版不生成指向未发布版本的详情链接。CLI 和发布包的更新规则保持原样。
 
 「设置与安全 → 开发调试」默认开启「启动时演示新版本体验」，沿用旧开关的关闭偏好。「首次安装」「老用户升级」「账单引导」是相互独立的模拟预览。`POST /api/v1/update/preview` 在鉴权后返回 `show`，窗口尚未显示可返回 `deferred`。桌面进程首次显示完整主窗口时演示一次，托盘、静默启动和 Mini 跳过。WebUI 每次加载完成并通过管理鉴权后演示一次。预览不读写正式已读状态，不请求发布服务。
 

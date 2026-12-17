@@ -106,7 +106,7 @@ func TestAuthStatusBuildMetadata(t *testing.T) {
 			if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
 				t.Fatalf("decode auth status: %v", err)
 			}
-			if envelope.Data["dev_version"] != "0.1.22-beta" || envelope.Data["history_intro"] != isHistoryIntro(tt.version) {
+			if envelope.Data["dev_version"] != "0.1.23-beta" || envelope.Data["history_intro"] != isHistoryIntro(tt.version) {
 				t.Fatal("incorrect development version or history intro")
 			}
 			if envelope.Data["core_version"] != "v1.9.5" {

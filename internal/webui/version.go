@@ -10,7 +10,7 @@ import (
 const DefaultCoreVersion = "v1.9.5"
 
 // The local preview label must not turn a dev build into a trackable release.
-const DevUIVersion = "0.1.22-beta"
+const DevUIVersion = "0.1.23-beta"
 const historyIntroVersion = "0.2.0-beta"
 
 func isHistoryIntro(version string) bool {

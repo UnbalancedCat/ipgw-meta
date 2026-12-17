@@ -1,6 +1,6 @@
 # cli-dev 异机构建与验收
 
-本轮验证 CLI / SDK 1.9.5 和 GUI / WebUI 0.1.22-beta。请用**包含 78aecf28 与第五轮修复的同一候选提交**构建全部程序。本轮 Windows 实测基线为 `f00a82ff`，前两阶段按原提交单独对照。`3cc0bdcc` 上曾出现 Windows 配置写锁继承权限错误。v1.10 终端控制台在独立的 [tui-dev 分支](https://github.com/UnbalancedCat/ipgw-meta/blob/tui-dev/docs/operations/v1.10-tui-verification.md)，请使用另一目录构建。
+本轮验证 CLI / SDK 1.9.5 和 GUI / WebUI 0.1.23-beta。请用**包含收尾修复的同一候选提交**构建全部程序。上轮 Windows 实测基线为 `f00a82ff`，前两阶段按原提交单独对照。`3cc0bdcc` 上曾出现 Windows 配置写锁继承权限错误。v1.10 终端控制台在独立的 [tui-dev 分支](https://github.com/UnbalancedCat/ipgw-meta/blob/tui-dev/docs/operations/v1.10-tui-verification.md)，请使用另一目录构建。
 
 > **Windows 验收提醒**　早期完整 race 在构建临时分发器时受系统防护拦截。源机复测及[独立 Windows 复测](2026-12-17-windows-final-acceptance.md#同提交第三阶段补充证据)通过，原拦截原因仍未确定。请先看 [BL-049](../upgrade/backlog.md#bl-049-windows-防护拦截安装测试的临时分发器)，保留防护设置，不运行被拦截的文件。
 
@@ -17,7 +17,7 @@
 
 ## 1. 获取同一批源码
 
-本轮应包含第五轮版本提交 `f234d431` 和安装测试提交 `cb756d90`。仅有报告提交 `78aecf28` 时尚不包含第五轮修复。
+等待维护者提供本轮完整候选 SHA 或推送后再拉取。`39d09cc8` 是本轮收尾之前的文档基线，`f00a82ff` 的实测不能代替本轮 UI、资源与历史拉取复验。
 
 在新目录克隆 `cli-dev`，保留日常使用的客户端和其他分支。已有专用检出时，先确认工作树干净且当前分支为 `cli-dev`，再执行 `git pull --ff-only origin cli-dev` 并从下方的版本核对步骤开始。
 
@@ -31,9 +31,9 @@ git log --oneline --abbrev=8 --reverse 9b655645..HEAD
 go version
 ```
 
-- [ ] **提交核对**　确认 Git 历史包含第二阶段报告提交 `78aecf28` 和第五轮修复，使用同一份源码重新构建前后端。记录完整 SHA，混用前端或二进制时重新构建。
+- [ ] **提交核对**　确认 Git 历史包含 `39d09cc8`，当前提交与本轮指定的候选 SHA 一致，使用同一份源码重新构建前后端。记录完整 SHA，混用前端或二进制时重新构建。
 - [ ] **构建核对**　使用 Go 1.27.0 或兼容的新版本。只测 CLI 可跳过前端步骤。**构建 WebUI 或 GUI 必须先完成第 2 节**。
-- [ ] **验收顺序**　按第 3 节使用隔离目录。先执行[第五轮专项](#第五轮专项)及[视觉与高 DPI 专项](#视觉与高-dpi-专项)，再核对[第四轮专项](#第四轮专项)，同步保留[第三轮回归](#5-第三轮集中修复必测项)。[BL-022](#bl-022-windows-并发初始化) 单列文件符号链接补测，记录 PASS 或 SKIP，权限不足不改系统策略。按第 6 节反馈。
+- [ ] **验收顺序**　按第 3 节使用隔离目录。先执行[收尾专项](#收尾专项)，再复查[第五轮专项](#第五轮专项)、[视觉与高 DPI 专项](#视觉与高-dpi-专项)及[第四轮专项](#第四轮专项)，同步保留[第三轮回归](#5-第三轮集中修复必测项)。[BL-022](#bl-022-windows-并发初始化) 单列文件符号链接补测，记录 PASS 或 SKIP，权限不足不改系统策略。按第 6 节反馈。
 
 ## 2. 准备嵌入式前端
 
@@ -97,15 +97,16 @@ go build -C desktop -trimpath -o "$out/ipgw-gui" .
 
 ### Windows PowerShell
 
-桌面界面需要 WebView2。旧版仍在托盘会唤起旧窗口，承担重连的实例请保留，换一台独立测试机。先验证各端首次启动，**不要预建测试目录，也不要先运行 CLI 初始化 GUI 或 WebUI 的目录**。
+桌面界面需要 WebView2。打包需要 Python 3.10+、支持硬链接的检出目录及 Go 工具链，首次运行可能下载 `go-winres v0.3.3`。旧版仍在托盘会唤起旧窗口，承担重连的实例请保留，换一台独立测试机。先验证各端首次启动，**不要预建测试目录，也不要先运行 CLI 初始化 GUI 或 WebUI 的目录**。
 
 ```powershell
 $work = Join-Path ([IO.Path]::GetTempPath()) ("ipgw-" + [guid]::NewGuid().ToString("N"))
 $out = (New-Item -ItemType Directory -Force -Path .\build\cli-dev).FullName
 $rev = git rev-parse --short=8 HEAD
 go build -trimpath -ldflags "-X main.version=v1.9.5-dev.$rev" -o "$out\ipgw-meta.exe" ./cmd/ipgw-meta
-go build -trimpath -o "$out\ipgw-web.exe" ./cmd/ipgw-web
-go build -C desktop -trimpath -ldflags '-H windowsgui' -o "$out\ipgw-gui.exe" .
+if ($LASTEXITCODE) { throw "CLI 构建失败，停止验收" }
+python -X utf8 scripts/build-windows-ui.py --out-dir "$out"
+if ($LASTEXITCODE) { throw "Windows 资源生成或回读失败，停止验收" }
 & "$out\ipgw-gui.exe" --config "$work\gui\config.yaml" --show
 ```
 
@@ -165,7 +166,7 @@ $cfg = Join-Path $work 'cli\config.yaml'
 
 #### `f00a82ff` 双向跨权限复用
 
-[2026-12-18 R1](2026-12-18-windows-bl022-acceptance.md#本次结果) 在两个全新目录分别按相反权限顺序串行读写。两组通过，普通用户最后读回两组配置均成功。普通用户符号链接用例仍在创建链接阶段跳过。[解除阻断建议](2026-12-18-windows-bl022-acceptance.md#解除阻断建议)待维护者评审。
+[2026-12-18 R1](2026-12-18-windows-bl022-acceptance.md#本次结果) 在两个全新目录分别按相反权限顺序串行读写。两组通过，普通用户最后读回两组配置均成功。普通用户符号链接用例仍在创建链接阶段跳过。[源端评审](../upgrade/backlog.md#bl-022-windows-首次启动的配置目录权限和三端并发写锁)已解除单项阻断，有条件时继续补测。
 
 **普通用户待核实**　在已有创建文件符号链接权限的 Windows 普通用户环境，从同一候选的仓库根目录运行。用例使用独立临时目录，无需操作真实配置。
 
@@ -226,7 +227,7 @@ Invoke-Bl022Check '^TestColdConfigLegacyLock$' 500 1 -Race
 
 **先保护现有连接。** 桌面 GUI 是单实例程序，旧版仍在托盘时再次启动会唤起旧窗口。若原实例承担保活，请保留它，改测独立 WebUI 或使用另一台机器。临时配置隔离账号和历史，用户级保活锁仍会共享。不要在唯一的 SSH 链路上断网、注销或换号。
 
-- [ ] **身份核对**　CLI 输出 `v1.9.5-dev.<短提交号>`。本机浏览器打开 [WebUI](http://127.0.0.1:19234/)，或使用 GUI。在「设置与安全」核对 `0.1.22-beta · dev`、内核 `v1.9.5` 和本次 Git 提交前缀。只有测试账号，保存和自动同步默认关闭。
+- [ ] **身份核对**　CLI 输出 `v1.9.5-dev.<短提交号>`。本机浏览器打开 [WebUI](http://127.0.0.1:19234/)，或使用 GUI。在「设置与安全」核对 `0.1.23-beta · dev`、内核 `v1.9.5` 和本次 Git 提交前缀。只有测试账号，保存和自动同步默认关闭。
 - [ ] **无需认证**　按[清单第 2、3 节](v1.9-cli-verification.md)验证无秘密迁移、冲突处理、匿名探测。在当前示例配置中给 `doctor` 加 `--probe` 只做单次网关探测。使用测试账号时无需输入凭据或启用保活。
 - [ ] **离线回归**　在根目录执行下列命令。桌面测试需要本平台桌面构建依赖，race 需要启用 CGO 和兼容的 C 编译器。保留多窗口临时记录、恢复后不自动落盘、ZIP 去重、锁失败和恢复竞态回归。在 Windows amd64 上先用 `gcc -dumpmachine` 核对 64 位编译器。
 
@@ -241,6 +242,41 @@ go test -C desktop -race ./...
 
 - [ ] **独立测试出口**　另建授权测试配置，按[详细清单](v1.9-cli-verification.md)核对 Linux SSH 下 Key / 密码与 env / file、CLI 和 UI 双向互斥、手动恢复及断网退避。已在线不能证明新凭据认证成功。
 - [ ] **实机专项**　Windows 普通与提权进程交替取得同一锁，GUI 钥匙串同步、关闭再开、休眠恢复及完整同步周期。核对真实账单、全年热力图、移动端操作和重启留存。只在隔离数据上做清空、故障模拟和 Docker 挂载恢复。
+
+### 收尾专项
+
+本轮为 1.9.5 / 0.1.23-beta。在正常系统防护下执行，使用隔离目录和模拟数据。以下检查均无需登录或注销校园网、换号、下线设备或修改真实配置。
+
+**Windows 打包与版本资源**
+
+第 3 节生成的 Windows 验收包已包含版本资源。普通 `go build` 适合日常开发，复核文件属性请使用打包工具。若检出目录已有资源对象，先确认其来源或换干净的源码副本。不要覆盖他人正在构建的资源。
+
+```powershell
+python -B -m unittest discover -s scripts -p "test_*.py" -v
+if ($LASTEXITCODE) { throw "打包脚本回归失败" }
+python -X utf8 scripts/render-ui-notes.py ui-v0.2.0-beta
+if ($LASTEXITCODE) { throw "内核版本或更新摘要不一致" }
+$beta = Join-Path $out "simulate-beta"
+python -X utf8 scripts/build-windows-ui.py --version ui-v0.2.0-beta --out-dir "$beta"
+if ($LASTEXITCODE) { throw "本地模拟打包失败" }
+Get-ChildItem -LiteralPath $out,$beta -Filter "*.exe" -File |
+    Where-Object { $_.Name -in 'ipgw-gui.exe','ipgw-web.exe' } |
+    ForEach-Object { $_.VersionInfo } |
+    Format-Table FileName,FileVersion,ProductVersion,FileVersionRaw,ProductVersionRaw
+```
+
+- [ ] **BL-052**　四个 EXE 图标均可见。开发版字符串为 `0.1.23-beta-dev`、数字为 `0.1.23.0`。模拟版为 `0.2.0-beta`、`0.2.0.0`。打包工具会回读资源，GUI 同时检查清单版本和每显示器 DPI。模拟包只在隔离环境验收，版本页面尚未发布，不触发下载或更新。
+- [ ] **W06 / BL-050、051**　GUI、桌面 WebUI 在 1080p、2K、4K 和常用缩放下分别复测。固定窗口及滚动位置，Logo、8 项菜单和底部开关中心距左缘 32 CSS px，收起时纵坐标不变。展开文字 14 px，菜单高 36 px，品牌区高 56 px，Logo 36 px。展开时开发版带绿色 DEV，模拟版带琥珀色 BETA，稳定版隐藏标签。另查 920/919 px、WebUI 640/639 px、矮窗滚动、键盘焦点、更新圆点和拖动跨屏。
+- [ ] **更新说明**　在 320、360、390 px 和桌面窗口分别检查。首次安装静默。升级只显示本版 6 条短摘要与十进制换算提醒。按需显示顶部账单卡片。开发版无本版详情链接。用离线模拟数据验证点击历史才联网、重复版本隐藏、旧格式正文可展开、失败可重试、多窗口关闭后共享已读。CLI 中文文稿 4 条，链接指向本次对应的版本。
+- [ ] **BL-053**　以下测试在临时目录使用模拟账号。分别验证首次拉取、慢速锁准备、持锁拒绝、释放恢复、等待调度和永久错误暂停。若失败，记录用例、阶段和脱敏错误。BL-036 原始断言仍待取证。
+
+```sh
+go test -count=100 -run '^TestHistoryInitialGrantWhilePulling$/^done$' ./internal/webui
+go test -race -count=10 -run '^(TestHistoryAdmissionSlowSetupAndContention|TestHistoryAdmissionTick|TestHistoryStartLockUnavailablePauseAndRetry|TestHistoryStartFailureGuards)$' ./internal/webui
+npm --prefix web run test:browser -- sidebar.spec.mjs update-card.spec.mjs
+```
+
+BL-022 普通用户文件符号链接有条件再测。BL-044 无需主动换号。BL-049 遇系统警告立即停测并保留脱敏信息。真实校园网与 Docker 专项在独立授权环境按[联合验收清单](v1.9-cli-verification.md#6-联合发版必验项)记录。
 
 ### 第五轮专项
 
@@ -316,7 +352,7 @@ go test -race -count=5 -run '^TestHistory(AdmissionTick|StartFailureGuards)$' ./
 
 ### 视觉与高 DPI 专项
 
-本节覆盖 BL-038 至 BL-043。请使用 `ccfdb179` 之后五批 UI 优化齐全的同一份源码。本轮核对 `ui-v0.1.22-beta` 和内核 `v1.9.5`，仅凭版本号无法区分优化前后的构建，须核对完整提交号。以下专项可用合成数据、临时配置和已有只读状态完成，无需登录、注销、换号、启用同步或切换真实规则。
+本节覆盖 BL-038 至 BL-043。请使用 `ccfdb179` 之后五批 UI 优化齐全的同一份源码。本轮核对 `ui-v0.1.23-beta` 和内核 `v1.9.5`，仅凭版本号无法区分优化前后的构建，须核对完整提交号。以下专项可用合成数据、临时配置和已有只读状态完成，无需登录、注销、换号、启用同步或切换真实规则。
 
 先完成[浏览器专项](#浏览器专项)。Windows 在 Edge 下会通过 Chromium 字体接口核对实际中文字形。Playwright 会模拟下表的八组显示环境，按缩放比例换算 CSS 视口，并验证帮助图标中心偏差不超过 1 CSS px。模拟结果不覆盖物理屏幕锐度。
 
@@ -385,7 +421,7 @@ npm --prefix web test
 |---|---|
 | Windows 首次运行 | GUI、WebUI、CLI 使用三个不存在的目录。首次保存、退出重开均成功。用独立测试目录模拟不安全权限，出现「查看修复步骤」「重新检查」，只读探测不建目录，原文件与权限不变。[恢复指引](../reference/webui.md#windows-目录恢复) |
 | 旧版升级 | 从 0.1.19-beta 的隔离账号、授权及历史升级，核对原默认项、启用状态和记录数。无变化的授权不需重做。回退使用独立副本，已读版本不降低 |
-| 更新窗口 | 关闭开发演示并重启验证偏好。分别预览首装、升级和账单卡片。用本地 `-ldflags "-X main.version=ui-v0.2.0-beta"` 构建独立测试副本，禁止打标。离线检查首次空配置静默、旧用户完整更新、无版本但有数据时显示「本版新内容」。并开窗口仅一个弹出，关闭未确认页面等待 45 秒可重领。确认后重启不再弹出，托盘和 Mini 不消耗机会 |
+| 更新窗口 | 关闭开发演示并重启验证偏好。分别预览首装、升级和账单卡片。按[收尾专项](#收尾专项)模拟 `ui-v0.2.0-beta` 构建独立测试副本，禁止打标。离线检查首次空配置静默、旧用户完整更新、无版本但有数据时显示「本版新内容」。并开窗口仅一个弹出，关闭未确认页面等待 45 秒可重领。确认后重启不再弹出，托盘和 Mini 不消耗机会 |
 | 凭据与账号 | 分别验证系统钥匙串、受限文件、环境变量、每次输入。勾选复用引用前核对用途。两个配置共用引用时轮换一个，另一个仍可用。首个普通账号默认，新增保留，删除可指定接替或留空。扫码和短信先确认目标，已在线未验证不保存 |
 | 官方入口 | 桌面在系统浏览器打开，WebUI 在访问者的新标签页打开，均无额外参数。复制地址后与官方入口比对。独立 WebUI 的钥匙串限制指向同账号同步配置 |
 | ZIP 互导 | 两个独立窗口各取得不同的真实套餐快照并导出 ZIP。启用保存后导入本窗口包应识别为重复，另一窗口包只增加不同记录。复测旧版含 G、M 等单位的 ZIP，字节和显示精度不变。不要向反馈报告附加归档 |

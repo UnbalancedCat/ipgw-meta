@@ -120,7 +120,7 @@ export const test = base.extend({
           keyring_sync: desktop,
           secure_credential_transport: true,
           version,
-          dev_version: "0.1.22-beta",
+          dev_version: "0.1.23-beta",
           core_version: "v1.9.5",
         },
         "system/info": {
