@@ -107,7 +107,7 @@ func TestKeepaliveCLI(t *testing.T) {
 		t.Fatal("unexpected gateway request")
 	}
 	drop()
-	run(t.Context(), 5, "--method=key", "--interval=15", "--bind-ip", "192.0.2.5")
+	run(t.Context(), 5, "--interval=15", "--bind-ip", "192.0.2.5", "--method=key")
 	if g.lastLogin.SwitchPolicy != app.SwitchForceRefuse || g.lastLogin.BindIP != "192.0.2.5" || g.loginCalls != 1 {
 		t.Fatal("invalid foreground login")
 	}
