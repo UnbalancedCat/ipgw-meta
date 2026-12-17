@@ -7,7 +7,9 @@ revision: 2026-12-17
 
 当前[内部验证批次](internal-versions.md)为 CLI / SDK 1.9.5 与 UI 0.1.22-beta。[第五轮专项](../operations/cli-dev-testing.md#第五轮专项)以 `78aecf28` 的实测反馈为依据，补充换号失败的脱敏阶段标识、账单范围和处理量说明，调整日期工具栏和局部字号。公开目标依次为 `v1.9.x`、`ui-v0.2.0-beta`，TUI 属于 v1.10。
 
-[Windows 第二阶段 `56ede555`](../operations/2026-12-17-windows-phase2-acceptance.md)已完成，BL-037 桌面 GUI 和独立 WebUI 复测通过。[待办池](backlog.md#待办总览)的 BL-045～048 已完成本地修复。BL-044 的 B2 首次失败缺少响应阶段，保留跟踪。BL-022 管理员符号链接补测通过，普通用户保护断言与跨权限锁复用仍待核实，保留发布阻断。BL-036 继续跟踪，BL-020、021 维持搁置。BL-049 已补分发器身份校验，本机完整 race 复测通过，原防护拦截仍待异机核实。
+[Windows 第二阶段 `56ede555`](../operations/2026-12-17-windows-phase2-acceptance.md)已完成，BL-037 桌面 GUI 和独立 WebUI 复测通过。[Windows 本机最终验收 `f00a82ff`](../operations/2026-12-17-windows-final-acceptance.md)的 11 项中 10 项通过。BL-045～048 的原改动保留。W06 另记[图标移位 BL-050](backlog.md#bl-050-侧栏收起时图标移位)与[品牌区布局 BL-051](backlog.md#bl-051-侧栏品牌区布局与版本标签)，按已确认的对比稿修改后复验。
+
+[待办池](backlog.md#待办总览)中，BL-022 管理员符号链接补测通过，普通用户保护断言与跨权限锁复用仍待核实，保留发布阻断。BL-049 已完成异机复测，源机历史拦截原因未确定。BL-044 的 B2 首例缺少响应阶段，BL-036 的偶发失败继续跟踪，BL-020、021 维持搁置。
 
 本文汇总 `v1.0.0` 之后的 1.x 演进路线，结合 [功能与兼容迁移矩阵](migration-matrix.md) 及外部方案调研（[2026-11-30-ipgw-key-and-python-client-survey.md](../research/2026-11-30-ipgw-key-and-python-client-survey.md)）。
 

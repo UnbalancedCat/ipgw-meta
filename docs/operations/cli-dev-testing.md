@@ -1,8 +1,8 @@
 # cli-dev 异机构建与验收
 
-本轮验证 CLI / SDK 1.9.5 和 GUI / WebUI 0.1.22-beta。请用**包含 78aecf28 与第五轮修复的同一候选提交**构建全部程序。实测基线分别为第一阶段 `9b655645` 和第二阶段 `56ede555`，保留原始结果单独对照。`3cc0bdcc` 上曾出现 Windows 配置写锁继承权限错误。v1.10 终端控制台在独立的 [tui-dev 分支](https://github.com/UnbalancedCat/ipgw-meta/blob/tui-dev/docs/operations/v1.10-tui-verification.md)，请使用另一目录构建。
+本轮验证 CLI / SDK 1.9.5 和 GUI / WebUI 0.1.22-beta。请用**包含 78aecf28 与第五轮修复的同一候选提交**构建全部程序。本轮 Windows 实测基线为 `f00a82ff`，前两阶段按原提交单独对照。`3cc0bdcc` 上曾出现 Windows 配置写锁继承权限错误。v1.10 终端控制台在独立的 [tui-dev 分支](https://github.com/UnbalancedCat/ipgw-meta/blob/tui-dev/docs/operations/v1.10-tui-verification.md)，请使用另一目录构建。
 
-> **Windows 验收提醒**　早期完整 race 在构建临时分发器时受系统防护拦截。本机复测通过，待异机确认。请先看 [BL-049](../upgrade/backlog.md#bl-049-windows-防护拦截安装测试的临时分发器)，保留防护设置，不运行被拦截的文件。
+> **Windows 验收提醒**　早期完整 race 在构建临时分发器时受系统防护拦截。源机复测及[独立 Windows 复测](2026-12-17-windows-final-acceptance.md#同提交第三阶段补充证据)通过，原拦截原因仍未确定。请先看 [BL-049](../upgrade/backlog.md#bl-049-windows-防护拦截安装测试的临时分发器)，保留防护设置，不运行被拦截的文件。
 
 先用临时配置和模拟数据检查，随后按[联合验收清单](v1.9-cli-verification.md)补做有条件的现网项目。全程使用本次构建的程序，无需覆盖已安装版本。
 
@@ -10,6 +10,7 @@
 |---|---|
 | [第一阶段 · `9b655645`](2026-12-17-windows-acceptance.md) | 并发初始化、CLI 与 GUI 双向互斥、自动重连及账单同步。记录了设备页下线本机后首页未刷新的问题 |
 | [第二阶段 · `56ede555`](2026-12-17-windows-phase2-acceptance.md) | 56 个检查点已执行。双端首页复测、换号、互斥、自动重连及关闭同步后的手动查询均有证据。后续见[五项反馈](2026-12-17-windows-phase2-acceptance.md#本轮反馈) |
+| [本机最终验收 · `f00a82ff`](2026-12-17-windows-final-acceptance.md) | W01～W11 共 10 项通过，W06 待修。保留 14 px 菜单，按[侧栏方案](2026-12-17-windows-final-acceptance.md#已确认的对比稿)处理 BL-050、051。BL-022 仍阻断发布 |
 
 以下清单用于复测。每次构建单独记录提交和结果，保留首次异常。只改文档的提交不改变原实测版本。
 
@@ -259,6 +260,11 @@ npm --prefix web run test:browser -- history-toolbar.spec.mjs credential-layout.
 - [ ] **BL-022**　在已有文件符号链接权限的普通用户下按[补测步骤](#bl-022-windows-并发初始化)检查保护断言。另在已获授权、具备两种权限环境的专用测试机上，用同一用户和同一新建私有配置路径依次由普通、提权、普通进程保存及重读虚构配置。另换新路径按相反顺序复测。每次确认锁文件 ID、所有者和受保护权限未异常变化，配置可重读。只反馈是否一致。未具备条件时分别记 `SKIP` 或 `live_unverified`，不修改系统策略，不用管理员结果替代普通用户结果。
 - [ ] **BL-036**　重复运行 `go test -count=100 -run '^TestHistoryStartLockUnavailablePauseAndRetry$' ./internal/webui`，加 `-race` 再测。另测 `TestHistoryAdmissionTick` 和 `TestHistoryStartFailureGuards`。首个异常按[第四轮专项](#第四轮专项)保留脱敏证据。H2～H4 未制造锁竞争，不能据此关闭。
 - [ ] **BL-049**　按下方[分发器复测](#bl-049-windows-分发器复测)单独记录安装测试、系统防护与完整 race 的结果。
+
+#### W06 修改后复验
+
+- [ ] **BL-050**　按[图标中心对照](2026-12-17-windows-final-acceptance.md#bl-050)，在 GUI 和桌面 WebUI 分别检查收起、展开与自动窄栏。比较同一窗口、同一滚动位置下的中心坐标，重点看末项和底部开关。
+- [ ] **BL-051**　按[品牌区方案](2026-12-17-windows-final-acceptance.md#bl-051)核对 DEV、BETA 和稳定版，检查标题区拖动、双击、缩放和深浅色。用修改后的实际提交单独记录结果。
 
 #### BL-049 Windows 分发器复测
 
