@@ -48,7 +48,8 @@
 ### 第五轮本机回归
 
 - Windows amd64、Go 1.27.0。根模块与桌面模块的普通测试、`go vet` 和 `go mod verify` 通过。桌面模块 `-race` 通过。SDK / CLI 最终补充的阶段断言经普通、race 和 vet 复核通过。
-- **根模块完整 race 未通过。** 首次完整运行和单项复测均在 `TestNativeManagedPathUpdate` 构建临时分发器时被系统防护拦截，见 [BL-049](backlog.md#bl-049-windows-防护拦截安装测试的临时分发器)。单独排除该项后的其他 race 用例通过。尚未判定检测原因，保留完整回归缺口。
+- **根模块 race 首轮失败，后续完整复测通过。** 首次完整运行和单项复测均在 `TestNativeManagedPathUpdate` 构建临时分发器时被系统防护拦截，见 [BL-049](backlog.md#bl-049-windows-防护拦截安装测试的临时分发器)。单独排除该项后的其他 race 用例通过。保留原始结果。
+- BL-049 复核时，修改前的 `f234d431` 单项 race 通过。`cb756d90` 只改安装测试，沿用 1.9.5 / 0.1.22-beta。干净检出运行 `go test -race -count=1 -v -timeout=15m ./...` 通过，17 个包执行测试，含 `TestNativeManagedPathUpdate`。该用例实际入包的本机 Windows amd64 分发器 SHA-256 为 `f565d6f7b4dc477f10be289ca521f9eaf3e007ac36b0098a64703c47f791ecef`。此值仅供同提交、同工具链的源码构建对照。Windows 本机和 Linux amd64、macOS arm64 目标的安装测试 vet 通过，其他平台未执行原生安装。历史拦截原因未确认，等待[异机复测](../operations/cli-dev-testing.md#bl-049-windows-分发器复测)。
 - 前端单元测试 51/51，类型检查与生产构建通过，Edge 离线浏览器测试 71/71。普通首页及全部 JS 逐文件 gzip 合计分别为 169,265 和 212,503 字节，沿用第四轮限额 172,642 和 213,264 字节。窗口 320、360、390 px 下复核账单区未溢出。数据、凭据弹窗和缩放回归使用合成场景。
 - BL-044 的明确拒绝返回 4，无法识别的响应返回 6。模拟注销结果不明时，未发起密码提交也可能已离线。实机 B2 首次失败仍缺阶段证据。BL-045～048 已完成离线修复，见[第五轮专项](../operations/cli-dev-testing.md#第五轮专项)。
 - BL-022 普通用户创建文件符号链接仍为 `SKIP`，跨权限交替使用同一锁未验证，保留发布阻断。BL-036 原用例普通和 race 复测各 100/100 通过，首次异常仍待取证。未测试新候选的实体屏幕、真实认证、换号、设备或历史同步，均为 `live_unverified`。

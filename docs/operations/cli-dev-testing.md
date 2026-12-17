@@ -2,7 +2,7 @@
 
 本轮验证 CLI / SDK 1.9.5 和 GUI / WebUI 0.1.22-beta。请用**包含 78aecf28 与第五轮修复的同一候选提交**构建全部程序。实测基线分别为第一阶段 `9b655645` 和第二阶段 `56ede555`，保留原始结果单独对照。`3cc0bdcc` 上曾出现 Windows 配置写锁继承权限错误。v1.10 终端控制台在独立的 [tui-dev 分支](https://github.com/UnbalancedCat/ipgw-meta/blob/tui-dev/docs/operations/v1.10-tui-verification.md)，请使用另一目录构建。
 
-> **Windows 验收提醒**　本轮完整 race 检查在构建临时分发器时受系统防护拦截，原因待核实。请先看 [BL-049](../upgrade/backlog.md#bl-049-windows-防护拦截安装测试的临时分发器)，保留防护设置，不运行被拦截的文件。
+> **Windows 验收提醒**　早期完整 race 在构建临时分发器时受系统防护拦截。本机复测通过，待异机确认。请先看 [BL-049](../upgrade/backlog.md#bl-049-windows-防护拦截安装测试的临时分发器)，保留防护设置，不运行被拦截的文件。
 
 先用临时配置和模拟数据检查，随后按[联合验收清单](v1.9-cli-verification.md)补做有条件的现网项目。全程使用本次构建的程序，无需覆盖已安装版本。
 
@@ -15,7 +15,7 @@
 
 ## 1. 获取同一批源码
 
-本轮先本地提交。仅当远端已包含候选提交时再执行以下拉取步骤，未同步时使用已提供的同一份候选源码。仅有报告提交 `78aecf28` 时尚不包含第五轮修复。
+本轮应包含第五轮版本提交 `f234d431` 和安装测试提交 `cb756d90`。仅有报告提交 `78aecf28` 时尚不包含第五轮修复。
 
 在新目录克隆 `cli-dev`，保留日常使用的客户端和其他分支。已有专用检出时，先确认工作树干净且当前分支为 `cli-dev`，再执行 `git pull --ff-only origin cli-dev` 并从下方的版本核对步骤开始。
 
@@ -258,7 +258,33 @@ npm --prefix web run test:browser -- history-toolbar.spec.mjs credential-layout.
 - [ ] **BL-048**　核对「刷新近期记录」确认窗按类别显示保存范围，每个分页类别最多 5 页，单查每日流量无分页说明。合成场景重复刷新两次，最近同步显示「本次处理 29 条」，结算账单仍为「当前显示 3 条」，筛选本月后为 1 条。检查按类别切换、仅本窗口、永久和不同自然月期限。拉取全部仍受保存期限约束，取消弹窗不应发起查询。真机无需更改真实保存策略或开启同步。
 - [ ] **BL-022**　在已有文件符号链接权限的普通用户下按[补测步骤](#bl-022-windows-并发初始化)检查保护断言。另在已获授权、具备两种权限环境的专用测试机上，用同一用户和同一新建私有配置路径依次由普通、提权、普通进程保存及重读虚构配置。另换新路径按相反顺序复测。每次确认锁文件 ID、所有者和受保护权限未异常变化，配置可重读。只反馈是否一致。未具备条件时分别记 `SKIP` 或 `live_unverified`，不修改系统策略，不用管理员结果替代普通用户结果。
 - [ ] **BL-036**　重复运行 `go test -count=100 -run '^TestHistoryStartLockUnavailablePauseAndRetry$' ./internal/webui`，加 `-race` 再测。另测 `TestHistoryAdmissionTick` 和 `TestHistoryStartFailureGuards`。首个异常按[第四轮专项](#第四轮专项)保留脱敏证据。H2～H4 未制造锁竞争，不能据此关闭。
-- [ ] **BL-049**　本机安装测试构建临时 `cmd/ipgw` 分发器时两次遭 Windows 防护拦截。先在受信任的独立环境核对源码、工具链及防护记录。保留系统防护，不添加排除项，不还原或执行被拦截文件。核实后复测 `go test -race -count=1 -run '^TestNativeManagedPathUpdate$' ./internal/installtest` 和完整根模块 `go test -race -count=1 ./...`。若再次拦截则停止该项，仅反馈 SHA、系统和工具链版本、发生阶段、事件号及检测名。单列跳过结果不能替代完整通过。
+- [ ] **BL-049**　按下方[分发器复测](#bl-049-windows-分发器复测)单独记录安装测试、系统防护与完整 race 的结果。
+
+#### BL-049 Windows 分发器复测
+
+目标是用同一份源码验证分发器能否正常构建和安装，并确认托管更新确实执行。无需校园网登录、换号、注销、启动常驻客户端、修改真实配置或更改防护设置。使用独立 Windows 测试目录和测试用户，保持现有防护开启。不要恢复、运行或上传已隔离文件。
+
+1. 通过第 1 节取得 `cli-dev`，核对仓库来源和工具链。普通复测用拉取后的干净提交。需要和本机逐字节对照时，在专用副本中核对完整提交 `cb756d904d610ba62e5b20c5affce6fb1dcb9499`。只改文档的新提交也会影响 Go 写入的版本信息。对照时记录实际 SHA 和工作树状态。
+2. Windows amd64，Go 1.27.0，准备好适用于 Go race 的 64 位 C 编译器。按第 2 节构建前端供根模块测试使用。安装测试用本地源码，勿混入 CI 安装包或生产配置。在仓库根目录运行以下 PowerShell 命令。
+
+```powershell
+git merge-base --is-ancestor cb756d904d610ba62e5b20c5affce6fb1dcb9499 HEAD
+if ($LASTEXITCODE -ne 0) { throw '缺少 BL-049 测试提交' }
+if (git status --porcelain) { throw '请使用干净的专用检出' }
+if ($env:IPGW_NATIVE_INSTALL_ARTIFACT_ROOT -or $env:IPGW_NATIVE_INSTALL_REQUIRED) {
+    throw '请在未设置安装包测试变量的独立环境运行'
+}
+git rev-parse HEAD
+go version
+go env GOOS GOARCH CGO_ENABLED
+go mod verify
+if ($LASTEXITCODE -ne 0) { throw '模块校验失败，停止' }
+go test -race -count=1 -v -run '^Test(NativeManagedPathUpdate|ManagedLauncherIdentity)$' ./internal/installtest
+if ($LASTEXITCODE -ne 0) { throw '专项未通过，停止并记录首个失败阶段' }
+```
+
+3. 核实 `TestNativeManagedPathUpdate` 明确为 PASS，看到 `source=checkout`、`launcher_build`、`launcher_read`、`launcher_verify` 和 SHA-256。测试会在打包前检查 Go 主程序路径、目标系统和架构。SHA-256 只用于比对实际入包的分发器，无法证明安全性。专项通过且无相关防护告警后执行 `go test -race -count=1 -timeout=15m ./...`，须包含安装测试。编译失败、跳过或排除用例均不能计为通过。
+4. 若出现拦截，停止该项，保留首次结果。对照同一时间、同一文件的 [Microsoft Defender 检测与处置记录](https://learn.microsoft.com/en-us/defender-endpoint/troubleshoot-microsoft-defender-antivirus)，分别核实事件 1116 和 1117。其他防护软件按其本机记录核对。未能读取记录时注明未知。仅反馈提交、系统与 Go 版本、防护引擎和安全情报版本、最后阶段、已有的 SHA-256、检测名、处置及专项和完整 race 结果。省略真实路径、用户名、配置、原始日志及二进制。不要添加排除项或重复触发拦截。
 
 ### 第四轮专项
 
