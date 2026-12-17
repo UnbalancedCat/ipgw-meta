@@ -128,6 +128,10 @@ export function useSectionFocus({
   section,
   setSection,
 }: Pick<ReturnType<typeof useNavigation>, "section" | "setSection">) {
+  // The highlight outlives the navigation request but not the target page.
+  const highlight = useRef<number>(undefined);
+  useLayoutEffect(() => () => window.clearTimeout(highlight.current), []);
+
   // Run after the destination page mounts, including its first lazy load.
   useLayoutEffect(() => {
     if (!section) return;
@@ -135,6 +139,13 @@ export function useSectionFocus({
       const node = document.getElementById(section.id);
       node?.focus({ preventScroll: true });
       node?.scrollIntoView({ block: section.block });
+      if (node?.id === "history-settings") {
+        window.clearTimeout(highlight.current);
+        node.dataset.highlight = "";
+        highlight.current = window.setTimeout(() => {
+          delete node.dataset.highlight;
+        }, 2000);
+      }
       setSection((current) => (current === section ? null : current));
     });
     return () => cancelAnimationFrame(frame);

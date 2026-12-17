@@ -215,8 +215,8 @@ export function MarkdownView({
       const title = headingMatch[2].trim();
       const headingClass =
         level <= 2
-          ? "text-note font-semibold text-foreground pt-1"
-          : "text-xs font-semibold text-foreground pt-0.5";
+          ? "text-base font-semibold text-foreground pt-1"
+          : "text-sm font-semibold text-foreground pt-0.5";
       blocks.push(
         <div key={`h-${i}`} className={headingClass}>
           {renderInline(title, `h-${i}`)}

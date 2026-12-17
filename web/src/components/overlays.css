@@ -101,3 +101,37 @@
     border-radius: 0;
   }
 }
+
+.billing-intro {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-radius: 0.75rem;
+  border: 1px solid rgb(16 185 129 / 35%);
+  background: rgb(16 185 129 / 8%);
+  --primary: #047857;
+  --primary-foreground: white;
+}
+.dark .billing-intro {
+  background: rgb(16 185 129 / 10%);
+  --primary: #34d399;
+  --primary-foreground: #022c22;
+}
+.billing-intro > div {
+  flex: 1 1 18rem;
+}
+.billing-intro > button:first-of-type {
+  margin-inline-start: auto;
+}
+
+#history-settings[data-highlight] {
+  box-shadow: 0 0 0 2px rgb(16 185 129 / 70%);
+  background-color: color-mix(in srgb, #10b981 10%, var(--card));
+}
+@media (prefers-reduced-motion: no-preference) {
+  #history-settings {
+    transition: background-color 200ms, box-shadow 200ms;
+  }
+}

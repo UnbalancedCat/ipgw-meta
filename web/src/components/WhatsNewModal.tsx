@@ -1,6 +1,6 @@
 import { FreshInstallPreview } from "./TemporaryLogin";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUpRight, ChevronDown, History, RefreshCw, Sparkles, X } from "lucide-react";
+import { ArrowUpRight, ChevronDown, Database, History, RefreshCw, Sparkles, X } from "lucide-react";
 import type { ChangelogResponse, ReleaseNoteItem } from "../lib/api";
 import bundledNotes from "../release-notes.md?raw";
 import { MarkdownView } from "./MarkdownView";
@@ -72,7 +72,7 @@ function ReleaseBlock({
       >
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
           <ChevronDown
-            className={`h-3.5 w-3.5 text-muted-foreground shrink-0 transition-transform duration-150 ${
+            className={`h-3.5 w-3.5 text-muted-foreground shrink-0 transition-transform duration-150 motion-reduce:transition-none ${
               expanded ? "rotate-0" : "-rotate-90"
             }`}
           />
@@ -90,7 +90,7 @@ function ReleaseBlock({
             </Badge>
           )}
           {rel.published_at && (
-            <span className="text-[11px] text-muted-foreground whitespace-nowrap shrink-0">
+            <span className="text-xs tabular-nums text-muted-foreground whitespace-nowrap shrink-0">
               {formatReleaseDate(rel.published_at)}
             </span>
           )}
@@ -101,7 +101,7 @@ function ReleaseBlock({
             target="_blank"
             rel="noreferrer noopener"
             onClick={(e) => e.stopPropagation()}
-            className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline shrink-0"
+            className="inline-flex items-center gap-1 text-xs text-primary hover:underline shrink-0"
           >
             详情
             <ArrowUpRight className="h-3 w-3" />
@@ -125,7 +125,7 @@ function ReleaseBlock({
                 <button
                   type="button"
                   onClick={() => setShowFullBody((v) => !v)}
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-emerald-600 dark:hover:text-emerald-400 cursor-pointer"
                 >
                   {showFullBody ? "收起部分内容" : "展开全部说明"}
                 </button>
@@ -140,21 +140,29 @@ function ReleaseBlock({
   );
 }
 
-export type Preview = "fresh" | "upgrade" | "billing";
+// Startup simulates the upgrade but allows navigation. Manual previews are display-only.
+export type Preview = "startup" | "fresh" | "upgrade" | "billing";
 
-export function BillingIntro({ close, settings }: { close: () => void; settings?: () => void }) {
+export function BillingIntro({ close, settings }: { close?: () => void; settings?: () => void }) {
+  const title = close ? "保存和同步账单历史" : "账单与历史";
   return (
-    <section className="rounded-xl border border-border bg-card p-4 space-y-2 text-sm">
-      <div className="flex items-center justify-between gap-2">
-        <strong>保存和同步账单历史</strong>
+    <section className="billing-intro" aria-label={title}>
+      <div>
+        <h4 className="flex items-center gap-2 text-sm font-semibold">
+          <Database size={16} className="shrink-0 text-emerald-700 dark:text-emerald-400" />
+          {title}
+          {!close && <Badge tone="success" className="text-emerald-800 dark:text-emerald-300">新功能</Badge>}
+        </h4>
+        <p className="mt-1 text-note text-foreground/80">保存历史，按需自动同步账单和流量。</p>
+      </div>
+      <Button size="sm" disabled={!settings} onClick={settings}>
+        前往设置 →
+      </Button>
+      {close && (
         <Button variant="ghost" size="icon" aria-label="关闭账单引导" onClick={close}>
           <X size={14} />
         </Button>
-      </div>
-      <p className="text-muted-foreground text-xs">可以在本机保留历史记录，并按需开启自动同步。</p>
-      <Button size="sm" variant="outline" onClick={settings ?? close}>
-        前往设置 →
-      </Button>
+      )}
     </section>
   );
 }
@@ -235,9 +243,9 @@ export function WhatsNewModal({
         <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3 sm:px-5 sm:py-4 shrink-0">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
             <Sparkles className="h-4 w-4 text-emerald-500 shrink-0" />
-            <h3 className="text-sm font-semibold truncate">{title}</h3>
+            <h3 className="text-base font-semibold truncate">{title}</h3>
             {changelog?.current_version && (
-              <Badge tone="success" className="font-mono whitespace-nowrap shrink-0">
+              <Badge tone="success" className="font-mono max-w-full whitespace-normal break-all">
                 {changelog.current_version}
               </Badge>
             )}
@@ -261,15 +269,10 @@ export function WhatsNewModal({
             <BillingIntro close={onClose} />
           ) : (
             <>
-              <MarkdownView content={bundledNotes} />
               {!configured && onSettings && (
-                <div className="flex items-center justify-between gap-2 border-t border-border pt-3 text-sm">
-                  <strong>账单与历史</strong>
-                  <Button size="sm" variant="outline" onClick={preview ? onClose : onSettings}>
-                    前往设置 →
-                  </Button>
-                </div>
+                <BillingIntro settings={preview === "upgrade" ? undefined : onSettings} />
               )}
+              <MarkdownView content={bundledNotes} />
             </>
           )}
           {loading ? (

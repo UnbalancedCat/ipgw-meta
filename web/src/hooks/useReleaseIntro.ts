@@ -143,7 +143,7 @@ export function useReleaseIntro(core: Core) {
           .claimDevPreview()
           .then(({ show, deferred }) => {
             if (deferred) later(3000);
-            else if (show && readyRef.current) openReleaseNotes("upgrade");
+            else if (show && readyRef.current) openReleaseNotes("startup");
           })
           .catch(() => {
             changelogCheckedRef.current = false;
