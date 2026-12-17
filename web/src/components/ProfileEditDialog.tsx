@@ -184,7 +184,7 @@ function ProfileForm({
               {!profile && !syncUser && onlineUser && (
                 <button
                   type="button"
-                  className="underline"
+                  className="inline-action"
                   onClick={() => {
                     setUsername(onlineUser);
                     clearInput();
@@ -287,18 +287,18 @@ function ProfileForm({
                   secureTransport &&
                   !writing &&
                   !(runtimeMode === "docker" && provider === "keyring") && (
-                    <button className="underline" type="button" onClick={() => changeSource("new")}>
+                    <button className="inline-action" type="button" onClick={() => changeSource("new")}>
                       输入新凭据
                     </button>
                   )}
                 {source !== "existing" && (
-                  <button className="underline" type="button" onClick={() => changeSource("existing")}>
+                  <button className="inline-action" type="button" onClick={() => changeSource("existing")}>
                     使用已有{referenceLabel}
                   </button>
                 )}
                 {profile && source !== "keep" && (
                   <button
-                    className="underline"
+                    className="inline-action"
                     type="button"
                     onClick={() => changeSource("keep", profile.credential.provider)}
                   >

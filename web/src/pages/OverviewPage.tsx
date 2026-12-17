@@ -142,7 +142,7 @@ export function OverviewPage({ app }: { app: AppView }) {
                     type="button"
                     onClick={() => handleLoadAccountClick(true)}
                     disabled={accountLoading}
-                    className="text-xs font-medium text-emerald-600 dark:text-emerald-400 inline-action disabled:opacity-50"
+                    className="text-xs inline-action disabled:opacity-50"
                   >
                     {accountLoading ? "拉取中…" : "从自助服务拉取"}
                   </button>
@@ -169,7 +169,7 @@ export function OverviewPage({ app }: { app: AppView }) {
                     type="button"
                     onClick={() => handleLoadAccountClick(true)}
                     disabled={accountLoading}
-                    className="text-xs font-medium text-emerald-600 dark:text-emerald-400 inline-action disabled:opacity-50"
+                    className="text-xs inline-action disabled:opacity-50"
                   >
                     {accountLoading ? "拉取中…" : "从自助服务拉取"}
                   </button>

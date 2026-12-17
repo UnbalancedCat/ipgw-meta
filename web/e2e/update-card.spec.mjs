@@ -67,3 +67,28 @@ test("manual upgrade and billing previews remain display-only", async ({ app, pa
   }
   expect(app.operations.some((op) => op.startsWith("update/changelog"))).toBe(false);
 });
+
+for (const width of [320, 360, 390]) {
+  test("narrow dev introduction and settings navigation at " + width, async ({ app, page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    await page.emulateMedia({ colorScheme: width === 360 ? "dark" : "light" });
+    await app.start({
+      mode: "dev",
+      response(op, _, data) {
+        if (op === "auth/status") return { ...data, build_revision: "abcdef123456" };
+      },
+    });
+    const dialog = page.getByRole("dialog", { name: "本次更新" });
+    await expect(dialog.getByText(/abcdef12/)).toBeInViewport({ ratio: 1 });
+    const button = dialog.getByRole("button", { name: settings });
+    await expect(button).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole("button", { name: "关闭更新说明" })).toBeInViewport({ ratio: 1 });
+    await button.click();
+    const target = page.locator("#history-settings");
+    await expect(target).toBeFocused();
+    await expect(target).toHaveAttribute("data-highlight", "");
+    await expect(target.getByRole("heading", { name: "账单与历史" })).toBeInViewport({ ratio: 1 });
+    expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    expect(app.operations).not.toContain("update/changelog/seen");
+  });
+}

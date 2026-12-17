@@ -319,7 +319,7 @@ export function ToastBanner({
         )}
         <span role={isError ? "alert" : "status"} className="flex-1 leading-relaxed break-words">{toast.text}</span>
         {toast.action && (
-          <button type="button" className="shrink-0 font-medium text-foreground underline underline-offset-4 cursor-pointer"
+          <button type="button" className="shrink-0 inline-action"
             onClick={() => { onClose(); toast.action?.run(); }}>
             {toast.action.label}
           </button>

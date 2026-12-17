@@ -73,6 +73,9 @@ export const test = base.extend({
       }
       if (pathname === "/" || pathname === "/tray")
         return route.fulfill({ body: readFileSync(new URL("index.html", dist)), contentType: "text/html" });
+      if (pathname === "/logo.png" || pathname === "/logo-offline.png") {
+        return route.fulfill({ body: readFileSync(new URL(pathname.slice(1), dist)), contentType: "image/png" });
+      }
       if (assets.has(pathname)) {
         if (sizes.has(pathname)) files.push(pathname);
         if (await options.block?.(pathname)) return route.abort("failed");
@@ -124,6 +127,7 @@ export const test = base.extend({
           runtime_mode: desktop ? "desktop" : "local_web",
           os: "windows",
           data_directory_state: "ready",
+          data_writable: true,
           version,
         },
         profiles: { profiles, default_profile: profiles[0]?.name ?? "" },

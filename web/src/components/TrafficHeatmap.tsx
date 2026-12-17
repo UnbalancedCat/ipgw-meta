@@ -189,7 +189,7 @@ export function TrafficHeatmap({ points, year, mode, onChoose, scroll }: Props) 
             {target.fixed && (
               <button
                 type="button"
-                className="block mt-2 text-xs underline underline-offset-4 cursor-pointer"
+                className="block mt-2 text-xs inline-action"
                 onClick={() => {
                   set(null);
                   onChoose(week ? active.from : active.date, week ? active.to : active.date);

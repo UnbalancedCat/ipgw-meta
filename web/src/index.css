@@ -262,9 +262,12 @@ summary.disclosure::-webkit-details-marker { display: none; }
   cursor: pointer;
 }
 .inline-action {
+  color: #047857;
+  font-weight: 500;
   border-radius: .25rem;
   cursor: pointer;
 }
+.dark .inline-action { color: #6ee7b7; }
 :is(.rule-link, .inline-action):enabled:hover {
   background-color: color-mix(in srgb, var(--foreground) 6%, transparent);
 }

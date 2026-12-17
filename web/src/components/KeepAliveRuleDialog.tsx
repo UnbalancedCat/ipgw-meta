@@ -177,7 +177,7 @@ export function KeepAliveRuleDialog({
               {blocked ? (
                 <div role="alert">{blocked}
                   {source && (purposeOf(source)==="key" || source.credential.provider==="prompt") &&
-                    <button className="underline ml-2" type="button" onClick={()=>addPassword(source.username)}>添加同账号密码配置</button>}
+                    <button className="inline-action ml-2" type="button" onClick={()=>addPassword(source.username)}>添加同账号密码配置</button>}
                 </div>
               ) : (
                 <>

@@ -166,7 +166,7 @@ export function OneTimeLoginDialog({
           {!defaultUsername && onlineUser && (
             <button
               type="button"
-              className="text-xs underline"
+              className="text-xs inline-action"
               onClick={() => {
                 setUsername(onlineUser);
                 setSecret("");
