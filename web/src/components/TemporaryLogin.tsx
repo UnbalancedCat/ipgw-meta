@@ -31,7 +31,7 @@ export function TemporaryLogin(props: TemporaryLoginProps) {
           <span>临时登录</span>
           {props.preview ? <Info size={16} aria-hidden /> : <CredentialHelp desktop={props.desktop} />}
         </span>
-        <div className="grid min-w-0 grid-cols-1 justify-between gap-1.5 @[240px]:grid-cols-2 @[280px]:gap-2 @[460px]:flex">
+        <div className="grid min-w-0 grid-cols-1 gap-1.5 @[240px]:grid-cols-2 @[280px]:gap-2 @[460px]:flex">
           {methods.map(({ mode, label, Icon }) => (
             <Button
               key={mode}

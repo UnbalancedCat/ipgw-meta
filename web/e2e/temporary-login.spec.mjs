@@ -10,6 +10,8 @@ async function checkLayout(section, rows, inline = false) {
     const label = [...node.querySelectorAll("span")].find((s) => s.textContent === "临时登录").getBoundingClientRect();
     return {
       labels: buttons.map((b) => b.textContent.trim()),
+      inset: rects[0].left - buttons[0].parentElement.getBoundingClientRect().left,
+      gaps: rects.slice(1).map((rect, i) => rect.left - rects[i].right),
       rows: new Set(rects.map((r) => r.top)).size,
       inline: label.top >= rects[0].top && label.bottom <= rects[0].bottom,
       overflow: node.scrollWidth > node.clientWidth + 1 || buttons.some((button, index) => {
@@ -20,7 +22,11 @@ async function checkLayout(section, rows, inline = false) {
       }),
     };
   }, labels);
-  expect(layout).toEqual({ labels, rows, inline, overflow: false });
+  expect(layout).toMatchObject({ labels, rows, inline, overflow: false });
+  if (rows === 1) {
+    expect(layout.inset).toBe(0);
+    expect(layout.gaps).toEqual([8, 8, 8]);
+  }
 }
 
 test("temporary login fits the available card width and keeps help centered", async ({ app, page }) => {
