@@ -5,7 +5,9 @@ revision: 2026-12-17
 
 # IPGW-Meta 1.x 完整 Roadmap
 
-当前[内部验证批次](internal-versions.md)为 CLI / SDK 1.9.4 与 UI 0.1.21-beta。本轮聚焦 Profile 迁移参数、全应用页面拆分与按需加载、单账号历史查询、后台同步重试。[第四轮验收](../operations/cli-dev-testing.md#第四轮专项)沿用 `9b655645` 作对照。BL-020、021 搁置，BL-022 等待 Windows 文件符号链接补测，BL-036 保留原偶发失败跟踪。公开目标依次为 `v1.9.x`、`ui-v0.2.0-beta`，TUI 属于 v1.10。
+当前[内部验证批次](internal-versions.md)为 CLI / SDK 1.9.4 与 UI 0.1.21-beta。本轮聚焦 Profile 迁移参数、全应用页面拆分与按需加载、单账号历史查询、后台同步重试。[第四轮验收](../operations/cli-dev-testing.md#第四轮专项)沿用 `9b655645` 作对照。公开目标依次为 `v1.9.x`、`ui-v0.2.0-beta`，TUI 属于 v1.10。
+
+[Windows 第二阶段 `56ede555`](../operations/2026-12-17-windows-phase2-acceptance.md)已完成，BL-037 桌面 GUI 和独立 WebUI 复测通过。[待办池](backlog.md#待办总览)新增 BL-044～048，涉及换号错误分类、账单工具栏、两处字号及刷新说明。BL-022 管理员符号链接补测通过，普通用户保护断言与跨权限锁复用仍待核实，保留发布阻断。BL-036 继续跟踪，BL-020、021 维持搁置。
 
 本文汇总 `v1.0.0` 之后的 1.x 演进路线，结合 [功能与兼容迁移矩阵](migration-matrix.md) 及外部方案调研（[2026-11-30-ipgw-key-and-python-client-survey.md](../research/2026-11-30-ipgw-key-and-python-client-survey.md)）。
 

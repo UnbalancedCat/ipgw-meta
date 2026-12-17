@@ -18,6 +18,7 @@
 - [发布手册](operations/release.md)
 - [内部版本与公开发版目标](upgrade/internal-versions.md)
 - [cli-dev 异机构建与验收（CLI / SDK、GUI、WebUI）](operations/cli-dev-testing.md)
+- Windows 实机报告 · [第一阶段 `9b655645`](operations/2026-12-17-windows-acceptance.md) · [第二阶段 `56ede555`](operations/2026-12-17-windows-phase2-acceptance.md)
 - [v1.9 CLI 换机验收清单](operations/v1.9-cli-verification.md)
 - [Docker Hub 部署手册](dockerhub.md)
 - [校园网现网验收清单（`v1.3.0` 历史清单）](operations/daytime-verification-checklist.md)
