@@ -31,7 +31,7 @@
 - [第一阶段 `9b655645`](../operations/2026-12-17-windows-acceptance.md)记录 R1、R2 和三端同启。16 项通过，10 项当时未验证，另发现设备下线后首页未自动刷新。
 - [第二阶段 `56ede555`](../operations/2026-12-17-windows-phase2-acceptance.md)完成 56 个检查点。BL-037 两端现网复测通过。换号、双向互斥、离线与重连采样、关闭自动同步后的手动查询均已记录。[BL-044～048](../operations/2026-12-17-windows-phase2-acceptance.md#本轮反馈)转入第五轮，保留原始结果。
 - [本机最终验收 `f00a82ff`](../operations/2026-12-17-windows-final-acceptance.md)沿用 1.9.5 / 0.1.22-beta。Windows 组 10 项通过，W06 待修。展开菜单保留 14 px，另记 BL-050 图标移位和 BL-051 品牌区布局。独立 Windows 的完整回归和分发器复测通过，原拦截原因未确定。
-- [BL-022 补测 `f00a82ff`](../operations/2026-12-18-windows-bl022-acceptance.md)两组跨权限复用与普通用户最终读回通过。普通用户文件符号链接保护仍为 `SKIP`，管理员 `PASS` 属于 `56ede555`。已建议解除单项阻断，维护者评审前维持阻断。BL-036 原重试用例偶发失败继续跟踪。
+- [BL-022 补测 `f00a82ff`](../operations/2026-12-18-windows-bl022-acceptance.md)两组跨权限复用与普通用户最终读回通过。普通用户文件符号链接保护仍为 `SKIP`，管理员 `PASS` 属于 `56ede555`。2026-12-18 [评审](backlog.md#bl-022-windows-首次启动的配置目录权限和三端并发写锁)解除单项阻断，普通用户有条件时补测。BL-036 原重试用例偶发失败继续跟踪。
 
 ### 第四轮前端对照
 

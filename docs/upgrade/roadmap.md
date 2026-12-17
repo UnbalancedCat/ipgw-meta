@@ -1,6 +1,6 @@
 ---
 plan_id: IPGW-META-1X
-revision: 2026-12-17
+revision: 2026-12-18
 ---
 
 # IPGW-Meta 1.x 完整 Roadmap
@@ -9,7 +9,7 @@ revision: 2026-12-17
 
 [Windows 第二阶段 `56ede555`](../operations/2026-12-17-windows-phase2-acceptance.md)已完成，BL-037 桌面 GUI 和独立 WebUI 复测通过。[Windows 本机最终验收 `f00a82ff`](../operations/2026-12-17-windows-final-acceptance.md)的 11 项中 10 项通过。BL-045～048 的原改动保留。W06 另记[图标移位 BL-050](backlog.md#bl-050-侧栏收起时图标移位)与[品牌区布局 BL-051](backlog.md#bl-051-侧栏品牌区布局与版本标签)，按已确认的对比稿修改后复验。
 
-[BL-022 双向跨权限锁复用](../operations/2026-12-18-windows-bl022-acceptance.md)和普通用户终验已通过。普通用户符号链接保护断言仍为 `SKIP`，建议转为条件性补测。源端评审前，[待办池](backlog.md#待办总览)继续保留 BL-022 发布阻断。BL-049 已完成异机复测，源机历史拦截原因未确定。BL-044 的 B2 首例缺少响应阶段，BL-036 的偶发失败继续跟踪，BL-020、021 维持搁置。
+[BL-022 双向跨权限锁复用](../operations/2026-12-18-windows-bl022-acceptance.md)和普通用户终验已通过。2026-12-18 [评审](backlog.md#bl-022-windows-首次启动的配置目录权限和三端并发写锁)解除单项发布阻断，普通用户符号链接保护断言仍为 `SKIP`，保留条件性补测。BL-049 已完成异机复测，源机历史拦截原因未确定。BL-044 的 B2 首例缺少响应阶段，BL-036 的偶发失败继续跟踪，BL-020、021 维持搁置。
 
 本文汇总 `v1.0.0` 之后的 1.x 演进路线，结合 [功能与兼容迁移矩阵](migration-matrix.md) 及外部方案调研（[2026-11-30-ipgw-key-and-python-client-survey.md](../research/2026-11-30-ipgw-key-and-python-client-survey.md)）。
 
