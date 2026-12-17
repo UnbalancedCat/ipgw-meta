@@ -23,8 +23,8 @@ export function ReconnectPage({ app }: { app: AppView }) {
     <Card className="p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold">自动重连规则（多网卡 / 多账号）</h2>
-          <p className="text-xs text-muted-foreground">同一出口只运行一条规则。检查并重连将在离线时尝试登录。</p>
+          <h2 className="text-base font-semibold">自动重连规则（多网卡 / 多账号）</h2>
+          <p className="text-note text-muted-foreground">同一出口只运行一条规则。检查并重连将在离线时尝试登录。</p>
         </div>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => void loadNetworkInterfaces()}>
@@ -63,7 +63,7 @@ export function ReconnectPage({ app }: { app: AppView }) {
             >
               <div className="space-y-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[15px] font-semibold leading-snug text-foreground">
+                  <span className="text-base font-semibold text-foreground">
                     {item.rule.name || item.rule.bind_ip || "默认网卡"}
                   </span>
                   <Badge
@@ -80,12 +80,12 @@ export function ReconnectPage({ app }: { app: AppView }) {
                     {paused(item) ? "已暂停" : ruleTitle(item)}
                   </Badge>
                 </div>
-                <div className="text-muted-foreground font-mono text-xs leading-relaxed">
-                  网卡：{item.rule.bind_ip || "默认路由"} · 配置：{item.rule.profile || "默认"} · 间隔{" "}
+                <div className="text-muted-foreground text-note tabular-nums wrap-anywhere">
+                  网卡：{item.rule.bind_ip ? <span className="font-mono">{item.rule.bind_ip}</span> : "默认路由"} · 配置：{item.rule.profile || "默认"} · 间隔{" "}
                   {item.rule.interval_seconds}s · 自动切换账号：{item.rule.auto_switch ? "开" : "关"}
                 </div>
                 {paused(item) && (
-                  <div className="mt-2 space-y-1 rounded-lg border border-amber-500/25 bg-amber-500/5 p-3 text-xs leading-relaxed">
+                  <div className="mt-2 space-y-1 rounded-lg border border-amber-500/25 bg-amber-500/5 p-3 text-note">
                     <p className="font-semibold text-amber-800 dark:text-amber-300">{ruleTitle(item)}</p>
                     <p>{recovery(item, keepAlive)}</p>
                     <p className="text-muted-foreground">
@@ -101,7 +101,7 @@ export function ReconnectPage({ app }: { app: AppView }) {
                   </div>
                 )}
                 {item.rule.enabled && item.last_check_at && (
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-meta text-muted-foreground tabular-nums">
                     上次检查 {new Date(item.last_check_at).toLocaleString()}
                     {item.next_check_at &&
                       !paused(item) &&

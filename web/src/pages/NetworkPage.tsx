@@ -21,8 +21,8 @@ export function NetworkPage({ app }: { app: AppView }) {
     <Card className="p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold">多网卡枚举与校园网状态扫描</h2>
-          <p className="text-xs text-muted-foreground">
+          <h2 className="text-base font-semibold">多网卡枚举与校园网状态扫描</h2>
+          <p className="text-note text-muted-foreground">
             仅枚举本地 UP 非回环 IPv4 网卡；扫描将逐一绑定网卡探测网关状态
           </p>
         </div>
@@ -43,7 +43,7 @@ export function NetworkPage({ app }: { app: AppView }) {
       </div>
 
       {scanResults.length === 0 && interfaces.length === 0 ? (
-        <p className="text-xs text-muted-foreground py-6 text-center">
+        <p className="text-note text-muted-foreground py-6 text-center">
           点击「枚举网卡」查看本地 IPv4 网卡，或「扫描全部网卡」探测各网卡的校园网在线状态
         </p>
       ) : isMobileLayout ? (
@@ -61,7 +61,7 @@ export function NetworkPage({ app }: { app: AppView }) {
                   <div className="text-[15px] font-semibold leading-snug text-foreground truncate">
                     {item.interface.name}
                   </div>
-                  <div className="font-mono text-[13px] text-muted-foreground tabular-nums">
+                  <div className="font-mono text-note text-muted-foreground tabular-nums">
                     {item.interface.ip}
                   </div>
                 </div>
@@ -113,7 +113,7 @@ export function NetworkPage({ app }: { app: AppView }) {
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-[13px]">
+          <table className="w-full text-note">
             <thead>
               <tr className="border-b border-border text-left text-xs text-muted-foreground">
                 <th className="py-2 pr-3 whitespace-nowrap">网卡名称</th>

@@ -46,8 +46,8 @@ export function AccountPage({ app }: { app: AppView }) {
       <Card className="p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold">套餐总览</h2>
-            <p className="text-xs text-muted-foreground">
+            <h2 className="text-base font-semibold">套餐总览</h2>
+            <p className="text-note text-muted-foreground">
               {summary
                 ? "套餐快照 · " + campusTime(summary.observed_at)
                 : loginMethod === "key"
@@ -88,7 +88,7 @@ export function AccountPage({ app }: { app: AppView }) {
         </div>
 
         {!summary ? (
-          <p className="text-xs text-muted-foreground py-4 text-center">
+          <p className="text-note text-muted-foreground py-4 text-center">
             {loginMethod === "key"
               ? "点击「本次输入密码」或「扫码查询」查看套餐。"
               : "点击「刷新总览」或「扫码查询」查询当前套餐、流量与余额"}
@@ -96,8 +96,8 @@ export function AccountPage({ app }: { app: AppView }) {
         ) : (
           <div className="grid grid-cols-2 @[560px]:grid-cols-4 gap-3">
             <div className="rounded-lg bg-muted/50 p-3 min-w-0">
-              <div className="text-[11px] text-muted-foreground">账号 / 姓名</div>
-              <div className="mt-1 text-sm font-semibold font-mono tabular-nums truncate">
+              <div className="text-meta text-muted-foreground">账号 / 姓名</div>
+              <div className="mt-1 text-sm font-semibold tabular-nums truncate">
                 {summary.identity.username || "--"}
               </div>
               {summary.identity.name && (
@@ -105,19 +105,19 @@ export function AccountPage({ app }: { app: AppView }) {
               )}
             </div>
             <div className="rounded-lg bg-muted/50 p-3 min-w-0">
-              <div className="text-[11px] text-muted-foreground">套餐已用流量</div>
+              <div className="text-meta text-muted-foreground">套餐已用流量</div>
               <div className="mt-1 text-sm font-semibold tabular-nums truncate">
                 {formatBytes(summary.package.used_traffic_bytes)}
               </div>
             </div>
             <div className="rounded-lg bg-muted/50 p-3 min-w-0">
-              <div className="text-[11px] text-muted-foreground">账户余额</div>
+              <div className="text-meta text-muted-foreground">账户余额</div>
               <div className="mt-1 text-sm font-semibold tabular-nums truncate">
                 {formatMoney(summary.package.balance)}
               </div>
             </div>
             <div className="rounded-lg bg-muted/50 p-3 min-w-0">
-              <div className="text-[11px] text-muted-foreground">在线设备数</div>
+              <div className="text-meta text-muted-foreground">在线设备数</div>
               <div className="mt-1 flex items-center gap-2 text-sm font-semibold tabular-nums">
                 <span>{summary.online_session_count} 台</span>
                 {summary.package.overdue && <Badge tone="danger">欠费</Badge>}

@@ -31,6 +31,7 @@ export default defineConfig({
             case "ProfilesPage":
             case "NetworkPage":
             case "ReconnectPage":
+            case "BindIPField":
             case "ProfileEditDialog":
             case "KeepAliveRuleDialog":
               return "management";
@@ -39,12 +40,14 @@ export default defineConfig({
             case "HistoryControls":
             case "HistoryView":
             case "DatePicker":
+            case "trends":
             case "SeriesChart":
             case "TrafficHeatmap":
               return "history";
             case "AboutPage":
             case "SettingsPage":
             case "ConfigDirectoryBadge":
+            case "clipboard":
             case "DiagnosticsExport":
             case "WebSecurityCard":
             case "VersionCard":

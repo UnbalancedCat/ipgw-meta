@@ -24,8 +24,8 @@ export function ProfilesPage({ app }: { app: AppView }) {
     <Card className="p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold">已保存的账号配置（不含明文密码）</h2>
-          <p className="text-xs text-muted-foreground">管理账号、凭据保存方式和网络出口。</p>
+          <h2 className="text-base font-semibold">已保存的账号配置（不含明文密码）</h2>
+          <p className="text-note text-muted-foreground">管理账号、凭据保存方式和网络出口。</p>
         </div>
         <Button size="sm" onClick={() => setProfileDialog({ open: true, editing: null })} disabled={busy}>
           <Plus className="h-3.5 w-3.5" />
@@ -35,7 +35,7 @@ export function ProfilesPage({ app }: { app: AppView }) {
 
       {profiles.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
-          <p className="text-xs text-muted-foreground">添加常用账号后，无需每次填写学号或工号。</p>
+          <p className="text-note text-muted-foreground">添加常用账号后，无需每次填写学号或工号。</p>
           <Button size="sm" onClick={() => setProfileDialog({ open: true, editing: null })} disabled={busy}>
             <Plus className="h-3.5 w-3.5" />
             新增配置
@@ -51,7 +51,7 @@ export function ProfilesPage({ app }: { app: AppView }) {
               <div className="space-y-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[15px] font-semibold leading-snug text-foreground">{p.name}</span>
-                  <span className="font-mono text-[13px] font-medium text-foreground/80 tabular-nums">
+                  <span className="text-note font-medium text-foreground/80 tabular-nums">
                     {p.username}
                   </span>
                   {p.is_default && <Badge tone="success">默认</Badge>}

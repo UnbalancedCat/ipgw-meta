@@ -30,7 +30,7 @@ export function AuthRecoveryCard({ recovery, reload, notify }: Props) {
   }
   return (
     <Card className="p-5 space-y-3">
-      <h2 className="font-semibold text-sm">本机凭据用途与授权</h2>
+      <h2 className="font-semibold text-base">本机凭据用途与授权</h2>
       <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">
         {resettable
           ? "本机授权记录" + (state === "missing" ? "缺失" : "损坏") + "，相关自动任务已暂停。可先恢复原文件并刷新，或重置后逐项授权。"

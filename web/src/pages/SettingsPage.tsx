@@ -67,7 +67,7 @@ export function SettingsPage({ app }: { app: AppView }) {
       {(autostart?.available || trayMode?.available) && (
         <Card className="overflow-hidden">
           <div className="px-5 py-3.5 border-b border-border">
-            <h2 className="text-sm font-semibold">窗口与启动</h2>
+            <h2 className="text-base font-semibold">窗口与启动</h2>
           </div>
           <div className="divide-y divide-border text-xs">
             {autostart?.available && (
@@ -131,7 +131,7 @@ export function SettingsPage({ app }: { app: AppView }) {
       {/* General Preferences Card (Theme, Default QR Provider, Log Level) */}
       <Card className="overflow-hidden">
         <div className="px-5 py-3.5 border-b border-border">
-          <h2 className="text-sm font-semibold">通用偏好</h2>
+          <h2 className="text-base font-semibold">通用偏好</h2>
         </div>
         <div className="divide-y divide-border text-xs">
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
@@ -299,7 +299,7 @@ export function SettingsPage({ app }: { app: AppView }) {
 
       {isDev && (
         <Card className="p-5 space-y-3">
-          <h2 className="font-semibold text-sm">开发调试</h2>
+          <h2 className="font-semibold text-base">开发调试</h2>
           <div className="flex items-center gap-3 flex-wrap text-xs">
             <span className="mr-auto">启动时演示新版本体验</span>
             <Switch
@@ -327,7 +327,7 @@ export function SettingsPage({ app }: { app: AppView }) {
         <div className="px-5 py-3.5 border-b border-border flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <FolderOpen className="h-4 w-4 text-muted-foreground" />
-            <h2 className="text-sm font-semibold">目录、运行环境与备份</h2>
+            <h2 className="text-base font-semibold">目录、运行环境与备份</h2>
           </div>
           {systemInfo && (
             <div className="flex items-center gap-1.5">
@@ -353,7 +353,7 @@ export function SettingsPage({ app }: { app: AppView }) {
               >
                 <div className="min-w-0 pr-3">
                   <div className="font-medium">配置目录</div>
-                  <div className="text-[11px] font-mono text-muted-foreground truncate">
+                  <div className="text-meta font-mono text-muted-foreground truncate">
                     {systemInfo.config_dir || "--"}
                   </div>
                 </div>
@@ -366,7 +366,7 @@ export function SettingsPage({ app }: { app: AppView }) {
               >
                 <div className="min-w-0 pr-3">
                   <div className="font-medium">当前配置（config.yaml）</div>
-                  <div className="text-[11px] font-mono text-muted-foreground truncate">
+                  <div className="text-meta font-mono text-muted-foreground truncate">
                     {systemInfo.config_file || "--"}
                   </div>
                 </div>
@@ -379,7 +379,7 @@ export function SettingsPage({ app }: { app: AppView }) {
               >
                 <div className="min-w-0 pr-3">
                   <div className="font-medium">日志目录</div>
-                  <div className="text-[11px] font-mono text-muted-foreground truncate">
+                  <div className="text-meta font-mono text-muted-foreground truncate">
                     {systemInfo.log_dir || "--"}
                   </div>
                 </div>
@@ -421,7 +421,7 @@ export function SettingsPage({ app }: { app: AppView }) {
                 </div>
               </div>
               {systemInfo?.runtime_mode === "docker" && (
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-note text-muted-foreground">
                   容器模式已将配置、UI 偏好、自动重连规则与日志统一持久化至挂载卷{" "}
                   <span className="font-mono">/data</span>。
                 </p>
@@ -432,7 +432,7 @@ export function SettingsPage({ app }: { app: AppView }) {
           <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5">
             <div>
               <div className="font-medium">配置备份与恢复（无秘密）</div>
-              <div className="text-[11px] text-muted-foreground">
+              <div className="text-meta text-muted-foreground">
                 仅包含 Profile 引用、偏好设置与自动重连规则，绝不含密码、Key 或 Token
               </div>
             </div>
@@ -462,7 +462,7 @@ export function SettingsPage({ app }: { app: AppView }) {
       {!isMobileLayout && <VersionCard app={app} />}
 
       <Card className="p-5 space-y-3">
-        <h2 className="text-sm font-semibold">传输与凭据安全</h2>
+        <h2 className="text-base font-semibold">传输与凭据安全</h2>
         <div className="flex items-start gap-2.5 rounded-lg border border-border bg-muted/40 p-3 text-xs">
           {auth.secure_credential_transport ? (
             <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
@@ -501,8 +501,8 @@ export function SettingsPage({ app }: { app: AppView }) {
       {auth.auth_required && (
         <Card className="p-5 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold">WebUI 会话</h2>
-            <p className="text-xs text-muted-foreground">
+            <h2 className="text-base font-semibold">WebUI 会话</h2>
+            <p className="text-note text-muted-foreground">
               退出当前浏览器的控制台登录状态，下次访问需重新输入 WebUI 管理令牌。
             </p>
           </div>

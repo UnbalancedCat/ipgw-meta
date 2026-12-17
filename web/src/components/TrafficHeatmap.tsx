@@ -96,10 +96,10 @@ export function TrafficHeatmap({ points, year, mode, onChoose, scroll }: Props) 
               : ""}
         </span>
       </div>
-      <div className="flex gap-1 min-w-0 text-[10px] text-muted-foreground">
-        <div className="flex flex-col shrink-0 pt-[24px] w-4">
+      <div className="flex gap-1 min-w-0 text-xs text-muted-foreground">
+        <div className="flex flex-col shrink-0 gap-[3px] pt-[24px] w-4">
           {weekdays.map((label, row) => (
-            <span key={label} className="h-[17px] leading-[14px]">
+            <span key={label} className="h-[14px] leading-[14px]">
               {!week && row % 2 === 1 && label}
             </span>
           ))}
@@ -201,7 +201,7 @@ export function TrafficHeatmap({ points, year, mode, onChoose, scroll }: Props) 
           </div>
         </Float>
       )}
-      <div className="flex items-center gap-1 justify-end text-[10px] text-muted-foreground mt-2">
+      <div className="flex items-center gap-1 justify-end text-xs text-muted-foreground mt-2">
         {week ? (
           <>最高周 {formatBytes(peak)}</>
         ) : (

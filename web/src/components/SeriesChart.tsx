@@ -37,10 +37,12 @@ export function SeriesChart({
     { length: Math.round((top - bottom) / scale.step) + 1 },
     (_, n) => bottom + scale.step * n,
   );
+  const tickLabels = ticks.map((t) => String(Number((t / unit).toFixed(3))));
+  const digits = Math.max(...tickLabels.map((s) => s.length));
   const plot = Math.max(180, width, points.length * 38);
   const step = plot / points.length;
   const x = (i: number) => step * (i + 0.5);
-  const y = (value: number) => 164 - ((value - bottom) / (top - bottom)) * 140;
+  const y = (value: number) => 164 - ((value - bottom) / (top - bottom)) * 136;
   const bar = Math.min(44, step * 0.58);
   const every = Math.ceil(64 / step);
 
@@ -66,14 +68,19 @@ export function SeriesChart({
         <span>{active.date.split(".")[0]}</span>
         {money && !active.unknown && <span>· {active.count} 笔</span>}
       </div>
-      <div className="flex text-muted-foreground select-none tabular-nums">
-        <svg width={48} height={198} className="shrink-0" aria-hidden="true">
-          <text x={40} y={11} textAnchor="end" fontSize={10} fill="currentColor">
+      <div className="flex text-xs text-muted-foreground select-none tabular-nums">
+        <svg
+          style={{ width: `max(48px, ${digits}ch + 12px)` }}
+          height={198}
+          className="shrink-0"
+          aria-hidden="true"
+        >
+          <text x="100%" dx={-8} y={14} textAnchor="end" fill="currentColor">
             {label}
           </text>
-          {ticks.map((t) => (
-            <text key={t} x={40} y={y(t) + 4} textAnchor="end" fontSize={10} fill="currentColor">
-              {Number((t / unit).toFixed(3))}
+          {ticks.map((t, i) => (
+            <text key={t} x="100%" dx={-8} y={y(t) + 4} textAnchor="end" fill="currentColor">
+              {tickLabels[i]}
             </text>
           ))}
         </svg>
@@ -190,7 +197,6 @@ export function SeriesChart({
                       x={x(i)}
                       y={184}
                       textAnchor="middle"
-                      fontSize={10}
                       fill="currentColor"
                       stroke="none"
                     >

@@ -33,7 +33,7 @@ function renderInline(text: string, keyPrefix: string): React.ReactNode[] {
       nodes.push(
         <code
           key={key}
-          className="rounded bg-muted/80 px-1 py-0.5 font-mono text-[11px] text-foreground break-all"
+          className="rounded bg-muted/80 px-1 py-0.5 font-mono text-meta text-foreground break-all"
         >
           {token.slice(1, -1)}
         </code>
@@ -189,11 +189,11 @@ export function MarkdownView({
           className="rounded-md border border-border/80 bg-background/80 overflow-x-auto"
         >
           {lang && (
-            <div className="border-b border-border/60 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
+            <div className="border-b border-border/60 px-2.5 py-1 font-mono text-[0.6875rem]/4 uppercase tracking-wide text-muted-foreground">
               {lang}
             </div>
           )}
-          <pre className="p-2.5 font-mono text-[11px] leading-relaxed text-foreground/90 whitespace-pre">
+          <pre className="p-2.5 font-mono text-meta leading-relaxed text-foreground/90 whitespace-pre">
             {codeLines.join("\n")}
           </pre>
         </div>
@@ -215,7 +215,7 @@ export function MarkdownView({
       const title = headingMatch[2].trim();
       const headingClass =
         level <= 2
-          ? "text-[13px] font-semibold text-foreground pt-1"
+          ? "text-note font-semibold text-foreground pt-1"
           : "text-xs font-semibold text-foreground pt-0.5";
       blocks.push(
         <div key={`h-${i}`} className={headingClass}>
@@ -246,7 +246,7 @@ export function MarkdownView({
             key={`alert-${startIdx}`}
             className={`rounded-md border-l-2 ${style.border} ${style.bg} px-3 py-2 space-y-1`}
           >
-            <div className={`text-[11px] font-semibold ${style.title}`}>{style.label}</div>
+            <div className={`text-meta font-semibold ${style.title}`}>{style.label}</div>
             {bodyLines.map((line, idx) => (
               <p key={idx} className="leading-relaxed text-muted-foreground">
                 {renderInline(line, `alert-${startIdx}-${idx}`)}
@@ -290,7 +290,7 @@ export function MarkdownView({
           key={`tbl-${startIdx}`}
           className="overflow-x-auto rounded-md border border-border/80"
         >
-          <table className="w-full text-left border-collapse text-[11px]">
+          <table className="w-full text-left border-collapse text-meta">
             <thead>
               <tr className="border-b border-border bg-muted/50">
                 {headers.map((cell, ci) => (
@@ -363,7 +363,7 @@ export function MarkdownView({
               key={idx}
               className="flex items-start gap-1.5 leading-relaxed text-muted-foreground"
             >
-              <span className="shrink-0 font-mono text-[11px] text-muted-foreground/80">
+              <span className="shrink-0 font-mono text-meta text-muted-foreground/80">
                 {item.num}.
               </span>
               <span className="min-w-0 flex-1 break-words">
@@ -408,5 +408,5 @@ export function MarkdownView({
     );
   }
 
-  return <div className={`space-y-2 text-xs ${className}`}>{blocks}</div>;
+  return <div className={`space-y-2 text-note ${className}`}>{blocks}</div>;
 }

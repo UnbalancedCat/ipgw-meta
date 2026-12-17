@@ -142,7 +142,7 @@ export function OneTimeLoginDialog({
           </div>
         )}
 
-        <p className="text-xs text-muted-foreground leading-relaxed">
+        <p className="text-note text-muted-foreground leading-relaxed">
           请填写学号或工号，用于核对最终上线账号。
           {!canSaveSecret && (needsSecret || allowModeSwitch) && (
             <span className="block mt-1 text-amber-700 dark:text-amber-300">
@@ -191,7 +191,7 @@ export function OneTimeLoginDialog({
           )}
 
           <div className="space-y-1">
-            <div className="text-[11px] text-muted-foreground">出口网卡（可选）</div>
+            <div className="text-meta text-muted-foreground">出口网卡（可选）</div>
             <Select
               value={selectedBindIP}
               onValueChange={setSelectedBindIP}
@@ -213,7 +213,7 @@ export function OneTimeLoginDialog({
                 }
               />
               {remember && activeMode === "password" && (
-                <p className="text-xs text-muted-foreground">
+                <p className="text-note text-muted-foreground">
                   支持静默读取时，首页和设备页可按需查询。自动重连与同步需另行开启。
                 </p>
               )}

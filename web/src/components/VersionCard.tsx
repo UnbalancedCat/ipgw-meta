@@ -25,9 +25,9 @@ export function VersionCard({ app }: { app: AppView }) {
         <div className="space-y-0.5 min-w-0">
           <div className="flex items-center gap-2">
             <Download className="h-4 w-4 text-muted-foreground shrink-0" />
-            <h2 className="text-sm font-semibold">版本与安全更新</h2>
+            <h2 className="text-base font-semibold">版本与安全更新</h2>
           </div>
-          <p className="text-xs text-muted-foreground">内置协议内核随客户端一起发布。</p>
+          <p className="text-note text-muted-foreground">内置协议内核随客户端一起发布。</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => openReleaseNotes()}>
@@ -104,11 +104,11 @@ export function VersionCard({ app }: { app: AppView }) {
 
         {selfUpdate && selfUpdate.state !== "idle" && (
           <div className="px-3.5 py-2.5 space-y-1.5 bg-muted/40">
-            <div className="flex items-center justify-between text-[11px]">
+            <div className="flex items-center justify-between text-meta">
               <span className={selfUpdate.state === "error" ? "text-destructive" : "text-foreground"}>
                 {selfUpdate.error ? `更新失败：${selfUpdate.error}` : selfUpdate.message}
               </span>
-              <span className="font-mono text-muted-foreground">{selfUpdate.progress_percent}%</span>
+              <span className="tabular-nums text-muted-foreground">{selfUpdate.progress_percent}%</span>
             </div>
             <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
               <div
@@ -122,7 +122,7 @@ export function VersionCard({ app }: { app: AppView }) {
         )}
 
         {availableUpdate && systemInfo && systemInfo.can_self_update === false && (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[11px] text-muted-foreground bg-muted/20">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-meta text-muted-foreground bg-muted/20">
             {systemInfo.update_method === "docker" ? (
               <>
                 <span>
@@ -135,7 +135,7 @@ export function VersionCard({ app }: { app: AppView }) {
                 <Button
                   size="sm"
                   variant="outline"
-                  className="h-7 px-2.5 text-[11px]"
+                  className="h-7 px-2.5 text-meta"
                   onClick={() => void copyText("docker compose pull && docker compose up -d", "Docker 升级命令")}
                 >
                   <Copy className="h-3 w-3" />
@@ -152,7 +152,7 @@ export function VersionCard({ app }: { app: AppView }) {
                 <Button
                   size="sm"
                   variant="outline"
-                  className="h-7 px-2.5 text-[11px]"
+                  className="h-7 px-2.5 text-meta"
                   onClick={() =>
                     void copyText(
                       "curl -fsSL https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.sh | bash",

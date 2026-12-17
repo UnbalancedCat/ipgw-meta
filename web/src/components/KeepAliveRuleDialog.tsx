@@ -117,7 +117,7 @@ export function KeepAliveRuleDialog({
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3 text-xs">
           <div className="space-y-1">
-            <label className="text-[11px] font-medium text-muted-foreground">规则备注</label>
+            <label className="text-meta font-medium text-muted-foreground">规则备注</label>
             <Input
               placeholder="如 宿舍有线 / 实验室 Wi-Fi"
               value={name}
@@ -126,12 +126,12 @@ export function KeepAliveRuleDialog({
           </div>
 
           <div className="space-y-1">
-            <label className="text-[11px] font-medium text-muted-foreground">绑定网卡 / 路由</label>
+            <label className="text-meta font-medium text-muted-foreground">绑定网卡 / 路由</label>
             <Select value={bindIP} onValueChange={setBindIP} options={nicOptions} className="w-full" />
           </div>
 
           <div className="space-y-1">
-            <label className="text-[11px] font-medium text-muted-foreground">目标账号配置（Profile）</label>
+            <label className="text-meta font-medium text-muted-foreground">目标账号配置（Profile）</label>
             <Select
               ariaLabel="目标账号配置"
               value={profile ? "named:" + profile : "default"}
@@ -150,7 +150,7 @@ export function KeepAliveRuleDialog({
           </div>
 
           <div className="space-y-1">
-            <label className="text-[11px] font-medium text-muted-foreground">状态检测间隔</label>
+            <label className="text-meta font-medium text-muted-foreground">状态检测间隔</label>
             <NumberStepper
               value={intervalSeconds}
               min={15}

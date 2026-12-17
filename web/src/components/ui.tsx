@@ -35,8 +35,8 @@ export function Button({
     destructive: "bg-destructive text-destructive-foreground hover:opacity-90",
   };
   const sizes: Record<NonNullable<ButtonProps["size"]>, string> = {
-    sm: "h-8 px-3 text-xs rounded-lg",
-    md: "h-9 px-4 text-sm rounded-lg",
+    sm: "h-8 px-3 text-xs/4.5 rounded-lg",
+    md: "h-9 px-4 text-sm/5.5 rounded-lg",
     icon: "h-8 w-8 rounded-lg justify-center",
   };
   return (
@@ -176,7 +176,7 @@ export function Select({
                 <div className="flex flex-col">
                   <RadixSelect.ItemText>{opt.label}</RadixSelect.ItemText>
                   {opt.description && (
-                    <span className="text-[10px] text-muted-foreground">{opt.description}</span>
+                    <span className="text-meta text-muted-foreground">{opt.description}</span>
                   )}
                 </div>
               </RadixSelect.Item>
@@ -226,7 +226,7 @@ export function NumberStepper({
             if (!Number.isNaN(parsed)) onChange(parsed);
           }}
           onBlur={() => onChange(clamp(value))}
-          className="w-16 min-w-0 bg-transparent text-center font-mono text-sm font-medium text-foreground focus:outline-none"
+          className="w-16 min-w-0 bg-transparent text-center tabular-nums text-sm font-medium text-foreground focus:outline-none"
         />
         {unit && <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground select-none">{unit}</span>}
       </div>
@@ -367,7 +367,7 @@ export function ConfirmDialog({
         <div className="mx-auto -mt-1 mb-1 h-1 w-10 rounded-full bg-muted-foreground/30 sm:hidden" />
         <div className="space-y-1">
           <h3 className="text-sm font-semibold">{title}</h3>
-          <p className="text-xs text-muted-foreground leading-relaxed">{description}</p>
+          <p className="text-note text-muted-foreground leading-relaxed">{description}</p>
         </div>
         {!!successors?.length && <div className="space-y-1 text-xs">删除后的默认配置
           <Select className="w-full" ariaLabel="接替默认配置" value={successor || "#none"}

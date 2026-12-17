@@ -24,8 +24,8 @@ export function SessionsPage({ app }: { app: AppView }) {
     <Card className="p-5 space-y-4 min-h-[240px]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold">在线设备管理（自助服务）</h2>
-          <p className="text-xs text-muted-foreground">
+          <h2 className="text-base font-semibold">在线设备管理（自助服务）</h2>
+          <p className="text-note text-muted-foreground">
             {loginMethod === "key" ? "IPGW Key 仅用于网关登录。请扫码或临时输入密码。" : "查询并管理已登录终端"}
           </p>
         </div>
@@ -70,7 +70,7 @@ export function SessionsPage({ app }: { app: AppView }) {
       </div>
 
       {sessions.length === 0 ? (
-        <p className="text-xs text-muted-foreground py-6 text-center">
+        <p className="text-note text-muted-foreground py-6 text-center">
           点击「查询在线设备」从校园网自助服务拉取列表
         </p>
       ) : isMobileLayout ? (
@@ -106,7 +106,7 @@ export function SessionsPage({ app }: { app: AppView }) {
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-[13px]">
+          <table className="w-full text-note">
             <thead>
               <tr className="border-b border-border text-left text-xs text-muted-foreground">
                 <th className="py-2 pr-3 whitespace-nowrap">Session ID</th>

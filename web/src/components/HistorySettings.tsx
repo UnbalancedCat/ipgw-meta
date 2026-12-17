@@ -58,7 +58,7 @@ export function HistorySettings({
     >
       <div className={row}>
         <Database size={16} />
-        <h2 className="font-semibold text-sm mr-auto">账单与历史</h2>
+        <h2 className="font-semibold text-base mr-auto">账单与历史</h2>
         <span className="text-muted-foreground">本机 {formatFileSize(vault.bytes)}</span>
         {x && (
           <Select
