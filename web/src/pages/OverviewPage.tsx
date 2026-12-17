@@ -1,16 +1,13 @@
-import { CredentialHelp } from "../components/CredentialHelp";
+import { TemporaryLogin } from "../components/TemporaryLogin";
 import { paused, ruleTitle } from "../lib/keepalive";
 import {
   Activity,
   AlertTriangle,
   ChevronDown,
   ChevronRight,
-  KeyRound,
   LogIn,
   LogOut,
-  MessageSquareText,
   Plus,
-  QrCode,
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
@@ -70,7 +67,7 @@ export function OverviewPage({ app }: { app: AppView }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <h2 className="text-base font-semibold">校园网连接状态</h2>
+              <h2 className="text-base/6 font-semibold">校园网连接状态</h2>
               <Badge
                 tone={
                   online
@@ -95,7 +92,7 @@ export function OverviewPage({ app }: { app: AppView }) {
                           : "未知"}
               </Badge>
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-note text-muted-foreground">
               {status?.network === "unreachable" && status?.local_network === "none"
                 ? "未检测到可用本地网络连接，请检查 Wi-Fi 或网线"
                 : status?.network === "unreachable"
@@ -110,7 +107,7 @@ export function OverviewPage({ app }: { app: AppView }) {
         </div>
 
         {statusError && (
-          <div className="flex items-start gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+          <div className="flex items-start gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-note text-amber-700 dark:text-amber-300">
             <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
             <span>{statusError}</span>
           </div>
@@ -118,13 +115,13 @@ export function OverviewPage({ app }: { app: AppView }) {
 
         <div className="grid grid-cols-2 @[560px]:grid-cols-4 gap-3">
           <div className="rounded-lg bg-muted/50 p-3 min-w-0">
-            <div className="text-[11px] text-muted-foreground">当前账号</div>
-            <div className="mt-1 text-sm font-semibold font-mono tabular-nums truncate">
+            <div className="text-meta text-muted-foreground">当前账号</div>
+            <div className="mt-1 text-sm font-semibold tabular-nums truncate">
               {status?.username || "--"}
             </div>
           </div>
           <div className="rounded-lg bg-muted/50 p-3 min-w-0">
-            <div className="text-[11px] text-muted-foreground">在线 IPv4</div>
+            <div className="text-meta text-muted-foreground">在线 IPv4</div>
             <div
               className="mt-1 text-sm font-semibold font-mono tabular-nums truncate"
               title={status?.online_ip || undefined}
@@ -133,7 +130,7 @@ export function OverviewPage({ app }: { app: AppView }) {
             </div>
           </div>
           <div className="rounded-lg bg-muted/50 p-3 min-w-0">
-            <div className="text-[11px] text-muted-foreground">已用流量</div>
+            <div className="text-meta text-muted-foreground">已用流量</div>
             <div className="mt-1 text-sm font-semibold tabular-nums truncate">
               {online ? (
                 status?.summary ? (
@@ -156,7 +153,7 @@ export function OverviewPage({ app }: { app: AppView }) {
             </div>
           </div>
           <div className="rounded-lg bg-muted/50 p-3 min-w-0">
-            <div className="text-[11px] text-muted-foreground">余额 / 时长</div>
+            <div className="text-meta text-muted-foreground">余额 / 时长</div>
             <div className="mt-1 text-sm font-semibold tabular-nums truncate">
               {online ? (
                 status?.summary?.balance ? (
@@ -186,7 +183,7 @@ export function OverviewPage({ app }: { app: AppView }) {
 
         <div className="space-y-3 pt-3 border-t border-border">
           {profileLoad === "loading" && (
-            <div role="status" className="text-xs text-muted-foreground">
+            <div role="status" className="text-note text-muted-foreground">
               正在读取账号配置…
             </div>
           )}
@@ -266,7 +263,7 @@ export function OverviewPage({ app }: { app: AppView }) {
                       className="flex w-full flex-col items-start rounded-lg px-3 py-2 text-left text-xs transition-colors hover:bg-muted cursor-pointer"
                     >
                       <span className="font-medium">注销 · 默认路由</span>
-                      <span className="text-[10px] text-muted-foreground">系统默认出站路由</span>
+                      <span className="text-meta text-muted-foreground">系统默认出站路由</span>
                     </button>
                     {interfaces.length > 0 && <div className="my-1 border-t border-border/60" />}
                     {interfaces.map((iface) => (
@@ -278,7 +275,7 @@ export function OverviewPage({ app }: { app: AppView }) {
                         className="flex w-full flex-col items-start rounded-lg px-3 py-2 text-left text-xs transition-colors hover:bg-muted cursor-pointer"
                       >
                         <span className="font-medium truncate max-w-full">注销 · {iface.name}</span>
-                        <span className="font-mono text-[10px] text-muted-foreground">{iface.ip}</span>
+                        <span className="font-mono text-meta text-muted-foreground">{iface.ip}</span>
                       </button>
                     ))}
                     <div className="my-1 border-t border-border/60" />
@@ -289,7 +286,7 @@ export function OverviewPage({ app }: { app: AppView }) {
                       className="flex w-full flex-col items-start rounded-lg px-3 py-2 text-left text-xs transition-colors hover:bg-destructive/10 text-destructive cursor-pointer"
                     >
                       <span className="font-medium">全部注销</span>
-                      <span className="text-[10px] opacity-80">逐一注销本机全部 IPv4 网卡</span>
+                      <span className="text-meta opacity-80">逐一注销本机全部 IPv4 网卡</span>
                     </button>
                   </div>
                 )}
@@ -310,89 +307,17 @@ export function OverviewPage({ app }: { app: AppView }) {
             )}
           </div>
 
-          {/* Secondary Row: 2x2 grid on mobile; single-line bar on desktop */}
           {profileLoad === "ready" && (
-            <div
-              className={
-                isMobileLayout
-                  ? "space-y-2 rounded-lg bg-muted/40 p-2.5"
-                  : "flex items-center gap-2 rounded-lg bg-muted/40 px-3 py-2 min-w-0"
+            <TemporaryLogin
+              desktop={!!auth.desktop_mode}
+              busy={busy}
+              onLogin={(mode) => setOneTimeDialog({ mode, allowModeSwitch: true })}
+              onAddProfile={
+                !profiles.length && !online
+                  ? () => setProfileDialog({ open: true, editing: null, home: true })
+                  : undefined
               }
-            >
-              <span
-                className={
-                  isMobileLayout
-                    ? "inline-flex items-center gap-1 text-meta font-medium text-muted-foreground px-0.5"
-                    : "inline-flex items-center gap-1 text-meta font-medium text-muted-foreground shrink-0 pr-1"
-                }
-              >
-                <span>临时登录</span> <CredentialHelp desktop={!!auth.desktop_mode} />
-              </span>
-              <div
-                className={isMobileLayout ? "grid grid-cols-2 gap-2" : "flex items-center gap-2 flex-1 min-w-0"}
-              >
-                <Button
-                  size="sm"
-                  variant={profiles.length || online ? "ghost" : "primary"}
-                  className={`${
-                    isMobileLayout ? "w-full" : "flex-1 @[540px]:flex-none px-2.5 @[540px]:px-3"
-                  } justify-center border border-border/60 hover:bg-background`}
-                  onClick={() => setOneTimeDialog({ mode: "qr", allowModeSwitch: true })}
-                  disabled={busy}
-                >
-                  <QrCode className="h-3.5 w-3.5 shrink-0" />
-                  扫码登录
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className={`${
-                    isMobileLayout ? "w-full" : "flex-1 @[540px]:flex-none px-2.5 @[540px]:px-3"
-                  } justify-center bg-background/70 border border-border/60 hover:bg-background`}
-                  onClick={() => setOneTimeDialog({ mode: "password", allowModeSwitch: true })}
-                  disabled={busy}
-                >
-                  <LogIn className="h-3.5 w-3.5 shrink-0" />
-                  密码登录
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className={`${
-                    isMobileLayout ? "w-full" : "flex-1 @[540px]:flex-none px-2.5 @[540px]:px-3"
-                  } justify-center bg-background/70 border border-border/60 hover:bg-background`}
-                  onClick={() => setOneTimeDialog({ mode: "key", allowModeSwitch: true })}
-                  disabled={busy}
-                >
-                  <KeyRound className="h-3.5 w-3.5 shrink-0" />
-                  IPGW Key 登录
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className={`${
-                    isMobileLayout ? "w-full" : "flex-1 @[540px]:flex-none px-2.5 @[540px]:px-3"
-                  } justify-center bg-background/70 border border-border/60 hover:bg-background`}
-                  onClick={() => setOneTimeDialog({ mode: "sms", allowModeSwitch: true })}
-                  disabled={busy}
-                >
-                  <MessageSquareText className="h-3.5 w-3.5 shrink-0" />
-                  短信登录
-                </Button>
-              </div>
-            </div>
-          )}
-          {profileLoad === "ready" && !profiles.length && !online && (
-            <div className="flex flex-wrap gap-2 justify-between items-center text-xs text-muted-foreground">
-              经常在这台设备上使用？
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setProfileDialog({ open: true, editing: null, home: true })}
-              >
-                添加账号配置 →
-              </Button>
-            </div>
+            />
           )}
         </div>
       </Card>
@@ -403,7 +328,7 @@ export function OverviewPage({ app }: { app: AppView }) {
           <div className="flex flex-wrap items-center justify-between gap-2 shrink-0 min-w-0">
             <div className="flex items-center gap-2 min-w-0">
               <ShieldCheck className="h-4 w-4 text-emerald-500 shrink-0" />
-              <h3 className="text-sm font-semibold whitespace-nowrap shrink-0">自动重连</h3>
+              <h3 className="text-base/6 font-semibold whitespace-nowrap shrink-0">自动重连</h3>
               <Badge tone={kaTone} className="whitespace-nowrap shrink-0 tabular-nums">
                 {keepAlive && keepAlive.enabled_count > 0
                   ? `在线 ${keepAlive.online_count}/${keepAlive.enabled_count} · 暂停 ${keepAlive.alert_count}`
@@ -436,7 +361,7 @@ export function OverviewPage({ app }: { app: AppView }) {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto space-y-1.5 pr-1 text-xs">
+          <div className="flex-1 overflow-y-auto space-y-1.5 pr-1 text-note">
             {!keepAlive || keepAlive.rules.length === 0 ? (
               <p className="text-muted-foreground py-4 text-center">
                 暂无自动重连规则，点击右上角「管理规则」添加
@@ -470,7 +395,7 @@ export function OverviewPage({ app }: { app: AppView }) {
                             </span>
                           )}
                         </div>
-                        <div className="text-xs text-muted-foreground truncate">
+                        <div className="text-note text-muted-foreground truncate">
                           {item.rule.profile || "默认配置"} · {ruleTitle(item)}
                         </div>
                       </div>
@@ -491,9 +416,9 @@ export function OverviewPage({ app }: { app: AppView }) {
         <Card className="p-5 h-64 flex flex-col gap-3">
           <div className="flex items-center gap-2 shrink-0">
             <Activity className="h-4 w-4 text-muted-foreground" />
-            <h3 className="text-sm font-semibold">最近活动</h3>
+            <h3 className="text-base/6 font-semibold">最近活动</h3>
           </div>
-          <div className="flex-1 overflow-y-auto space-y-1.5 pr-1 text-xs">
+          <div className="flex-1 overflow-y-auto space-y-1.5 pr-1 text-note">
             {activities.length === 0 ? (
               <p className="text-muted-foreground py-4 text-center">暂无操作记录</p>
             ) : (
@@ -502,11 +427,11 @@ export function OverviewPage({ app }: { app: AppView }) {
                   key={a.id}
                   className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-3 py-2"
                 >
-                  <span className="text-[13px] truncate">
-                    <span className="font-mono font-medium text-foreground">{a.action}</span> ·{" "}
+                  <span className="text-note truncate">
+                    <span className="font-medium text-foreground">{a.action}</span> ·{" "}
                     <span className="text-muted-foreground">{a.message || a.outcome}</span>
                   </span>
-                  <span className="text-[11px] text-muted-foreground shrink-0 tabular-nums">
+                  <span className="text-meta text-muted-foreground shrink-0 tabular-nums">
                     {new Date(a.timestamp).toLocaleTimeString()}
                   </span>
                 </div>

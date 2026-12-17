@@ -1,3 +1,4 @@
+import { FreshInstallPreview } from "./TemporaryLogin";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpRight, ChevronDown, History, RefreshCw, Sparkles, X } from "lucide-react";
 import type { ChangelogResponse, ReleaseNoteItem } from "../lib/api";
@@ -255,17 +256,7 @@ export function WhatsNewModal({
 
         <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 sm:px-5 sm:py-4 space-y-2.5 text-xs">
           {preview === "fresh" ? (
-            <section className="rounded-xl border border-border p-4 space-y-4">
-              <strong className="text-base">校园网未连接</strong>
-              <div className="flex gap-2 flex-wrap">
-                {["扫码登录", "密码登录", "IPGW Key 登录", "短信登录"].map((label, i) => (
-                  <Button key={label} size="sm" variant={i ? "outline" : "primary"} disabled>
-                    {label}
-                  </Button>
-                ))}
-              </div>
-              <p>经常在这台设备上使用？　添加账号配置 →</p>
-            </section>
+            <FreshInstallPreview />
           ) : preview === "billing" ? (
             <BillingIntro close={onClose} />
           ) : (
