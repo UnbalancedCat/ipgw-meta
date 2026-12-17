@@ -89,7 +89,7 @@ export function SettingsPage({ app }: { app: AppView }) {
               </div>
             )}
             <div className="flex items-center justify-between px-5 py-3.5">
-              <div className="flex items-center gap-1.5">
+              <div className="inline-flex items-center gap-1">
                 <span className="font-medium">静默启动</span>
                 <Help label="启动时不弹出主窗口，直接驻留系统托盘">启动时不弹出主窗口，直接驻留系统托盘</Help>
               </div>
@@ -100,7 +100,7 @@ export function SettingsPage({ app }: { app: AppView }) {
               />
             </div>
             <div className="flex items-center justify-between px-5 py-3.5">
-              <div className="flex items-center gap-1.5">
+              <div className="inline-flex items-center gap-1">
                 <span className="font-medium">关闭时最小化到托盘</span>
                 <Help label="开启时点击关闭按钮隐藏到托盘；关闭则直接退出应用">
                   开启时点击关闭按钮隐藏到托盘；关闭则直接退出应用
@@ -135,7 +135,7 @@ export function SettingsPage({ app }: { app: AppView }) {
         </div>
         <div className="divide-y divide-border text-xs">
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
-            <div className="flex items-center gap-1.5">
+            <div className="inline-flex items-center gap-1">
               <span className="font-medium">外观主题</span>
               <Help label="切换应用界面浅色、深色或跟随系统外观">切换应用界面浅色、深色或跟随系统外观</Help>
             </div>
@@ -180,7 +180,7 @@ export function SettingsPage({ app }: { app: AppView }) {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
-            <div className="flex items-center gap-1.5">
+            <div className="inline-flex items-center gap-1">
               <span className="font-medium">默认扫码方式</span>
               <Help label="全局扫码登录默认展示的二维码类型，扫码弹窗内仍可临时切换">
                 全局扫码登录默认展示的二维码类型，扫码弹窗内仍可临时切换
@@ -213,7 +213,7 @@ export function SettingsPage({ app }: { app: AppView }) {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
-            <div className="flex items-center gap-1.5">
+            <div className="inline-flex items-center gap-1">
               <span className="font-medium">日志等级</span>
               <Help label="控制内存缓冲与手动磁盘日志记录的最低采集级别，不含任何敏感凭据">
                 控制内存缓冲与手动磁盘日志记录的最低采集级别，不含任何敏感凭据
@@ -236,7 +236,7 @@ export function SettingsPage({ app }: { app: AppView }) {
 
           {!isDev && (
             <div className="flex items-center justify-between gap-3 px-5 py-3.5">
-              <div className="flex items-center gap-1.5">
+              <div className="inline-flex items-center gap-1">
                 <span className="font-medium">启动时自动检查更新</span>
                 <Help label="启动时静默检查新版本并在侧边栏显示提示圆点，不会自动重启">
                   启动时静默检查新版本并在侧边栏显示提示圆点，不会自动重启
@@ -251,7 +251,7 @@ export function SettingsPage({ app }: { app: AppView }) {
           )}
 
           <div className="flex items-center justify-between gap-3 px-5 py-3.5">
-            <div className="flex items-center gap-1.5">
+            <div className="inline-flex items-center gap-1">
               <span className="font-medium">注销 / 全部注销前二次确认</span>
               <Help label="开启后，在首页执行注销或本机全部注销前会弹出确认窗口；在弹窗勾选「不再提醒」后可在此重新开启">
                 开启后，在首页执行注销或本机全部注销前会弹出确认窗口；在弹窗勾选「不再提醒」后可在此重新开启

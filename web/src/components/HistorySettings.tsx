@@ -10,7 +10,7 @@ import { Database, ChevronDown, GitCompare } from "lucide-react";
 import { categories, kinds, historyKinds, historyLabels } from "../lib/vault";
 import { campusTime } from "../lib/history";
 import { formatFileSize } from "../lib/utils";
-import { Switch, Select, NumberStepper } from "./ui";
+import { DisclosureChevron, Switch, Select, NumberStepper } from "./ui";
 import { Menu, Sheet, Help } from "./Overlays";
 import { StorageNotice } from "./StorageNotice";
 import {
@@ -191,7 +191,7 @@ function Editor(props: AccountSettingsProps & { openTool: () => void }) {
       ) : (
         <>
           <div className="v-panel space-y-3">
-            <div className={row}>
+            <div className="flex flex-wrap items-center gap-1">
               <span className="font-medium">自动同步</span>
               <Help label="自动同步说明" info>
                 仅使用{supported}中的统一身份认证密码（CAS）。IPGW Key 无法用于自助服务。
@@ -300,7 +300,7 @@ function Editor(props: AccountSettingsProps & { openTool: () => void }) {
                 <span className="text-muted-foreground font-normal ml-auto">
                   {selected} / {historyKinds.length}
                 </span>
-                <ChevronDown size={16} className={expanded ? "rotate-180" : ""} />
+                <DisclosureChevron />
               </button>
               <Help info label="保存与隐私">
                 {privacy}

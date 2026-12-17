@@ -36,7 +36,7 @@ function SchoolLink({ desktop, method }: { desktop: boolean; method: keyof typeo
           请在浏览器打开 {page.url}{" "}
           <button
             type="button"
-            className="underline"
+            className="inline-action"
             onClick={() =>
               void navigator.clipboard
                 ?.writeText(page.url)

@@ -221,3 +221,58 @@ input[type="number"] {
   --wails-draggable: no-drag;
   -webkit-app-region: no-drag;
 }
+
+/* Extend the hit target without moving the glyph or the adjacent label. */
+.help-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  flex-shrink: 0;
+  vertical-align: middle;
+  cursor: help;
+}
+.help-trigger::after {
+  content: "";
+  position: absolute;
+  inset: -.25rem;
+}
+
+summary.disclosure {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  list-style: none;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+summary.disclosure::marker { content: ""; }
+summary.disclosure::-webkit-details-marker { display: none; }
+.disclosure-chevron { flex: none; }
+:is(details[open] > summary, button[aria-expanded="true"]) > .disclosure-chevron {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .disclosure-chevron { transition: transform 150ms ease; }
+}
+
+.rule-link {
+  border-radius: .5rem;
+  padding: .625rem .75rem;
+  cursor: pointer;
+}
+.inline-action {
+  border-radius: .25rem;
+  cursor: pointer;
+}
+:is(.rule-link, .inline-action):enabled:hover {
+  background-color: color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+.rule-link:is(:hover, :focus-visible) > svg { color: var(--foreground); }
+:is(.rule-link, .inline-action):enabled:active {
+  background-color: color-mix(in srgb, var(--foreground) 10%, transparent);
+}
+:is(.rule-link, .inline-action, .help-trigger, summary.disclosure):focus-visible {
+  outline: 2px solid #14b8a6;
+  outline-offset: -2px;
+}

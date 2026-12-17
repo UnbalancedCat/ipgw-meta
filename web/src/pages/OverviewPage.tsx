@@ -145,7 +145,7 @@ export function OverviewPage({ app }: { app: AppView }) {
                     type="button"
                     onClick={() => handleLoadAccountClick(true)}
                     disabled={accountLoading}
-                    className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer disabled:opacity-50"
+                    className="text-xs font-medium text-emerald-600 dark:text-emerald-400 inline-action disabled:opacity-50"
                   >
                     {accountLoading ? "拉取中…" : "从自助服务拉取"}
                   </button>
@@ -172,7 +172,7 @@ export function OverviewPage({ app }: { app: AppView }) {
                     type="button"
                     onClick={() => handleLoadAccountClick(true)}
                     disabled={accountLoading}
-                    className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer disabled:opacity-50"
+                    className="text-xs font-medium text-emerald-600 dark:text-emerald-400 inline-action disabled:opacity-50"
                   >
                     {accountLoading ? "拉取中…" : "从自助服务拉取"}
                   </button>
@@ -322,11 +322,11 @@ export function OverviewPage({ app }: { app: AppView }) {
               <span
                 className={
                   isMobileLayout
-                    ? "block text-xs font-medium text-muted-foreground px-0.5"
-                    : "text-xs font-medium text-muted-foreground shrink-0 pr-1 inline"
+                    ? "inline-flex items-center gap-1 text-meta font-medium text-muted-foreground px-0.5"
+                    : "inline-flex items-center gap-1 text-meta font-medium text-muted-foreground shrink-0 pr-1"
                 }
               >
-                临时登录 <CredentialHelp desktop={!!auth.desktop_mode} />
+                <span>临时登录</span> <CredentialHelp desktop={!!auth.desktop_mode} />
               </span>
               <div
                 className={isMobileLayout ? "grid grid-cols-2 gap-2" : "flex items-center gap-2 flex-1 min-w-0"}
@@ -453,10 +453,10 @@ export function OverviewPage({ app }: { app: AppView }) {
                 return (
                   <div
                     key={item.rule.id}
-                    className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2.5"
+                    className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 pr-3"
                   >
                     <button
-                      className="flex items-center gap-2.5 min-w-0 flex-1 text-left hover:underline"
+                      className="rule-link flex items-center gap-2.5 min-w-0 flex-1 text-left"
                       onClick={() => openRule(item.rule.id)}
                       title="查看规则与恢复指引"
                     >

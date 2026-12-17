@@ -247,7 +247,6 @@ section.vault {
   font-weight: normal;
   vertical-align: middle;
 }
-.history-coverage button { gap: .15rem; align-items: center; }
 @container (max-width:47rem) {
   .history-tools {
     grid-template-columns: minmax(0, 1fr) 2.25rem 4.6rem;

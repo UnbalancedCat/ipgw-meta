@@ -100,7 +100,7 @@ export function QrModal({
               <button
                 type="button"
                 onClick={onEditUsername}
-                className="text-primary hover:underline cursor-pointer"
+                className="text-primary inline-action"
               >
                 修改
               </button>

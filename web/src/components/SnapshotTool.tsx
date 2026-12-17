@@ -1,7 +1,6 @@
 import { CredentialChoice } from "./CredentialChoice";
 import type { DeclarePassword } from "../lib/credentials";
 import { useEffect, useState } from "react";
-import { ChevronDown } from "lucide-react";
 import type { ProfileItem } from "../lib/api";
 import {
   postHistory,
@@ -15,7 +14,7 @@ import { formatDuration, formatBytes } from "../lib/utils";
 import { ExportCSV, HistoryPager } from "./HistoryControls";
 import { DatePicker } from "./DatePicker";
 import { Sheet } from "./Overlays";
-import { Checkbox, Select } from "./ui";
+import { Checkbox, DisclosureChevron, Select } from "./ui";
 
 type Props = {
   declarePassword: DeclarePassword;
@@ -240,8 +239,8 @@ function Readings({ x, source, epoch }: { x: Account; source: string; epoch: num
       <div className="divide-y divide-border">
         {Array.from(groups, ([day, list]) => (
           <details key={day}>
-            <summary className={row + " py-3 cursor-pointer"}>
-              <ChevronDown size={14} />
+            <summary className="disclosure py-3">
+              <DisclosureChevron />
               {day}
               <span className="text-muted-foreground">{list.length} 条</span>
             </summary>

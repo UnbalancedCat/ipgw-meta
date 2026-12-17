@@ -1,7 +1,7 @@
 import { ExportCSV, HistoryPager } from "./HistoryControls";
 import type { Details, Memory, ViewState } from "../lib/historyView";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, RotateCcw, X } from "lucide-react";
+import { RotateCcw, X } from "lucide-react";
 import {
   categories,
   postHistory,
@@ -17,7 +17,7 @@ import { formatMoney, formatBytes, formatDuration } from "../lib/utils";
 import { paymentMonths } from "../lib/trends";
 import { TrafficHeatmap } from "./TrafficHeatmap";
 import { SeriesChart } from "./SeriesChart";
-import { Select } from "./ui";
+import { DisclosureChevron, Select } from "./ui";
 import { Help } from "./Overlays";
 import { DatePicker } from "./DatePicker";
 const titles = { usage: "上网流量", bills: "结算流量", recharges: "每月缴费" };
@@ -153,7 +153,7 @@ export function HistoryView({
               aria-expanded={!collapsed}
               onClick={() => change({ ...view, collapsed: { ...view.collapsed, [kind]: !collapsed } })}
             >
-              {collapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+              <DisclosureChevron />
               {titles[kind]}
             </button>
             {usage && (

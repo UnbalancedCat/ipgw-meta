@@ -155,7 +155,7 @@ export function Help({
       <button
         ref={ref}
         type="button"
-        className="inline-flex shrink-0 text-muted-foreground hover:text-foreground cursor-help p-1 -m-1"
+        className="help-trigger text-muted-foreground hover:text-foreground"
         aria-label={label}
         aria-expanded={!!mode}
         aria-describedby={mode ? id : undefined}

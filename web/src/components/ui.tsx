@@ -1,8 +1,12 @@
 import React from "react";
 import * as RadixSelect from "@radix-ui/react-select";
 import * as RadixCheckbox from "@radix-ui/react-checkbox";
-import { AlertCircle, Check, CheckCircle2, ChevronDown, Minus, Plus, X } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, ChevronDown, ChevronRight, Minus, Plus, X } from "lucide-react";
 import { cn } from "../lib/utils";
+
+export function DisclosureChevron() {
+  return <ChevronRight size={15} className="disclosure-chevron" aria-hidden />;
+}
 
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (

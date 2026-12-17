@@ -4,7 +4,7 @@ import { CredentialHelp, CredentialHint } from "./CredentialHelp";
 import { purposeLabels, purposeOf, providerLabels } from "../lib/credentials";
 import type { CredentialPurpose, NetworkInterface, ProfileItem } from "../lib/api";
 import { BindIPField } from "./BindIPField";
-import { Button, Card, Switch, Input, Select } from "./ui";
+import { Button, Card, DisclosureChevron, Switch, Input, Select } from "./ui";
 
 export type EditableProvider = "env" | "file" | "keyring" | "prompt";
 
@@ -206,7 +206,7 @@ function ProfileForm({
           </div>
           {stored && (
             <div className="space-y-1.5">
-              <div className="flex items-center gap-2">
+              <div className="inline-flex items-center gap-1">
                 凭据用途 <CredentialHelp desktop={desktop} />
               </div>
               <Select
@@ -227,7 +227,7 @@ function ProfileForm({
             </div>
           )}
           <div className="space-y-1.5">
-            <div className="flex gap-2 items-center">
+            <div className="inline-flex items-center gap-1">
               保存方式 {!stored && <CredentialHelp desktop={desktop} />}
             </div>
             <Select
@@ -338,7 +338,9 @@ function ProfileForm({
             </>
           )}
           <details open={advanced} onToggle={(e) => expand(e.currentTarget.open)} className="space-y-2">
-            <summary className="cursor-pointer py-1">更多选项 · {name || "配置名"}</summary>
+            <summary className="disclosure py-1">
+              <DisclosureChevron /> 更多选项 · {name || "配置名"}
+            </summary>
             <label className="block space-y-1">
               <span>配置名</span>
               <Input value={name} disabled={!!profile} onChange={(e) => setName(e.target.value)} />

@@ -1,4 +1,4 @@
-import { Button, Card } from "../components/ui";
+import { Button, Card, DisclosureChevron } from "../components/ui";
 import { type AppView } from "./useApplication";
 
 export function StartupAlerts({ app }: { app: AppView }) {
@@ -19,7 +19,9 @@ export function StartupAlerts({ app }: { app: AppView }) {
           <strong>配置目录权限异常</strong>
           <p>当前目录无法安全保存账号配置。</p>
           <details className="text-muted-foreground">
-            <summary className="cursor-pointer">查看修复步骤</summary>
+            <summary className="disclosure">
+              <DisclosureChevron /> 查看修复步骤
+            </summary>
             <p className="mt-2">
               先退出其他实例，保留原目录和所有文件。使用新的配置路径启动，让程序创建尚不存在的目录。也可由本机管理员检查目录归属、链接和访问权限，修复后重新启动。
             </p>
