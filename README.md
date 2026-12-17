@@ -27,7 +27,7 @@ IPGW-Meta 是原版 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的新一代�
 
 ---
 
-**cli-dev 异机测试**　[构建并验证 CLI / SDK 1.9.4 和 GUI / WebUI 0.1.21-beta](docs/operations/cli-dev-testing.md)。终端控制台请单独检出 [tui-dev](https://github.com/UnbalancedCat/ipgw-meta/blob/tui-dev/docs/operations/v1.10-tui-verification.md)。
+**cli-dev 异机测试**　[构建并验证 CLI / SDK 1.9.5 和 GUI / WebUI 0.1.22-beta](docs/operations/cli-dev-testing.md)。终端控制台请单独检出 [tui-dev](https://github.com/UnbalancedCat/ipgw-meta/blob/tui-dev/docs/operations/v1.10-tui-verification.md)。
 
 ## 为什么选择 IPGW-Meta
 
@@ -43,7 +43,7 @@ IPGW-Meta 是原版 [`neucn/ipgw`](https://github.com/neucn/ipgw) 的新一代�
 
 ## 桌面客户端与 WebUI / Docker
 
-桌面客户端（`ipgw-gui`）与无头 WebUI（`ipgw-web`）使用独立版本线 `ui-v*`，当前发布版为 [`ui-v0.1.16-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.16-beta)。下一公开版本计划为 `ui-v0.2.0-beta`（保活恢复指引、上网热力图、结算与缴费图表和分页修复），[内部验证版](docs/upgrade/internal-versions.md)使用内核 `v1.9.4`，客户端检查更新时只查询 UI 发布线。功能、API 与反向代理说明见 [WebUI 与桌面端参考](docs/reference/webui.md)。
+桌面客户端（`ipgw-gui`）与无头 WebUI（`ipgw-web`）使用独立版本线 `ui-v*`，当前发布版为 [`ui-v0.1.16-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.16-beta)。下一公开版本计划为 `ui-v0.2.0-beta`（保活恢复指引、上网热力图、结算与缴费图表和分页修复），[内部验证版](docs/upgrade/internal-versions.md)使用内核 `v1.9.5`，客户端检查更新时只查询 UI 发布线。功能、API 与反向代理说明见 [WebUI 与桌面端参考](docs/reference/webui.md)。
 
 ### 界面预览
 

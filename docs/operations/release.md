@@ -26,7 +26,7 @@ native-install       (六平台原生安装与回滚覆盖：三平台完整套�
 
 发布说明提醒用户，网络流量改为十进制换算，旧版约 17.23 GB 的显示值可能变为 18.50 GB，原始字节未改变。明确触发全部规则的请求体变更、默认不保存历史以及共享实例的可见范围。
 
-当前已发布 CLI [`v1.8.2`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.2) 与 UI [`ui-v0.1.16-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.16-beta)，本轮 UI 公开目标为 `ui-v0.2.0-beta`，当前内部验证使用协议内核 `v1.9.4`。两条发布线可独立或从同一已验收提交打标。
+当前已发布 CLI [`v1.8.2`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.2) 与 UI [`ui-v0.1.16-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.16-beta)，本轮 UI 公开目标为 `ui-v0.2.0-beta`，当前内部验证使用协议内核 `v1.9.5`。两条发布线可独立或从同一已验收提交打标。
 
 ## CLI / SDK 发布包
 

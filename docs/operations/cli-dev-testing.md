@@ -1,6 +1,8 @@
 # cli-dev 异机构建与验收
 
-本轮验证 CLI / SDK 1.9.4 和 GUI / WebUI 0.1.21-beta。请用**第四轮修复、BL-037 与本轮五批 UI 优化齐全的同一提交**构建全部程序。`9b655645` 为上轮实测基线，保留原始结果单独对照。`3cc0bdcc` 上曾出现 Windows 配置写锁继承权限错误。v1.10 终端控制台在独立的 [tui-dev 分支](https://github.com/UnbalancedCat/ipgw-meta/blob/tui-dev/docs/operations/v1.10-tui-verification.md)，请使用另一目录构建。
+本轮验证 CLI / SDK 1.9.5 和 GUI / WebUI 0.1.22-beta。请用**包含 78aecf28 与第五轮修复的同一候选提交**构建全部程序。实测基线分别为第一阶段 `9b655645` 和第二阶段 `56ede555`，保留原始结果单独对照。`3cc0bdcc` 上曾出现 Windows 配置写锁继承权限错误。v1.10 终端控制台在独立的 [tui-dev 分支](https://github.com/UnbalancedCat/ipgw-meta/blob/tui-dev/docs/operations/v1.10-tui-verification.md)，请使用另一目录构建。
+
+> **Windows 验收提醒**　本轮完整 race 检查在构建临时分发器时受系统防护拦截，原因待核实。请先看 [BL-049](../upgrade/backlog.md#bl-049-windows-防护拦截安装测试的临时分发器)，保留防护设置，不运行被拦截的文件。
 
 先用临时配置和模拟数据检查，随后按[联合验收清单](v1.9-cli-verification.md)补做有条件的现网项目。全程使用本次构建的程序，无需覆盖已安装版本。
 
@@ -13,7 +15,7 @@
 
 ## 1. 获取同一批源码
 
-本轮先本地提交。仅当远端已包含候选提交时再执行以下拉取步骤，未同步时使用已提供的同一份候选源码。`9b655645` 及仅新增验收文档的 `9d392d7a` 都属于上轮基线。
+本轮先本地提交。仅当远端已包含候选提交时再执行以下拉取步骤，未同步时使用已提供的同一份候选源码。仅有报告提交 `78aecf28` 时尚不包含第五轮修复。
 
 在新目录克隆 `cli-dev`，保留日常使用的客户端和其他分支。已有专用检出时，先确认工作树干净且当前分支为 `cli-dev`，再执行 `git pull --ff-only origin cli-dev` 并从下方的版本核对步骤开始。
 
@@ -27,9 +29,9 @@ git log --oneline --abbrev=8 --reverse 9b655645..HEAD
 go version
 ```
 
-- [ ] **提交核对**　在 `9b655645cd7a39b45fba1c6e6e3164ea21d87afe` 基础上依次包含 `15b05835`、`91a71b80`、`94200c17`、`ca1cdb74`、`ab58e1e1` 及本轮版本与验收清单提交 `0ba2b380`。复测 BL-037 时另确认源码包含 `web/e2e/device-status.spec.mjs`，并从同一检出重新构建前后端。记录实际构建的完整 SHA，混用前端或二进制时重新构建。
+- [ ] **提交核对**　确认 Git 历史包含第二阶段报告提交 `78aecf28` 和第五轮修复，使用同一份源码重新构建前后端。记录完整 SHA，混用前端或二进制时重新构建。
 - [ ] **构建核对**　使用 Go 1.27.0 或兼容的新版本。只测 CLI 可跳过前端步骤。**构建 WebUI 或 GUI 必须先完成第 2 节**。
-- [ ] **验收顺序**　按第 3 节使用隔离目录。先执行[视觉与高 DPI 专项](#视觉与高-dpi-专项)，再核对[第四轮专项](#第四轮专项)，同步保留[第三轮回归](#5-第三轮集中修复必测项)。[BL-022](#bl-022-windows-并发初始化) 单列文件符号链接补测，记录 PASS 或 SKIP，权限不足不改系统策略。按第 6 节反馈。
+- [ ] **验收顺序**　按第 3 节使用隔离目录。先执行[第五轮专项](#第五轮专项)及[视觉与高 DPI 专项](#视觉与高-dpi-专项)，再核对[第四轮专项](#第四轮专项)，同步保留[第三轮回归](#5-第三轮集中修复必测项)。[BL-022](#bl-022-windows-并发初始化) 单列文件符号链接补测，记录 PASS 或 SKIP，权限不足不改系统策略。按第 6 节反馈。
 
 ## 2. 准备嵌入式前端
 
@@ -69,7 +71,7 @@ cfg="$work/isolated/config.yaml"
 out="$PWD/build/cli-dev"
 mkdir -p "$out"
 rev=$(git rev-parse --short=8 HEAD)
-go build -trimpath -ldflags "-X main.version=v1.9.4-dev.$rev" -o "$out/ipgw-meta" ./cmd/ipgw-meta
+go build -trimpath -ldflags "-X main.version=v1.9.5-dev.$rev" -o "$out/ipgw-meta" ./cmd/ipgw-meta
 "$out/ipgw-meta" --version
 "$out/ipgw-meta" --config "$cfg" profile add sample --username sample-user --credential-provider prompt --default
 "$out/ipgw-meta" --config "$cfg" doctor
@@ -99,7 +101,7 @@ go build -C desktop -trimpath -o "$out/ipgw-gui" .
 $work = Join-Path ([IO.Path]::GetTempPath()) ("ipgw-" + [guid]::NewGuid().ToString("N"))
 $out = (New-Item -ItemType Directory -Force -Path .\build\cli-dev).FullName
 $rev = git rev-parse --short=8 HEAD
-go build -trimpath -ldflags "-X main.version=v1.9.4-dev.$rev" -o "$out\ipgw-meta.exe" ./cmd/ipgw-meta
+go build -trimpath -ldflags "-X main.version=v1.9.5-dev.$rev" -o "$out\ipgw-meta.exe" ./cmd/ipgw-meta
 go build -trimpath -o "$out\ipgw-web.exe" ./cmd/ipgw-web
 go build -C desktop -trimpath -ldflags '-H windowsgui' -o "$out\ipgw-gui.exe" .
 & "$out\ipgw-gui.exe" --config "$work\gui\config.yaml" --show
@@ -218,7 +220,7 @@ Invoke-Bl022Check '^TestColdConfigLegacyLock$' 500 1 -Race
 
 **先保护现有连接。** 桌面 GUI 是单实例程序，旧版仍在托盘时再次启动会唤起旧窗口。若原实例承担保活，请保留它，改测独立 WebUI 或使用另一台机器。临时配置隔离账号和历史，用户级保活锁仍会共享。不要在唯一的 SSH 链路上断网、注销或换号。
 
-- [ ] **身份核对**　CLI 输出 `v1.9.4-dev.<短提交号>`。本机浏览器打开 [WebUI](http://127.0.0.1:19234/)，或使用 GUI。在「设置与安全」核对 `0.1.21-beta · dev`、内核 `v1.9.4` 和本次 Git 提交前缀。只有测试账号，保存和自动同步默认关闭。
+- [ ] **身份核对**　CLI 输出 `v1.9.5-dev.<短提交号>`。本机浏览器打开 [WebUI](http://127.0.0.1:19234/)，或使用 GUI。在「设置与安全」核对 `0.1.22-beta · dev`、内核 `v1.9.5` 和本次 Git 提交前缀。只有测试账号，保存和自动同步默认关闭。
 - [ ] **无需认证**　按[清单第 2、3 节](v1.9-cli-verification.md)验证无秘密迁移、冲突处理、匿名探测。在当前示例配置中给 `doctor` 加 `--probe` 只做单次网关探测。使用测试账号时无需输入凭据或启用保活。
 - [ ] **离线回归**　在根目录执行下列命令。桌面测试需要本平台桌面构建依赖，race 需要启用 CGO 和兼容的 C 编译器。保留多窗口临时记录、恢复后不自动落盘、ZIP 去重、锁失败和恢复竞态回归。在 Windows amd64 上先用 `gcc -dumpmachine` 核对 64 位编译器。
 
@@ -233,6 +235,30 @@ go test -C desktop -race ./...
 
 - [ ] **独立测试出口**　另建授权测试配置，按[详细清单](v1.9-cli-verification.md)核对 Linux SSH 下 Key / 密码与 env / file、CLI 和 UI 双向互斥、手动恢复及断网退避。已在线不能证明新凭据认证成功。
 - [ ] **实机专项**　Windows 普通与提权进程交替取得同一锁，GUI 钥匙串同步、关闭再开、休眠恢复及完整同步周期。核对真实账单、全年热力图、移动端操作和重启留存。只在隔离数据上做清空、故障模拟和 Docker 挂载恢复。
+
+### 第五轮专项
+
+本轮基线 `78aecf28` 收录的是 [Windows 第二阶段报告](2026-12-17-windows-phase2-acceptance.md)。报告中的实测二进制来自 `56ede555`。本轮请记录新候选的完整提交号、GUI / WebUI 运行方式、窗口尺寸、缩放和结果。无需为了验证失败分支而断开现有校园网。
+
+```powershell
+git merge-base --is-ancestor 78aecf28 HEAD
+if ($LASTEXITCODE -ne 0) { throw '缺少第二阶段实测基线' }
+git log --oneline 78aecf28..HEAD
+go test -count=1 -v -run '^TestSwitch(FailureClassification|ProtocolAdvice)$' ./internal/cli
+go test -count=1 -run '^Test(LoginCASResponseNilRequestDoesNotPanic|UnrecognizedActivationReportsStage)$' .
+$env:IPGW_TEST_BROWSER = 'msedge'
+npm --prefix web run test:browser -- history-toolbar.spec.mjs credential-layout.spec.mjs history-counts.spec.mjs
+```
+
+以上专项在仓库根目录运行，先按构建步骤安装前端依赖。测试使用内存响应及隔离浏览器，不读取校园网账号。浏览器测试会重新构建前端。
+
+- [ ] **BL-044**　明确凭据拒绝返回 `authentication` / 4 和 `CAS-CREDENTIALS-001`，普通认证失败不带该编号。无法识别的 CAS 或注销响应返回 `protocol_changed` / 6，阶段分别为 `cas_login`、`gateway_logout`。两种情况都可能已离线，注销结果不明时不得继续提交密码。仅用合成数据覆盖，不故意输错密码，不在本机注销或换号。若在另行授权的测试中自然遇到失败，只记录操作类型、退出码、`error.code`、可选 `protocol_part` / `help_id` 和同一出口独立查询的会话状态。不要为采集 JSON 重放换号或保留原始输出。
+- [ ] **BL-045**　三类账单分别检查「全部日期」、跨年长日期、重置和 CSV。历史区从 753 缩到 752 CSS px 时，日期按钮不超过 184 px，三个控件间距均为 8 px。320、360、390 px 窗口检查日期、同步操作和表格外层均无横向溢出。
+- [ ] **BL-046、047**　在 GUI 和浏览器分别核对展开侧栏菜单 14 px、折叠图标、悬停、焦点和选中态。临时凭据弹窗标题 16 px，说明、按钮及输入框 14 px。用虚构长账号核对换行、输入遮盖、可见性切换和键盘取消，无需提交。深浅色和高 DPI 各走查一次，其他表单保持原字号。
+- [ ] **BL-048**　核对「刷新近期记录」确认窗按类别显示保存范围，每个分页类别最多 5 页，单查每日流量无分页说明。合成场景重复刷新两次，最近同步显示「本次处理 29 条」，结算账单仍为「当前显示 3 条」，筛选本月后为 1 条。检查按类别切换、仅本窗口、永久和不同自然月期限。拉取全部仍受保存期限约束，取消弹窗不应发起查询。真机无需更改真实保存策略或开启同步。
+- [ ] **BL-022**　在已有文件符号链接权限的普通用户下按[补测步骤](#bl-022-windows-并发初始化)检查保护断言。另在已获授权、具备两种权限环境的专用测试机上，用同一用户和同一新建私有配置路径依次由普通、提权、普通进程保存及重读虚构配置。另换新路径按相反顺序复测。每次确认锁文件 ID、所有者和受保护权限未异常变化，配置可重读。只反馈是否一致。未具备条件时分别记 `SKIP` 或 `live_unverified`，不修改系统策略，不用管理员结果替代普通用户结果。
+- [ ] **BL-036**　重复运行 `go test -count=100 -run '^TestHistoryStartLockUnavailablePauseAndRetry$' ./internal/webui`，加 `-race` 再测。另测 `TestHistoryAdmissionTick` 和 `TestHistoryStartFailureGuards`。首个异常按[第四轮专项](#第四轮专项)保留脱敏证据。H2～H4 未制造锁竞争，不能据此关闭。
+- [ ] **BL-049**　本机安装测试构建临时 `cmd/ipgw` 分发器时两次遭 Windows 防护拦截。先在受信任的独立环境核对源码、工具链及防护记录。保留系统防护，不添加排除项，不还原或执行被拦截文件。核实后复测 `go test -race -count=1 -run '^TestNativeManagedPathUpdate$' ./internal/installtest` 和完整根模块 `go test -race -count=1 ./...`。若再次拦截则停止该项，仅反馈 SHA、系统和工具链版本、发生阶段、事件号及检测名。单列跳过结果不能替代完整通过。
 
 ### 第四轮专项
 
@@ -253,7 +279,7 @@ go test -race -count=5 -run '^TestHistory(AdmissionTick|StartFailureGuards)$' ./
 
 ### 视觉与高 DPI 专项
 
-本节覆盖 BL-038 至 BL-043。请使用 `ccfdb179` 之后五批 UI 优化齐全的同一份源码。保留 `ui-v0.1.21-beta` 和内核 `v1.9.4`，仅凭版本号无法区分优化前后的构建，须核对完整提交号。以下专项可用合成数据、临时配置和已有只读状态完成，无需登录、注销、换号、启用同步或切换真实规则。
+本节覆盖 BL-038 至 BL-043。请使用 `ccfdb179` 之后五批 UI 优化齐全的同一份源码。本轮核对 `ui-v0.1.22-beta` 和内核 `v1.9.5`，仅凭版本号无法区分优化前后的构建，须核对完整提交号。以下专项可用合成数据、临时配置和已有只读状态完成，无需登录、注销、换号、启用同步或切换真实规则。
 
 先完成[浏览器专项](#浏览器专项)。Windows 在 Edge 下会通过 Chromium 字体接口核对实际中文字形。Playwright 会模拟下表的八组显示环境，按缩放比例换算 CSS 视口，并验证帮助图标中心偏差不超过 1 CSS px。模拟结果不覆盖物理屏幕锐度。
 
