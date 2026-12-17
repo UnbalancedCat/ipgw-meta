@@ -1,11 +1,11 @@
 ---
 plan_id: IPGW-META-1X
-revision: 2026-12-17
+revision: 2026-12-18
 ---
 
 # WebUI 与自动重连参考（`ipgw-web`）
 
-`ipgw-web` 是面向本机浏览器、NAS、软路由与 Linux 服务器的无头纯 Go WebUI 服务，内嵌 React/Tailwind 前端，复用现有 `config.yaml` 与凭据托管提供者（`env` / `file` / `keyring`）；桌面客户端 `ipgw-gui` 内嵌同一套服务与界面，并额外提供系统托盘、开机自启与本地目录快捷打开能力。
+`ipgw-web` 是面向本机浏览器、NAS、软路由与 Linux 服务器的无头纯 Go WebUI 服务，内嵌 React/Tailwind 前端，复用现有 `config.yaml` 与凭据托管提供者（`env` / `file` / `keyring` / `prompt`）；桌面客户端 `ipgw-gui` 内嵌同一套服务与界面，并额外提供系统托盘、开机自启与本地目录快捷打开能力。
 
 ## 页面加载与重试
 
@@ -15,29 +15,41 @@ revision: 2026-12-17
 
 ## 界面一览
 
-| 总览与状态 | 多网卡扫描 |
+以下为 `ui-v0.2.0-beta` 的界面示例。账号、地址、账单和活动记录均为虚构数据。图中的保存和同步均为示例账号主动开启。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screenshots/overview-dark.png">
+  <img src="../assets/screenshots/overview.png" width="100%" alt="桌面端在线首页，展示流量、余额、自动重连规则和近期活动">
+</picture>
+
+| 网络网卡 | 自动重连 |
 |---|---|
-| ![总览](../assets/screenshots/overview.png) | ![网络网卡](../assets/screenshots/network.png) |
+| ![分别检查各网卡出口](../assets/screenshots/network.png) | ![在线、已暂停和已关闭的规则](../assets/screenshots/reconnect.png) |
+| **全年用量** | **结算趋势** |
+| ![上网明细的日历热力图](../assets/screenshots/heatmap.png) | ![各笔结算账单的流量](../assets/screenshots/bills.png) |
+| **通用偏好** | **账单与历史** |
+| ![窗口、启动和外观设置](../assets/screenshots/settings.png) | ![按账号选择持久保存类别、期限和同步来源](../assets/screenshots/history-settings.png) |
+| **运行日志** | **系统托盘** |
+| ![按级别和来源筛选日志](../assets/screenshots/logs.png) | <img src="../assets/screenshots/tray.png" width="260" alt="托盘快捷面板"> |
 
-| 多网卡自动重连 | 分级脱敏日志 |
-|---|---|
-| ![自动重连](../assets/screenshots/reconnect.png) | ![运行日志](../assets/screenshots/logs.png) |
+| 手机端首页 | 手机端账单 | 手机端关于页 |
+|---|---|---|
+| ![手机端登录与重连](../assets/screenshots/mobile-overview.png) | ![窄屏查看结算趋势与明细](../assets/screenshots/mobile-billing.png) | ![界面和协议内核版本](../assets/screenshots/mobile-about.png) |
 
-| 设置、目录与备份 | 系统托盘快控 |
-|---|---|
-| ![设置与安全](../assets/screenshots/settings.png) | <img src="../assets/screenshots/tray.png" width="260" alt="托盘快控面板" /> |
+窄屏布局仅在非桌面模式、浏览器视口小于 640 px 时启用。桌面客户端始终保留侧边栏布局。
 
-| 手机端 WebUI 首页（窄屏自适应） | 手机端「关于」与版本信息 |
-|---|---|
-| <img src="../assets/screenshots/mobile-overview.png" width="260" alt="手机端 WebUI 首页" /> | <img src="../assets/screenshots/mobile-about.png" width="260" alt="手机端关于页" /> |
+<details>
+<summary>维护者复拍说明</summary>
 
-> 移动端自适应布局仅在非桌面模式的窄屏浏览器（`< 640px`）下启用，桌面端 `ipgw-gui` 始终保持标准桌面侧边栏布局。
+在 `web` 中构建生产前端，参照 [Playwright 离线测试夹具](../../web/e2e/fixture.mjs) 拦截 API、事件流和外部请求。使用独立浏览器上下文，固定中文、上海时区、示例时间和同一套合成数据。模拟公开版的界面和内核版本，关闭启动演示、提示和版本弹窗。禁止连接真实账号。
 
-在手机端，底部导航切换「状态」「配置」「系统」三组。在正文左滑切到本组下一个页签，右滑切到上一个，首尾停住。顶部页签也可直接点按。表单和可横向滚动的区域保留原有操作。系统开启「减少动态效果」时，横滑切页直接完成。
+Edge 视口采用桌面 1328 × 728、托盘 332 × 360、手机 390 × 844，像素比均为 2。首页各拍一张浅色和深色，其余用浅色。热力图要显示完整 12 个月。等待字体、图表和筛选栏稳定，确认没有个人路径或认证信息，再导出 PNG。
+
+</details>
 
 ## 一键安装（GUI / WebUI）
 
-桌面端与 WebUI 共用独立的 `ui-v*` 版本线。当前发布版为 [`ui-v0.1.16-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.16-beta)。下一公开版本计划为 `ui-v0.2.0-beta`，当前[内部验证版](../upgrade/internal-versions.md)内置 `v1.9.5`。
+桌面端与 WebUI 共用 `ui-v*` 版本线。请从 [GitHub Releases](https://github.com/UnbalancedCat/ipgw-meta/releases) 选择所需版本。`ui-v0.2.0-beta` 内置 `v1.9.5` 内核，升级前请查看[选包、校验和兼容性提醒](../operations/ui-install.md)。
 
 设置页只检查 `ui-v*` 客户端更新。内核版本来自当前构建。自行构建时显示「源码构建」，有 Git 构建信息时附前 12 位提交号。
 
@@ -90,6 +102,8 @@ WebUI 保存未锁定的安全项时先写入 YAML，再立即应用。手动编
 
 ## NAS / Docker & Docker Compose 部署
 
+直接运行 `ipgw-web` 时 `--keepalive` 默认为关闭。仓库的 Compose 示例和下方 `docker run` 命令显式开启自动重连。首次只需查看状态时可省略该参数。若已有保存的规则，需在「自动重连」中查看并管理它们。
+
 ### Docker Compose（推荐）
 
 仓库根目录已提供 [`docker-compose.yml`](../../docker-compose.yml) 与 [`.env.example`](../../.env.example)，Docker Hub 精简说明见 [`docs/dockerhub.md`](../dockerhub.md)：
@@ -101,7 +115,7 @@ docker compose up -d
 ```
 
 **镜像标签与升级**：
-- 预发布阶段默认使用浮动标签 `beta`（自动指向最新 `ui-v*` 预发布版本；发布正式版时不会更新 `beta`）；正式版发布后可切换为 `latest` / `X.Y`，或锁定具体版本（如已发布的 `0.1.16-beta`）。
+- 预发布阶段默认使用浮动标签 `beta`（自动指向最新 `ui-v*` 预发布版本；发布正式版时不会更新 `beta`）；正式版发布后可切换为 `latest` / `X.Y`，或锁定镜像仓库中已有的具体版本（如 `0.2.0-beta`）。
 - Docker 不会自动替换本地缓存的浮动标签，升级时执行：
   ```bash
   docker compose pull && docker compose up -d
@@ -247,7 +261,9 @@ Windows 桌面静默读取最多等待 5 秒。只有钥匙串暂时不可用时
 
 ## 套餐与账单
 
-进入页面先读取服务端本机数据。首次使用时点「刷新近期记录」或「拉取全部历史」，选择范围，核对配置和 CAS 密码来源后确认。Gateway Key 无法查询自助服务。扫码拉取仍用于总览和设备。切换标签、年份、图形、页长或本地筛选都不触发校园网认证。
+流量按十进制显示，1 GB 等于 1,000,000,000 字节。旧版显示的数值可能不同，原始字节数不变。
+
+进入页面先读取服务端本机数据。首次使用时点「刷新近期记录」或「拉取全部历史」，选择范围，核对配置和 CAS 密码来源后确认。IPGW Key 无法查询自助服务。扫码拉取仍用于总览和设备。切换标签、年份、图形、页长或本地筛选都不触发校园网认证。
 
 - **刷新近期记录**从第 1 页开始合并，连续两页都已知且顺序可信时停止，每个分页类别最多读取 5 页。大量新增记录可用「拉取全部历史」补齐。找不到的旧记录继续保留。
 - **拉取全部历史**按页读取官网仍可见的记录。每页 10 条，逐页提交。短页、空页或重复整页时停止。中断后可再次拉取，已保存且未完成的进度会核对首页和断点页，内容变化时从前面重新合并。官网不提供的数据无法还原。拉取可能重新取回清空过的记录。
@@ -270,6 +286,8 @@ Windows 桌面静默读取最多等待 5 秒。只有钥匙串暂时不可用时
 - 「明细小计」按下线日汇总整段会话，受跨日、正在使用的连接和官网明细范围影响。「快照估算」只计算同日同来源的有效增量。周和月累计按所选读数计算，混用官方和其他来源时标注「含小计或估算」。
 
 所有网络流量显示使用十进制单位，1 GB 等于 1,000,000,000 字节。
+
+<a id="账单与历史"></a>
 
 ### 设置与安全 → 账单与历史
 

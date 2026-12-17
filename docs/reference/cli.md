@@ -1,9 +1,21 @@
 ---
 plan_id: IPGW-META-V1
-revision: 2026-08-28-r2
+revision: 2026-12-18
 ---
 
 # CLI 参考
+
+本文以 `v1.9.5` 为准。首次使用可先执行 `ipgw-meta status` 查询网关，或用 `ipgw-meta doctor` 做离线检查。`doctor --probe` 只增加一次匿名网关检查，不验证凭据。
+
+| 场景 | 命令 | 使用前确认 |
+|---|---|---|
+| 在终端扫码登录 | `ipgw-meta login --profile campus --method qr` | 已配置学号或工号，按需指定 `--qr-provider neu` 或 `wechat` |
+| 使用网关密钥 | `ipgw-meta login --profile campus --method key` | 该配置引用的是 [IPGW Key](https://ipgw.neu.edu.cn/ipgw-key/)，不能用它查询自助服务 |
+| 查询套餐 | `ipgw-meta account --profile campus` | 默认使用[统一身份认证密码](https://pass.neu.edu.cn/tpass/pwd) |
+| 在 SSH 中保活 | `ipgw-meta keepalive run --profile server --method password` | 已通过环境变量或受限文件配置 CAS 密码，见[无人值守手册](../runbooks/headless-auth.md) |
+| 换机 | `ipgw-meta profile import profiles.json` | 默认只预览，[重新绑定凭据后再提交](../operations/config-migration.md#profile-transfer) |
+
+命令中的 `campus` 和 `server` 是示例配置名。账号配置不自动识别凭据类型，运行前请确认所选方法。
 
 ## CLI-BINARY-001：三个入口
 

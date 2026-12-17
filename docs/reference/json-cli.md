@@ -1,6 +1,6 @@
 ---
 plan_id: IPGW-META-V1
-revision: 2026-08-28-r2
+revision: 2026-12-18
 ---
 
 # JSON CLI 参考
@@ -69,6 +69,17 @@ v1.8 起：
 - `logo [-s|--style pixel|shade|ascii|all]` 成功时返回 `data: {"style":"all","available_styles":["pixel","shade","ascii"]}`，其中 `style` 为显式选择的值，省略参数时从 `available_styles` 随机选择。所有样式的 JSON 输出均只包含这些数据，终端宽度与彩虹横幅规则仅适用于 [人类输出](cli.md#彩虹横幅与-logo)。
 
 ### v1.9 CLI 增量
+
+在 `v1.9.5` 中，`ipgw-meta --json doctor --probe` 用于单次匿名检查，`ipgw-meta --json profile import profiles.json` 只生成预览。脚本先判断退出码和 `ok`，再读取对应的可选字段。
+
+| 情况 | 退出码 | 判断依据 |
+|---|---|---|
+| 保活出口被占用或无法取得锁 | 2 | `error.code=config`，`error.details.lock_reason` 分别为 `busy`、`unavailable`。普通配置错误可没有此字段 |
+| 认证被拒绝 | 4 | `error.code=authentication`，如有 `error.details.help_id` 则按[业务帮助编号](go-sdk.md#v19-业务帮助编号)处理 |
+| 网关其他账号在线且拒绝换号 | 5 | `error.code=session_conflict`，不要自动重试换号 |
+| 用户取消前台保活 | 130 | `error.code=network` 且 `error.retryable=false`，不会因此注销 |
+
+可选字段缺失时保留原错误分类，不解析人类提示。
 
 既有 `schema_version: 1` 和错误码保持不变。
 

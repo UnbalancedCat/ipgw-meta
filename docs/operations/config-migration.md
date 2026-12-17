@@ -1,6 +1,6 @@
 ---
 plan_id: IPGW-META-V1
-revision: 2026-08-28-r2
+revision: 2026-12-18
 ---
 
 # 配置迁移操作手册
@@ -10,6 +10,8 @@ revision: 2026-08-28-r2
 新安装默认进入 `meta` 模式，原有安装保留已选模式。同机升级可继续使用原配置。跨机迁移请先预览，再为每个新增账号指定目标机的凭据来源。前台保活仅支持环境变量和受限文件，退出时保留校园网连接。
 
 密码或扫码后遇到被动短信挑战、设备验证时需要人工处理。自助服务扫码与短信的现网覆盖范围详见[认证能力矩阵](../compatibility/auth-capabilities.md)。前台保活的限制和退出码见 [CLI 参考](../reference/cli.md)。
+
+使用桌面端或 WebUI 时，在「账号配置」核对本机凭据用途，再分别确认自动重连和账单同步。配置交换文件不会携带这些授权，也不会迁移账单。历史需要在「设置与安全 → 账单与历史 → 管理数据」中另行导出 ZIP，并在目标端预览导入。详见[历史与同步设置](../reference/webui.md#账单与历史)。
 
 <a id="profile-transfer"></a>
 ## 跨机导入导出（v1.9）
@@ -24,7 +26,7 @@ ipgw-meta profile import campus.json
 ipgw-meta profile import campus.json --credential campus=env:IPGW_KEY --yes
 ```
 
-v1.9.4 支持选项与文件混排，例如 `profile import --skip-existing profiles.json --credential campus=prompt -y`。同一账号只能指定一次映射，不接受重复范围、缺值、多个文件或用于迁移的 `--bind-ip`。`--` 后只接受一个文件名，例如 `profile export --all -- -backup.json`。仍拒绝疑似明文密码参数，以 `-p` 开头的文件名请加 `./` 或 Windows 的 `.\` 前缀。
+v1.9.5 支持选项与文件混排，例如 `profile import --skip-existing profiles.json --credential campus=prompt -y`。同一账号只能指定一次映射，不接受重复范围、缺值、多个文件或用于迁移的 `--bind-ip`。`--` 后只接受一个文件名，例如 `profile export --all -- -backup.json`。仍拒绝疑似明文密码参数，以 `-p` 开头的文件名请加 `./` 或 Windows 的 `.\` 前缀。
 
 交换文件是上限 1 MiB 的独立 JSON 对象。`schema_version` 为整数 1，`profiles` 是非空数组，每项含 `name`、`username`，可选 `qr_provider` 和布尔 `default`。最多一个默认项。拒绝同名条目、重复键、未知字段、非法值和追加文档。它与旧配置迁移及 UI 备份格式各自独立。
 

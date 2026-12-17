@@ -1,12 +1,46 @@
 ---
 plan_id: IPGW-META-V1
-revision: 2026-08-28-r2
+revision: 2026-12-18
 ---
 
 # Go SDK 参考
 
 module：`github.com/UnbalancedCat/ipgw-meta`
 根包：`ipgw`
+
+### 只读查询示例
+
+以下示例适用于 `v1.9.5`。在已初始化的 Go 模块中运行 `go get github.com/UnbalancedCat/ipgw-meta@v1.9.5` 选定公开版本。示例只查询一次网关，不读取账号配置或打印身份信息。
+
+```go
+package main
+
+import (
+    "context"
+    "fmt"
+    "time"
+
+    ipgw "github.com/UnbalancedCat/ipgw-meta"
+)
+
+func main() {
+    client, err := ipgw.NewClient()
+    if err != nil {
+        fmt.Println("初始化失败", ipgw.CodeOf(err))
+        return
+    }
+    ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+    defer cancel()
+    state, err := client.Status(ctx)
+    if err != nil {
+        fmt.Println("查询失败", ipgw.CodeOf(err))
+        return
+    }
+    fmt.Println("网关会话状态", state.Session)
+}
+```
+
+网关状态与自助服务分开查询。读取每日流量需要自助服务认证，已有 `DashboardSession` 时可复用同一会话。业务拒绝按[帮助编号](#v19-业务帮助编号)处理。
 
 ## SDK-API-001：公开 façade
 

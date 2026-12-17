@@ -4,7 +4,7 @@
 
 ## 自动化门禁（CI）
 
-每个 PR 和 `main` 推送必须通过 `.github/workflows/ci.yml` 与 `.github/workflows/native-install.yml`：
+每个 PR 以及推送到 `cli-dev`、`main` 的提交都运行 `.github/workflows/ci.yml` 与 `.github/workflows/native-install.yml`。
 
 ```text
 go test ./...        (Linux / Windows / macOS)
@@ -16,17 +16,15 @@ make all             (六平台三入口交叉编译)
 native-install       (六平台原生安装与回滚覆盖：三平台完整套件 + 三平台 smoke)
 ```
 
-### v1.9.5 候选验收
+### 双版本发布顺序
 
-按[内部版本记录](../upgrade/internal-versions.md)区分本地验证包与公开版本。1.9.5 / 0.1.23-beta 是内部验证组合，内部包不创建发布标签。公开目标依次为 `v1.9.5` 与 `ui-v0.2.0-beta`，都从同一个通过审阅和验收的主线提交发布。先验证 CLI 归档和校验和，再进入 UI 发布。任何发布操作都需维护者单独确认。
+1. 复查[待办池](../upgrade/backlog.md)、[升级须知](ui-install.md#升级须知)和[联合验收清单](v1.9-cli-verification.md#6-联合发版必验项)。区分开发版、测试构建与正式标签。保留每项证据对应的提交和平台。
+2. 等待 `cli-dev` 的 CI 与原生安装通过，再创建到 `main` 的草稿 PR。涉及本轮 GUI、WebUI、镜像及 Docker Hub 说明的变动还需通过前端测试、跨平台打包、双架构构建、源码镜像检查及说明校验。PR 上的发布任务应跳过。
+3. 复核差异并转为可审阅状态。满足分支保护后压缩合并，保留开发分支。比对已验收分支与合并提交的 Git 文件树，核对 `main` 检查，以及说明文件变更时的 Docker Hub 同步结果。
+4. 在同一个通过验收的主线提交上，依次签名发布 CLI 和 UI。以 `v1.9.5` 与 `ui-v0.2.0-beta` 为例，先确认 CLI 标签 CI 和 Release 成功，再下载验证六个归档、内部清单、两个安装脚本及校验和。通过后才能推 UI 标签。
+5. 对照[选包表](ui-install.md#选包与校验)检查 UI 预发布标记、八个程序包、安装脚本、校验和与内置内核。回读 Windows 两个 EXE 的版本与图标、GUI 的 DPI 清单。核对 GHCR 和已启用的 Docker Hub 的精确版本、`beta` 与 `sha-<7位提交>`，确认双架构、内核版本、仓库说明及 `latest` 未变。
 
-按 [v1.9 CLI 换机验收清单](v1.9-cli-verification.md)记录测试提交号、适用环境和逐项结果。
-
-发布前复查[待办池](../upgrade/backlog.md)，在 Linux SSH 环境分别验证受限文件和环境变量托管的 Key / 密码保活。核对断网退避、恢复登录、其他账号在线时退出 5、Ctrl-C 不注销，以及与新版 UI 抢占同出口时退出 2。检查导入预览无写入、重新绑定后的单次登录及网关探测失败阶段。仅记录脱敏结果，未完成的现网项保持 `live_unverified`。同一候选提交须通过 [CLI 和 UI 联合验收](v1.9-cli-verification.md#6-联合发版必验项)。完成 PR 审阅、主线 CI 与原生安装矩阵后，先发布 `v1.9.5`，再发布 `ui-v0.2.0-beta`。复核 CLI 校验和、GUI 与独立 WebUI 包、Docker 双架构镜像和实际内核版本。旧 UI 不参与跨进程互斥。
-
-检查[升级须知](ui-install.md#升级须知)中的十进制换算、触发全部规则的请求体、历史默认关闭和共享实例可见范围。BL-022 已解除单项阻断，普通用户符号链接保护保留条件性补测。BL-049 沿用正常防护，任何新拦截都需停测复核。
-
-当前已发布 CLI [`v1.8.2`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.2) 与 UI [`ui-v0.1.16-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.16-beta)，本轮 UI 公开目标为 `ui-v0.2.0-beta`，当前内部验证使用协议内核 `v1.9.5`。本轮采用同一已验收提交。
+首次推送标签前，修复变更要重新接受相应检查。首次推送后只可重跑明确不会重复发布的临时失败检查。需要改代码、补换已公开资产或重复发布时停止后续步骤，保留标签和已有资产，向维护者报告。
 
 ## CLI / SDK 发布包
 
@@ -40,6 +38,8 @@ native-install       (六平台原生安装与回滚覆盖：三平台完整套�
 同时在 `release/` 根目录产出 `install.sh`、`install.ps1` 与顶层 `SHA256SUMS`。内外两份校验清单均对原始文件字节计算 SHA-256，摘要与文件名之间固定为两个空格，以兼容 Git Bash 与 Linux 构建环境。安装器在离线核验 SHA-256 后原子切换 `active` 指向，失败自动回滚。
 
 ## CLI / SDK 发布步骤
+
+下列为常规流程。对应版本的现网记录与验收安排见[联合清单](v1.9-cli-verification.md#release-195)。
 
 1. 确保变更已通过 PR 合入受保护的 `main`，且 CI 与原生安装检查全部通过。
 2. 维护者在校园网环境对拟发布提交复核有线和 Wi-Fi 的登录、查询、注销、网关 QR、Gateway Key、网关主动短信及 `:8800` 密码主路径。留存提交或构建、平台、网络、方法、时间、脱敏结果与身份匹配记录。记录格式可参考 [v1.3.0 历史现网验收清单](daytime-verification-checklist.md)。

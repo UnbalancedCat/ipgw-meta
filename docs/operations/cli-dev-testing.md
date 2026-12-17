@@ -1,5 +1,7 @@
 # cli-dev 异机构建与验收
 
+> 这里记录内部构建的验收方法。测试公开包请从[正式标签验收入口](v1.9-cli-verification.md#release-195)开始，按标签和校验和识别程序，避免混用分支构建。
+
 本轮验证 CLI / SDK 1.9.5 和 GUI / WebUI 0.1.23-beta。请用**包含收尾修复的同一候选提交**构建全部程序。上轮 Windows 实测基线为 `f00a82ff`，前两阶段按原提交单独对照。`3cc0bdcc` 上曾出现 Windows 配置写锁继承权限错误。v1.10 终端控制台在独立的 [tui-dev 分支](https://github.com/UnbalancedCat/ipgw-meta/blob/tui-dev/docs/operations/v1.10-tui-verification.md)，请使用另一目录构建。
 
 > **Windows 验收提醒**　早期完整 race 在构建临时分发器时受系统防护拦截。源机复测及[独立 Windows 复测](2026-12-17-windows-final-acceptance.md#同提交第三阶段补充证据)通过，原拦截原因仍未确定。请先看 [BL-049](../upgrade/backlog.md#bl-049-windows-防护拦截安装测试的临时分发器)，保留防护设置，不运行被拦截的文件。
