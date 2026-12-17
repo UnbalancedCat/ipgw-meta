@@ -52,6 +52,7 @@ v1.1 起：
 - `session.list` 成功时返回 `data: {"sessions": [{"id","ip","started_at","location"}]}`；
 - `account.summary` 成功时返回 `data: {"identity": {"username","name"}, "package": {"used_traffic_bytes","used_duration_seconds","package_cost","balance","overdue"}, "online_session_count", "observed_at"}`；
 - `session.kick` 全部成功时返回 `data: {"items": [...], "succeeded": N, "failed": 0}`；存在部分或全部失败时返回 `ok: false`（`error.code` 为首个失败的稳定错误码），并在 `error.details.kick` 中附带脱敏后的逐项结果 `{"items": [{"session_id","outcome","error"?}], "succeeded", "failed"}`，嵌套项错误同样经过固定模板脱敏。
+- `login --switch` 失败时，`protocol_changed` 可附 `error.details.protocol_part`。`gateway_logout` 表示注销响应解析失败，`cas_login` 表示 CAS 页面或密码响应解析失败，`gateway_activation` 表示网关激活响应解析失败，`gateway_status` 表示状态响应解析失败。未知阶段仍省略。错误响应不增加会话结果，实际在线状态要在同一出口单独查询。
 - `error.details.protocol_part` 扩展白名单包含 `gateway_key`、`dashboard_sso`、`dashboard_home`、`dashboard_kick` 与 `dashboard_log`。每日流量报告沿用 `dashboard_log`。
 - `authentication` 错误在识别到深澜业务失败或明确的 CAS 凭据拒绝时可在 `error.details.help_id` 返回固定白名单值（`SRUN-ARREARAGE-001`、`SRUN-RECONNECT-001`、`SRUN-DEVICE-LIMIT-001`、`CAS-CREDENTIALS-001`），绝不透传上游原始文本。
 

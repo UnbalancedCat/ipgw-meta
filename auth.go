@@ -36,10 +36,10 @@ func javascriptUTF16Length(value string) int {
 	return len(utf16.Encode([]rune(value)))
 }
 
-func detectAuthenticationChallenge(data []byte) (cas.Challenge, error) {
+func detectAuthenticationChallenge(data []byte, part string) (cas.Challenge, error) {
 	challenge, err := cas.DetectChallenge(data)
 	if err != nil {
-		return cas.ChallengeNone, newError(CodeProtocolChanged, "authentication challenge response is not recognized", false, err)
+		return cas.ChallengeNone, protocolError(part, "authentication challenge response is not recognized")
 	}
 	return challenge, nil
 }
@@ -140,7 +140,7 @@ func (c *Client) Login(ctx context.Context, request LoginRequest) (result LoginR
 	}
 	page, err := cas.ParsePage(baseURL, pageData)
 	if err != nil {
-		return LoginResult{}, wrapError(CodeProtocolChanged, "CAS login page could not be parsed", false, err)
+		return LoginResult{}, protocolError("cas_login", "CAS login page could not be parsed")
 	}
 	if page.Challenge != cas.ChallengeNone {
 		return LoginResult{}, c.challengeError(ctx, request.Method, page.Challenge)
@@ -173,7 +173,7 @@ func (c *Client) prepareCASPasswordSubmission(
 	lt, ltOK := singleFormValue(page.Hidden, "lt")
 	execution, executionOK := singleFormValue(page.Hidden, "execution")
 	if page.Action == nil || !ltOK || !executionOK {
-		return nil, nil, newError(CodeProtocolChanged, "CAS login form is missing required fields", false, nil)
+		return nil, nil, protocolError("cas_login", "CAS login form is missing required fields")
 	}
 	if err := validateSameHTTPSOrigin(page.Action, c.endpoints.casLogin); err != nil {
 		return nil, nil, err
@@ -285,7 +285,7 @@ func (c *Client) passwordLogin(ctx context.Context, client *http.Client, request
 		return LoginResult{}, err
 	}
 	if capture.ticket == "" {
-		challenge, challengeErr := detectAuthenticationChallenge(data)
+		challenge, challengeErr := detectAuthenticationChallenge(data, "cas_login")
 		if challengeErr != nil {
 			return LoginResult{}, challengeErr
 		}
@@ -294,12 +294,12 @@ func (c *Client) passwordLogin(ctx context.Context, client *http.Client, request
 		}
 		authenticationFailure, failureErr := cas.ClassifyAuthenticationFailure(data)
 		if failureErr != nil {
-			return LoginResult{}, newError(CodeProtocolChanged, "CAS authentication response is not recognized", false, failureErr)
+			return LoginResult{}, protocolError("cas_login", "CAS authentication response is not recognized")
 		}
 		if authenticationFailure != cas.NoFailure {
 			return LoginResult{}, casRejection(authenticationFailure)
 		}
-		return LoginResult{}, newError(CodeProtocolChanged, "CAS did not return a service ticket or a recognized challenge", false, nil)
+		return LoginResult{}, protocolError("cas_login", "CAS did not return a service ticket or a recognized challenge")
 	}
 	return c.finishActivation(ctx, postClient, request.Method, request.ExpectedUsername, acID, capture.ticket)
 }
@@ -644,7 +644,7 @@ func (c *Client) finishActivation(ctx context.Context, client *http.Client, meth
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return LoginResult{}, newError(CodeNetwork, "gateway activation returned an unexpected HTTP status", response.StatusCode >= 500, nil)
 	}
-	challenge, challengeErr := detectAuthenticationChallenge(data)
+	challenge, challengeErr := detectAuthenticationChallenge(data, "gateway_activation")
 	if challengeErr != nil {
 		return LoginResult{}, challengeErr
 	}
@@ -653,7 +653,7 @@ func (c *Client) finishActivation(ctx context.Context, client *http.Client, meth
 	}
 	success, reason, parseErr := srun.ParseActivationResult(data)
 	if parseErr != nil {
-		return LoginResult{}, newError(CodeProtocolChanged, "gateway activation response is not recognized", false, parseErr)
+		return LoginResult{}, protocolError("gateway_activation", "gateway activation response is not recognized")
 	}
 	if !success {
 		return LoginResult{}, srunAuthenticationError(reason, "gateway rejected activation")
@@ -709,7 +709,7 @@ func (c *Client) logoutOnline(ctx context.Context, client *http.Client, username
 	}
 	success, parseErr := srun.ParseLogoutSuccess(data)
 	if parseErr != nil {
-		return LogoutResult{}, newError(CodeProtocolChanged, "gateway logout response is not recognized", false, parseErr)
+		return LogoutResult{}, protocolError("gateway_logout", "gateway logout response is not recognized")
 	}
 	if !success {
 		return LogoutResult{}, newError(CodeAuthentication, "gateway rejected logout", false, nil)

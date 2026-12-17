@@ -275,6 +275,15 @@ func (r renderer) failureWithDetails(command string, err error, supplied wireErr
 			if details.HelpID != "" {
 				fmt.Fprintln(r.err, "帮助编号", details.HelpID)
 			}
+		} else if code == string(ipgw.CodeProtocolChanged) && (command == "login" || command == "logout") {
+			switch details.ProtocolPart {
+			case "gateway_logout":
+				fmt.Fprintln(r.err, "无法识别网关注销响应。请先用 ipgw-meta status 核对当前出口状态。")
+			case "cas_login":
+				fmt.Fprintln(r.err, "无法识别统一身份认证页面或响应，暂时无法判断凭据是否有效。")
+			case "gateway_activation":
+				fmt.Fprintln(r.err, "无法识别网关激活响应。请先用 ipgw-meta status 核对当前出口状态。")
+			}
 		} else if code == string(ipgw.CodeInteractionRequired) {
 			if command == "keepalive.run" {
 				fmt.Fprintln(r.err, "保活已退出。请先完成官方人工验证，再重新启动保活。")

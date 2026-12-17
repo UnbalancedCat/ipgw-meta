@@ -98,6 +98,7 @@ ipgw-meta
 - `ExpectedUsername` 必须来自显式参数或选定 profile，不得从在线状态反推目标账号。
 - 同账号已在线返回成功 `already_online`，且不读取凭据。
 - 异账号在线时，`login --switch` 或 profile 的 `logout-current` 策略允许先注销。否则采用默认 `refuse` 策略并返回退出码 `5`。只有注销及离线复核成功后才继续登录。
+- 换号失败后原会话可能已经断开，请先在同一出口用 `ipgw-meta status` 核对。明确认证拒绝返回 `4`，只有明确的 CAS 凭据拒绝才附 `CAS-CREDENTIALS-001`。响应无法识别返回 `6`，可通过已有 [JSON 字段](json-cli.md) `error.details.protocol_part` 区分注销、CAS、激活或状态解析失败。离线状态和退出码 `6` 均不能证明密码错误。
 - meta 不提供推荐的命令行密码参数。`ipgw-legacy -p` 只为 1.x 兼容保留，并必须警告 shell history 风险。
 - 非 TTY 或 JSON 模式遇到二维码、OTP 或设备验证时不呈现、不轮询，返回 `interaction_required` 和退出码 7。
 

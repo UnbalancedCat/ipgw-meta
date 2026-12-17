@@ -704,7 +704,7 @@ func (c *Client) authenticateDashboardCAS(
 			postFinalURL = postResp.Request.URL
 		}
 		if sameHTTPSOrigin(postFinalURL, c.endpoints.casLogin) {
-			challenge, challengeErr := detectAuthenticationChallenge(postData)
+			challenge, challengeErr := detectAuthenticationChallenge(postData, "cas_login")
 			if challengeErr != nil {
 				return challengeErr
 			}
