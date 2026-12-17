@@ -40,7 +40,7 @@ type historyTask struct {
 }
 type historyManager struct {
 	// Optional per-server admission primitive. Configured before scheduling.
-	acquire      func(context.Context, string, bool) (func(), error)
+	acquire      func(string) (func(), error)
 	backfills    map[string]string // account to grant revision, guarded by mu
 	mu           sync.Mutex
 	parent       context.Context
@@ -350,14 +350,14 @@ func (s *Server) enterHistory(id string) (func(), error) {
 	if s.bg == nil || s.bg.path == "" {
 		return func() {}, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancel()
+	// Opening and validating private files can be slow. Report a busy task
+	// only if another holder actually denied the nonblocking lock attempt.
 	acquire := s.history.acquire
 	if acquire == nil {
-		acquire = keepalive.AcquireAuthentication
+		acquire = keepalive.TryAcquireAuthentication
 	}
-	release, err := acquire(ctx, s.bg.path+".pull-"+digest(id)[:24], false)
-	if errors.Is(err, context.DeadlineExceeded) {
+	release, err := acquire(s.bg.path + ".pull-" + digest(id)[:24])
+	if errors.Is(err, keepalive.ErrBusy) {
 		return nil, errInProgress
 	}
 	if err != nil {

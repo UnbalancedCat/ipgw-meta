@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"github.com/UnbalancedCat/ipgw-meta/internal/keepalive"
 	"os"
 	"strings"
 	"testing"
@@ -12,7 +11,39 @@ import (
 
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
 	"github.com/UnbalancedCat/ipgw-meta/internal/app"
+	"github.com/UnbalancedCat/ipgw-meta/internal/keepalive"
 )
+
+func TestHistoryAdmissionSlowSetupAndContention(t *testing.T) {
+	s, _, g, req := historyDesktopFixture(t)
+	defer s.closeHistory()
+	s.history.acquire = func(path string) (func(), error) {
+		// Simulate slow lock setup before the first OS lock attempt.
+		time.Sleep(40 * time.Millisecond)
+		return keepalive.TryAcquireAuthentication(path)
+	}
+	release, err := s.enterHistory(req.Account)
+	if err != nil {
+		t.Fatalf("uncontended first attempt after slow setup: %v", err)
+	}
+	defer release()
+	s.history.acquire = nil // the next two calls use the production path
+	if second, err := s.enterHistory(req.Account); !errors.Is(err, errInProgress) {
+		if second != nil {
+			second()
+		}
+		t.Fatalf("expected contention while held, got %v", err)
+	}
+	release()
+	again, err := s.enterHistory(req.Account)
+	if err != nil {
+		t.Fatalf("lock did not become available: %v", err)
+	}
+	again()
+	if g.opened.Load() != 0 {
+		t.Fatal("admission initiated authentication")
+	}
+}
 
 func TestHistoryStartLockUnavailablePauseAndRetry(t *testing.T) {
 	s, _, g, req := historyDesktopFixture(t)
@@ -24,13 +55,13 @@ func TestHistoryStartLockUnavailablePauseAndRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	var attempts int
-	s.history.acquire = func(ctx context.Context, path string, priority bool) (func(), error) {
+	s.history.acquire = func(path string) (func(), error) {
 		attempts++
 		start := time.Now()
-		release, err := keepalive.AcquireAuthentication(ctx, path, priority)
+		release, err := keepalive.TryAcquireAuthentication(path)
 		reason := "ok"
-		if errors.Is(err, context.DeadlineExceeded) {
-			reason = "deadline"
+		if errors.Is(err, keepalive.ErrBusy) {
+			reason = "busy"
 		} else if err != nil {
 			reason = "unavailable"
 		}
@@ -85,22 +116,19 @@ func TestHistoryStartLockUnavailablePauseAndRetry(t *testing.T) {
 // Exercise the scheduler's two-second tick synchronously. A probe and the
 // actual acquisition can fail independently. Never depend on CPU load.
 func TestHistoryAdmissionTick(t *testing.T) {
-	for _, tc := range []string{"immediate", "probe-timeout", "start-timeout", "another-account", "revoked", "canceled", "unavailable"} {
+	for _, tc := range []string{"immediate", "probe-busy", "start-busy", "another-account", "revoked", "canceled", "unavailable"} {
 		t.Run(tc, func(t *testing.T) {
 			s, store, g, req := historyDesktopFixture(t)
 			defer s.closeHistory()
 			x := applyHistoryGrant(t, s, req, nil)
 			attempts := 0
-			s.history.acquire = func(ctx context.Context, _ string, _ bool) (func(), error) {
+			s.history.acquire = func(string) (func(), error) {
 				attempts++
-				if _, ok := ctx.Deadline(); !ok {
-					t.Fatal("unbounded admission")
-				}
 				if tc == "unavailable" {
 					return nil, os.ErrPermission
 				}
-				if (attempts == 1 && tc == "probe-timeout") || (attempts == 2 && tc != "immediate" && tc != "probe-timeout") {
-					return nil, context.DeadlineExceeded
+				if (attempts == 1 && tc == "probe-busy") || (attempts == 2 && tc != "immediate" && tc != "probe-busy") {
+					return nil, keepalive.ErrBusy
 				}
 				return func() {}, nil
 			}

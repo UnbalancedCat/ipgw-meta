@@ -14,6 +14,16 @@ import (
 // admission lock while queuing; a normal waiter yields between attempts.
 // The caller provides a private per-source path containing only digests.
 func AcquireAuthentication(ctx context.Context, path string, priority bool) (func(), error) {
+	return acquireAuthentication(ctx, path, priority, true)
+}
+
+// TryAcquireAuthentication makes one nonblocking attempt using the same
+// private files as a normal waiter. Slow file setup does not imply contention.
+func TryAcquireAuthentication(path string) (func(), error) {
+	return acquireAuthentication(context.Background(), path, false, false)
+}
+
+func acquireAuthentication(ctx context.Context, path string, priority, wait bool) (func(), error) {
 	admission, err := config.OpenPrivateLockFile(path + ".queue")
 	if err != nil {
 		return nil, err
@@ -29,8 +39,11 @@ func AcquireAuthentication(ctx context.Context, path string, priority bool) (fun
 			active.Close()
 		}
 	}()
-	tick := time.NewTicker(30 * time.Millisecond)
-	defer tick.Stop()
+	var tick *time.Ticker
+	if wait {
+		tick = time.NewTicker(30 * time.Millisecond)
+		defer tick.Stop()
+	}
 	admitted := false
 	for {
 		if err = ctx.Err(); err != nil {
@@ -53,7 +66,7 @@ func AcquireAuthentication(ctx context.Context, path string, priority bool) (fun
 				admitted = false
 			}
 		}
-		if !errors.Is(err, ErrBusy) {
+		if !wait || !errors.Is(err, ErrBusy) {
 			return nil, err
 		}
 		select {

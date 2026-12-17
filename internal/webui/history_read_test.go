@@ -2,7 +2,6 @@ package webui
 
 import (
 	"bytes"
-	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -103,7 +102,7 @@ func TestScopedHistoryReads(t *testing.T) {
 	const window = "local-test-window-001"
 	user := store.cfg.Profiles["campus"].Username
 	id := accountKey(user)
-	s.history.acquire = func(context.Context, string, bool) (func(), error) {
+	s.history.acquire = func(string) (func(), error) {
 		t.Fatal("read attempted job admission")
 		return nil, nil
 	}
