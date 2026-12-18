@@ -39,4 +39,5 @@
 - [v1.9 CLI 换机验收清单](operations/v1.9-cli-verification.md)
 - Windows 实机报告 · [第一阶段 `9b655645`](operations/2026-12-17-windows-acceptance.md) · [第二阶段 `56ede555`](operations/2026-12-17-windows-phase2-acceptance.md) · [本机最终验收 `f00a82ff` 与 W06 方案](operations/2026-12-17-windows-final-acceptance.md)
 - [BL-022 跨权限锁复用补测与发布建议（2026-12-18）](operations/2026-12-18-windows-bl022-acceptance.md)
+- [BL-054 日期选择器紧凑布局、智能定位与复验标准（待实现）](operations/2026-12-18-bl054-date-picker.md)
 - [校园网现网验收清单（`v1.3.0` 历史清单）](operations/daytime-verification-checklist.md)
