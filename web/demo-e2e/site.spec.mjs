@@ -1,5 +1,7 @@
+import { stripVTControlCharacters } from "node:util";
 import { test as base, expect } from "@playwright/test";
 import downloads from "../../site/src/download-versions.json" with { type: "json" };
+import banners from "../../site/src/components/simulator/cliBanner.generated.json" with { type: "json" };
 
 const test = base.extend({
   site: async ({ page, baseURL }, use) => {
@@ -54,11 +56,21 @@ async function checkCover(page) {
   await expect(page.locator(".intro p")).toHaveText("一键连接东北大学校园网，断线自动重连");
   await expect(page.locator(".intro .project-note")).toHaveText("东北大学校园网非官方开源客户端");
   await expect(page.locator(".intro .project-note")).toBeInViewport({ ratio: 1 });
+  const { width, height } = page.viewportSize();
+  const copySize = width <= 715 || (width < 1024 && height <= 560) ? "14px" : "16px";
+  const sizes = await page.locator(".intro p, .intro .project-note, .intro .actions a, .intro .platform-link")
+    .evaluateAll(items => items.map(el => getComputedStyle(el).fontSize));
+  expect(sizes, `cover typography at ${width}×${height}`).toEqual([
+    width >= 1024 ? "24px" : copySize, copySize, copySize, copySize, copySize,
+  ]);
   await expect(brand).toHaveCSS("font-size", await heading.evaluate(el => getComputedStyle(el).fontSize));
   await expect(heading).toHaveCSS("opacity", "1");
   await expect(heading).toBeInViewport({ ratio: 1 });
   await expect(page.locator(".intro .actions")).toBeInViewport({ ratio: 1 });
+  await expect(page.locator(".intro .platform-link")).toBeInViewport({ ratio: 1 });
   await expect(page.locator(".scroll-cue")).toBeInViewport({ ratio: 1 });
+  const platforms = await page.locator(".intro .platform-link").boundingBox();
+  expect(platforms.y + platforms.height).toBeLessThan((await page.locator(".scroll-cue").boundingBox()).y);
   const hero = await page.locator(".hero").boundingBox();
   expect(Math.abs(hero.y + hero.height - page.viewportSize().height)).toBeLessThan(2);
   expect((await page.locator("#demo").boundingBox()).y).toBeGreaterThanOrEqual(page.viewportSize().height - 1);
@@ -1148,6 +1160,104 @@ test("xterm renders the startup logo and accepts typed styles and JSON", async (
   await expect(output).not.toContainText("▓▓");
 });
 
+const bannerRows = (style, layout) => banners[downloads.cli][style].layouts[layout].rows
+  .map(row => stripVTControlCharacters(row).trimEnd());
+const terminalRows = async output => (await output.locator("[aria-posinset]").allTextContents())
+  .map(row => row.trimEnd()).filter(Boolean);
+
+test("terminal refits its startup banner after a hidden resize without replaying commands", async ({ page, site }) => {
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await scrollToDemo(page);
+  await button(page, "命令行").click();
+  const terminal = page.locator(".terminal-window");
+  const output = terminal.locator(".xterm-accessibility-tree");
+  const input = terminal.locator("textarea");
+  await expect(output).toContainText("Username");
+  const style = (await output.textContent()).match(/ipgw-meta logo --style (pixel|shade|ascii)/)[1];
+  const requests = await site.locator("main").evaluateHandle(main => {
+    const commands = [];
+    main.ownerDocument.defaultView.addEventListener("message", ({ data }) => {
+      if (data?.type === "ipgw-demo:cli") commands.push(data.command);
+    });
+    return commands;
+  });
+  const check = async layout => {
+    await expect.poll(async () => {
+      const rows = await terminalRows(output);
+      return rows.slice(0, rows.findIndex(row => row.includes("ipgw-meta status")));
+    }).toEqual(["❯ ipgw-meta logo --style " + style, ...bannerRows(style, layout)]);
+  };
+  await check(2);
+  await button(terminal, "status").click();
+  await expect(output).toContainText(/Username[\s\S]*Username/);
+  await button(terminal, "--json").click();
+  await input.pressSequentially("sttus");
+  await input.press("Home");
+  await input.press("ArrowRight");
+  await input.press("ArrowRight");
+  await button(page, "桌面").click();
+  await page.setViewportSize({ width: 390, height: 910 });
+  await button(page, "命令行").click();
+  await check(0);
+  await expect(output).toContainText(/Username[\s\S]*Username[\s\S]*sttus\s*$/);
+  await input.press("a");
+  await expect(output).toContainText(/❯ status\s*$/);
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await button(page, "命令行").click();
+  await check(2);
+  await expect(button(terminal, "--json")).toHaveAttribute("aria-pressed", "true");
+  await input.press("ArrowUp");
+  await expect(output).toContainText(/ipgw-meta status\s*$/);
+  await input.press("ArrowDown");
+  await expect(output).toContainText(/❯ status\s*$/);
+  expect(await requests.jsonValue()).toEqual(["status"]);
+  await input.press("Control+l");
+  await expect(output).not.toContainText("Username");
+  await page.setViewportSize({ width: 390, height: 910 });
+  await button(page, "命令行").click();
+  await expect.poll(() => terminalRows(output)).toEqual(["❯ status"]);
+});
+
+test("terminal reselects all three generated logo layouts in fullscreen and respects clear", async ({ page, site }) => {
+  await button(page, "命令行").click();
+  await button(page, "全屏体验").click();
+  const terminal = page.locator(".terminal-window");
+  const output = terminal.locator(".xterm-accessibility-tree");
+  const input = terminal.locator("textarea");
+  await expect(output).toContainText("Username");
+  await button(terminal, "清屏").click();
+  await input.pressSequentially("logo --style all");
+  await input.press("Enter");
+  await expect(output).toContainText("Style C");
+  // Use the actual terminal font and fullscreen margins, not an assumed desktop font.
+  const middle = await terminal.locator(".xterm-rows").evaluate(el => {
+    const ctx = document.createElement("canvas").getContext("2d");
+    const css = getComputedStyle(el);
+    ctx.font = css.fontSize + " " + css.fontFamily;
+    return Math.round(innerWidth - el.offsetWidth + 76 * ctx.measureText("W").width);
+  });
+  for (const [width, layout] of [[390, 0], [middle, 1], [1360, 2]]) {
+    await page.setViewportSize({ width, height: 1300 });
+    await button(page, "命令行").click();
+    const rows = ["pixel", "shade", "ascii"].flatMap(style =>
+      [stripVTControlCharacters(banners[downloads.cli][style].heading), ...bannerRows(style, layout)]);
+    // Only the headings may wrap at phone widths. Include all output to detect leftover artwork.
+    const expected = ["❯ logo --style all", ...rows, "❯"];
+    if (layout === 0) {
+      const compact = lines => lines.join("").replace(/\s+/g, "");
+      await expect.poll(async () => compact(await terminalRows(output))).toBe(compact(expected));
+    } else {
+      await expect.poll(() => terminalRows(output)).toEqual(expected);
+    }
+    await expect(output).not.toContainText("ipgw-meta status");
+  }
+  await button(terminal, "清屏").click();
+  await expect.poll(() => terminalRows(output)).toEqual(["❯"]);
+  await page.setViewportSize({ width: 390, height: 910 });
+  await button(page, "命令行").click();
+  await expect.poll(() => terminalRows(output)).toEqual(["❯"]);
+});
+
 test("terminal changes palette in place and keeps an editable command", async ({ page, site }) => {
   await page.setViewportSize({ width: 1920, height: 1000 });
   await scrollToDemo(page);
@@ -1251,6 +1361,30 @@ test("desktop, phone, tray and terminal share a synthetic session", async ({ pag
   await button(site, "密码登录").click();
   await expect(site.locator("body")).toContainText("演示不接收个人资料");
   await expect(site.locator('input[type="password"]:not([readonly])')).toHaveCount(0);
+});
+
+test("both demo calendars consume Escape before leaving the fullscreen showcase", async ({ page, site }) => {
+  for (const [name, client] of [["桌面", site], ["移动 WebUI", phone(page)]]) {
+    await button(page, name).click();
+    await button(page, "全屏体验").click();
+    await button(client, "套餐与账单").click();
+    await button(client, "结算账单").click();
+    const date = client.locator(".history-tools .date-choice");
+    await date.press("Enter");
+    const calendar = client.locator(".ip-calendar");
+    await expect(calendar.getByRole("group", { name: "快捷日期范围" }).getByRole("button"))
+      .toHaveText(["今天", "近 7 天", "近 30 天", "全部"]);
+    await expect(button(calendar, "确定")).toBeInViewport();
+    await button(calendar, "近 7 天").click();
+    await expect(button(calendar, "近 7 天")).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
+    await expect(calendar).toHaveCount(0);
+    await expect(date).toBeFocused();
+    await expect(date).toHaveText("全部日期");
+    await expect(button(page, "退出全屏")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(button(page, "全屏体验")).toBeFocused();
+  }
 });
 
 test("opening logs in either client keeps the surrounding page in place", async ({ page, site }) => {
