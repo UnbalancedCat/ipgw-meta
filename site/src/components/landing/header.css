@@ -167,6 +167,7 @@
 @media (max-width: 715px) {
   :root { --sl-nav-height: 3.6rem; --gutter: 4%; }
 }
+.home-nav button[data-open-modal][aria-busy="true"] { cursor: progress; opacity: .72; }
 .home-nav button[data-open-modal] :is(span,kbd) { display: none; }
 @media (min-width: 1160px), (min-width: 760px) and (max-width: 960px) {
   .home-nav button[data-open-modal] {

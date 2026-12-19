@@ -13,6 +13,24 @@ test.beforeEach(async ({ page, baseURL }) => {
   });
 });
 
+test("a search click before hydration opens the palette once the module loads", async ({ page }) => {
+  let resume;
+  const delayed = new Promise(resolve => { resume = resolve; });
+  await page.route(/\/Palette\.[^/]+\.js$/, async route => { await delayed; await route.continue(); });
+  await page.goto("/getting-started/cli/", { waitUntil: "domcontentloaded" });
+  try {
+    await trigger(page).click();
+    await expect(trigger(page)).toHaveAttribute("aria-busy", "true");
+    await expect(palette(page)).toBeHidden();
+  } finally { resume(); }
+  await expect(search(page)).toBeFocused();
+  await expect(trigger(page)).not.toHaveAttribute("aria-busy");
+  await page.keyboard.press("Escape");
+  await expect(palette(page)).toBeHidden();
+  await trigger(page).click();
+  await expect(search(page)).toBeFocused();
+});
+
 test("intent, cross-page highlight, FAQ expansion and a direct demo share a palette", async ({ page }) => {
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));

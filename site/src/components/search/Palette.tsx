@@ -62,9 +62,14 @@ export default function Palette() {
       if (dialog.current?.open) field.current?.focus();
       else show();
     }
+    button?.dispatchEvent(new Event('ipgw:palette-ready'));
     button?.addEventListener('click', show);
     document.addEventListener('keydown', shortcut);
     restoreHighlight();
+    if (button?.getAttribute('aria-busy') === 'true') {
+      button.removeAttribute('aria-busy');
+      show();
+    }
     return () => { button?.removeEventListener('click', show); document.removeEventListener('keydown', shortcut); };
   }, []);
   useEffect(() => {

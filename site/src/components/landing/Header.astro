@@ -90,6 +90,22 @@ const menus = [
       <button type="button" data-open-modal aria-label="搜索" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K">
         <Search size={18} /><span>搜索</span><kbd>Ctrl K</kbd>
       </button>
+      <script is:inline>
+        // The header can be usable before the search island has downloaded.
+        (() => {
+          const button = document.querySelector('[data-open-modal]');
+          const pending = new AbortController();
+          const options = { signal: pending.signal };
+          const queue = () => button.setAttribute('aria-busy', 'true');
+          const cancel = () => button.removeAttribute('aria-busy');
+          button.addEventListener('click', queue, options);
+          document.addEventListener('pointerdown', cancel, options);
+          document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' || event.key === 'Tab') cancel();
+          }, options);
+          button.addEventListener('ipgw:palette-ready', () => pending.abort(), { once: true });
+        })();
+      </script>
       <div hidden><ThemeSelect /></div>
       <button id="mode" type="button" aria-label="切换明暗主题" title="切换明暗主题"><Sun size={19}/><Moon size={19}/></button>
       <MotionToggle />
