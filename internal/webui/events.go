@@ -8,6 +8,8 @@ import (
 
 const (
 	EventStatus        = "status"
+	EventAutostart     = "autostart"
+	EventPreferences   = "preferences"
 	EventKeepAlive     = "keepalive"
 	EventQRPrompt      = "qr_prompt"
 	EventQRStatus      = "qr_status"

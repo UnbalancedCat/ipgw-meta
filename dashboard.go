@@ -480,12 +480,19 @@ func (s *DashboardSession) fetchLogPageLocked(ctx context.Context, path string, 
 	query.Set("page", strconv.Itoa(page))
 	query.Set("per-page", dashboardLogPerPage)
 	target.RawQuery = query.Encode()
+	return s.fetchReportLocked(ctx, target)
+}
 
+func (s *DashboardSession) fetchReportLocked(ctx context.Context, target *url.URL) ([]byte, error) {
 	authRedirect := false
 	httpClient := s.client.newHTTPClient(s.client.dashboardHomeRedirectPolicy(&authRedirect))
 	httpClient.Jar = s.jar
 
-	data, _, err := s.client.doDashboardRequest(ctx, httpClient, http.MethodGet, target, nil, "", htmlResponseLimit, "dashboard_log")
+	data, resp, err := s.client.doDashboardRequest(ctx, httpClient, http.MethodGet, target, nil, "", htmlResponseLimit, "dashboard_log")
+	if resp != nil && resp.StatusCode == http.StatusTooManyRequests {
+		delay := dashboardRetryDelay(resp.Header.Get("Retry-After"), s.client.now())
+		return nil, &Error{Code: CodeNetwork, Message: "dashboard page rate limited", Retryable: true, Cause: dashboardThrottle(delay)}
+	}
 	if authRedirect {
 		return nil, newError(CodeAuthentication, "dashboard session requires authentication", false, nil)
 	}
@@ -513,6 +520,10 @@ func (s *DashboardSession) snapshotLocked(ctx context.Context) (*dashboard.HomeS
 }
 
 func (s *DashboardSession) fetchHomeLocked(ctx context.Context) (*dashboard.HomeSnapshot, error) {
+	invalidate := func() {
+		s.cached = nil
+		s.cachedAt = time.Time{}
+	}
 	homeURL := s.client.dashboardURL(dashboardHomePath)
 	authRedirect := false
 	httpClient := s.client.newHTTPClient(s.client.dashboardHomeRedirectPolicy(&authRedirect))
@@ -520,19 +531,23 @@ func (s *DashboardSession) fetchHomeLocked(ctx context.Context) (*dashboard.Home
 
 	data, _, err := s.client.doDashboardRequest(ctx, httpClient, http.MethodGet, homeURL, nil, "", htmlResponseLimit, "dashboard_home")
 	if authRedirect {
+		invalidate()
 		return nil, newError(CodeAuthentication, "dashboard session requires authentication", false, nil)
 	}
 	if err != nil {
+		invalidate()
 		return nil, err
 	}
 	snapshot, parseErr := dashboard.ParseHome(data)
 	if parseErr != nil {
+		invalidate()
 		if errors.Is(parseErr, dashboard.ErrAuthRequired) {
 			return nil, newError(CodeAuthentication, "dashboard session requires authentication", false, nil)
 		}
 		return nil, protocolError("dashboard_home", "dashboard home page format is not recognized")
 	}
 	if snapshot.Basic.Username != s.expectedUsername {
+		invalidate()
 		mismatch := newError(CodeAuthentication, "dashboard authenticated a different account", false, nil)
 		mismatch.Details.ExpectedUser = s.expectedUsername
 		mismatch.Details.ActualUser = snapshot.Basic.Username
@@ -551,18 +566,12 @@ func (s *DashboardSession) kickIDsLocked(ctx context.Context, ids []string) (Ses
 	for _, sid := range ids {
 		if err := ctx.Err(); err != nil {
 			cancelErr := wrapError(CodeNetwork, "session kick was canceled", true, err)
-			if firstErr == nil {
-				firstErr = cancelErr
-			}
-			return result, firstErr
+			return result, cancelErr
 		}
 		err := s.kickOneLocked(ctx, sid)
 		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				if firstErr == nil {
-					firstErr = err
-				}
-				return result, firstErr
+				return result, err
 			}
 			itemErr := toPublicError(err)
 			result.Items = append(result.Items, SessionKickItem{
@@ -695,19 +704,19 @@ func (c *Client) authenticateDashboardCAS(
 			postFinalURL = postResp.Request.URL
 		}
 		if sameHTTPSOrigin(postFinalURL, c.endpoints.casLogin) {
-			challenge, challengeErr := detectAuthenticationChallenge(postData)
+			challenge, challengeErr := detectAuthenticationChallenge(postData, "cas_login")
 			if challengeErr != nil {
 				return challengeErr
 			}
 			if challenge != cas.ChallengeNone {
 				return c.challengeErrorFor(ctx, "dashboard", request.Method, challenge)
 			}
-			authFailure, failureErr := cas.DetectAuthenticationFailure(postData)
+			authFailure, failureErr := cas.ClassifyAuthenticationFailure(postData)
 			if failureErr != nil {
 				return protocolError("cas_login", "CAS authentication response is not recognized")
 			}
-			if authFailure {
-				return newError(CodeAuthentication, "CAS rejected the supplied credentials", false, nil)
+			if authFailure != cas.NoFailure {
+				return casRejection(authFailure)
 			}
 			return protocolError("cas_login", "CAS did not complete dashboard single sign-on")
 		}
@@ -1135,4 +1144,31 @@ func toPublicError(err error) *Error {
 		return &cloned
 	}
 	return newError(CodeOf(err), "operation failed", false, err)
+}
+
+// Limit hints are normalized at the protocol boundary. Never include the
+// server's header or response text in an error returned to callers.
+type dashboardThrottle time.Duration
+
+func (d dashboardThrottle) Error() string             { return "dashboard page rate limited" }
+func (d dashboardThrottle) RetryAfter() time.Duration { return time.Duration(d) }
+func dashboardRetryDelay(value string, now time.Time) time.Duration {
+	const limit = 24 * time.Hour
+	value = strings.TrimSpace(value)
+	if value != "" && value[0] >= '0' && value[0] <= '9' {
+		// Saturate while parsing, but still check every digit for malformed input.
+		var delay time.Duration
+		for _, c := range value {
+			if c < '0' || c > '9' {
+				return time.Minute
+			}
+			delay = min(limit, delay*10+time.Duration(c-'0')*time.Second)
+		}
+		if delay > 0 {
+			return delay
+		}
+	} else if t, err := http.ParseTime(value); err == nil && t.After(now) {
+		return min(limit, t.Sub(now))
+	}
+	return time.Minute
 }

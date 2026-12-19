@@ -1,0 +1,74 @@
+name: 问题反馈（Bug Report）
+description: 反馈桌面客户端（GUI）、WebUI / Docker、命令行（CLI）或 Go SDK 的异常与缺陷
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请先确认已在最新 `ui-v*` / `v1.x` 版本复现。
+        **安全提示**：请勿粘贴校园网密码、手机号、短信验证码、Admin Token、Cookie、CAS ticket 或带查询参数的认证链接。
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: 使用形态
+      options:
+        - 桌面客户端（ipgw-gui）
+        - 无头 WebUI（ipgw-web 二进制）
+        - WebUI Docker（NAS / 软路由 / 服务器）
+        - 命令行客户端（ipgw / ipgw-meta / ipgw-legacy）
+        - Go SDK
+        - 一键安装 / 卸载脚本
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 运行环境
+      options:
+        - Windows (amd64)
+        - macOS (Apple Silicon / arm64)
+        - macOS (Intel / amd64)
+        - Linux (amd64 / arm64)
+        - Docker（极空间 / 群晖 / 飞牛 / 软路由等）
+        - 手机浏览器访问 WebUI（iOS / HarmonyOS / Android）
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 版本号
+      description: 桌面端 / WebUI 可在「设置与安全 / 关于」查看，CLI 可运行 `ipgw-meta version`
+      placeholder: 例如 ui-v0.1.9-beta / v1.7.1
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题现象与复现步骤
+      description: 请清晰描述你的操作步骤、实际结果与预期结果（可附打码后的界面截图）
+      placeholder: |
+        1. 打开 ...
+        2. 点击 / 执行 ...
+        3. 出现报错 / 异常现象 ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 脱敏诊断信息或日志（可选）
+      description: 推荐直接粘贴 WebUI「设置与安全 → 复制诊断信息」的输出，或脱敏后的终端报错
+      render: text
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 隐私与脱敏确认
+      options:
+        - label: 我已确认本 Issue 文本与截图中不包含密码、手机号、验证码、Admin Token、Cookie 或 CAS ticket
+          required: true

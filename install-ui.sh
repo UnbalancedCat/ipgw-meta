@@ -5,10 +5,15 @@ umask 022
 REPO="UnbalancedCat/ipgw-meta"
 COMPONENT="gui"
 VERSION="${IPGW_UI_VERSION:-}"
+BIN_DIR_EXPLICIT=0
+if [[ -n "${IPGW_UI_BIN_DIR:-}" ]]; then
+  BIN_DIR_EXPLICIT=1
+fi
 BIN_DIR="${IPGW_UI_BIN_DIR:-$HOME/.local/bin}"
 APP_DIR="${IPGW_UI_APP_DIR:-$HOME/Applications}"
 UNINSTALL=0
 PURGE_UI_DATA=0
+INSTALLED_BIN=0
 
 usage() {
   cat <<'EOF'
@@ -30,22 +35,34 @@ Options:
 EOF
 }
 
+require_arg() {
+  if (($# < 2)) || [[ -z "${2:-}" ]]; then
+    echo "Option $1 requires a value" >&2
+    exit 2
+  fi
+}
+
 while (($# > 0)); do
   case "$1" in
     --component)
-      COMPONENT="${2:-}"
+      require_arg "$@"
+      COMPONENT="$2"
       shift 2
       ;;
     --version)
-      VERSION="${2:-}"
+      require_arg "$@"
+      VERSION="$2"
       shift 2
       ;;
     --bin-dir)
-      BIN_DIR="${2:-}"
+      require_arg "$@"
+      BIN_DIR="$2"
+      BIN_DIR_EXPLICIT=1
       shift 2
       ;;
     --app-dir)
-      APP_DIR="${2:-}"
+      require_arg "$@"
+      APP_DIR="$2"
       shift 2
       ;;
     --uninstall)
@@ -87,6 +104,18 @@ case "$OS_RAW" in
     ;;
 esac
 
+run_privileged() {
+  if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+    "$@"
+  elif command -v sudo >/dev/null 2>&1; then
+    sudo "$@"
+  else
+    echo "Root privileges (or sudo) are required to run: $*" >&2
+    echo "Re-run as root, install sudo, or pass --bin-dir ~/.local/bin to use the user-level tarball." >&2
+    exit 1
+  fi
+}
+
 if ((UNINSTALL == 1)); then
   echo "Uninstalling IPGW-Meta UI (component: ${COMPONENT})..."
   if [[ "$COMPONENT" == "gui" || "$COMPONENT" == "all" ]]; then
@@ -96,11 +125,20 @@ if ((UNINSTALL == 1)); then
       rm -f "$HOME/Library/LaunchAgents/io.github.unbalancedcat.ipgw-meta.plist"
       echo "Removed ${APP_DIR}/IPGW-Meta.app and LaunchAgent."
     else
+      DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+      CFG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+      if command -v dpkg >/dev/null 2>&1 && dpkg -s ipgw-gui >/dev/null 2>&1; then
+        run_privileged env DEBIAN_FRONTEND=noninteractive apt-get remove -y ipgw-gui
+        echo "Removed ipgw-gui Debian package."
+      fi
       rm -f "${BIN_DIR}/ipgw-gui" "${BIN_DIR}/ipgw-gui.old"
-      rm -f "$HOME/.local/share/applications/ipgw-meta.desktop"
-      rm -f "$HOME/.local/share/icons/hicolor/256x256/apps/ipgw-meta.png"
-      rm -f "$HOME/.config/autostart/ipgw-meta.desktop"
-      echo "Removed ${BIN_DIR}/ipgw-gui, desktop entry, icon, and autostart."
+      rm -f "${DATA_HOME}/applications/ipgw-meta.desktop"
+      rm -f "${DATA_HOME}/icons/hicolor/256x256/apps/ipgw-meta.png"
+      rm -f "${CFG_HOME}/autostart/ipgw-meta.desktop"
+      if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database "${DATA_HOME}/applications" >/dev/null 2>&1 || true
+      fi
+      echo "Removed user-level ipgw-gui files, desktop entry, icon, and autostart."
     fi
   fi
   if [[ "$COMPONENT" == "web" || "$COMPONENT" == "all" ]]; then
@@ -145,7 +183,8 @@ if [[ -z "$VERSION" ]]; then
   RELEASES_JSON="$(curl -fsSL --proto '=https' --tlsv1.2 \
     -H "Accept: application/vnd.github+json" \
     "https://api.github.com/repos/${REPO}/releases?per_page=30")"
-  VERSION="$(printf '%s' "$RELEASES_JSON" | grep -Eo '"tag_name"[[:space:]]*:[[:space:]]*"ui-v[^"]+"' | head -n 1 | sed -E 's/.*"([^"]+)"/\1/')"
+  # Avoid `head -n 1` closing the pipe early under `set -o pipefail` (SIGPIPE 141 on large JSON).
+  VERSION="$(printf '%s\n' "$RELEASES_JSON" | grep -Eo '"tag_name"[[:space:]]*:[[:space:]]*"ui-v[^"]+"' | sed -E 's/.*"([^"]+)"/\1/' | sed -n '1p' || true)"
   if [[ -z "$VERSION" ]]; then
     echo "Failed to resolve latest ui-v* release. Pass --version explicitly." >&2
     exit 1
@@ -158,7 +197,7 @@ if [[ ! "$VERSION" =~ ^ui-v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.]+)?$ ]]; then
 fi
 
 BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
-TMP_DIR="$(mktemp -d)"
+TMP_DIR="$(mktemp -d 2>/dev/null || mktemp -d -t ipgw-ui)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 echo "Downloading SHA256SUMS for ${VERSION}..."
@@ -173,6 +212,11 @@ sha256_file() {
     echo "Neither sha256sum nor shasum found" >&2
     exit 2
   fi
+}
+
+has_checksum_asset() {
+  local archive="$1"
+  [[ -n "$(awk -v f="$archive" '$2 == f || $2 == "*" f {print $1; exit}' "${TMP_DIR}/SHA256SUMS")" ]]
 }
 
 download_and_verify() {
@@ -207,31 +251,99 @@ install_gui() {
     fi
     local archive="ipgw-gui-darwin-arm64.zip"
     download_and_verify "$archive"
+    pkill -x ipgw-gui >/dev/null 2>&1 || true
     mkdir -p "$TMP_DIR/gui" "$APP_DIR"
     unzip -qo "${TMP_DIR}/${archive}" -d "$TMP_DIR/gui"
     rm -rf "${APP_DIR}/IPGW-Meta.app"
     mv "$TMP_DIR/gui/IPGW-Meta.app" "${APP_DIR}/IPGW-Meta.app"
+    if command -v xattr >/dev/null 2>&1; then
+      xattr -dr com.apple.quarantine "${APP_DIR}/IPGW-Meta.app" >/dev/null 2>&1 || true
+    fi
     echo "Installed IPGW-Meta.app to ${APP_DIR}/IPGW-Meta.app"
+    echo "Launch with: open \"${APP_DIR}/IPGW-Meta.app\""
   else
     if [[ "$GOARCH" != "amd64" ]]; then
       echo "Linux Desktop GUI prebuilt package currently targets amd64." >&2
       exit 1
     fi
-    local archive="ipgw-gui-linux-amd64.tar.gz"
-    download_and_verify "$archive"
-    mkdir -p "$TMP_DIR/gui" "$BIN_DIR" \
-      "$HOME/.local/share/applications" \
-      "$HOME/.local/share/icons/hicolor/256x256/apps"
-    tar -xzf "${TMP_DIR}/${archive}" -C "$TMP_DIR/gui"
-    install -m 0755 "$TMP_DIR/gui/ipgw-gui" "${BIN_DIR}/ipgw-gui"
-    if [[ -f "$TMP_DIR/gui/ipgw-meta.png" ]]; then
-      install -m 0644 "$TMP_DIR/gui/ipgw-meta.png" "$HOME/.local/share/icons/hicolor/256x256/apps/ipgw-meta.png"
+    local data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
+    local cfg_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+    local deb_archive="ipgw-gui-linux-amd64.deb"
+
+    if command -v dpkg >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1 && \
+       ((BIN_DIR_EXPLICIT == 0)) && has_checksum_asset "$deb_archive"; then
+      download_and_verify "$deb_archive"
+      pkill -x ipgw-gui >/dev/null 2>&1 || true
+      echo "Installing ${deb_archive} via apt-get (includes runtime dependencies & AppArmor profile)..."
+      run_privileged env DEBIAN_FRONTEND=noninteractive apt-get install -y "${TMP_DIR}/${deb_archive}"
+
+      # Remove stale user-level install/desktop entry that would shadow /usr/share/applications/ipgw-meta.desktop.
+      local cleaned_legacy=0
+      if [[ -e "${BIN_DIR}/ipgw-gui" || -e "${BIN_DIR}/ipgw-gui.old" ]]; then
+        rm -f "${BIN_DIR}/ipgw-gui" "${BIN_DIR}/ipgw-gui.old"
+        cleaned_legacy=1
+      fi
+      if [[ -e "${data_home}/applications/ipgw-meta.desktop" ]]; then
+        rm -f "${data_home}/applications/ipgw-meta.desktop"
+        cleaned_legacy=1
+      fi
+      if [[ -e "${data_home}/icons/hicolor/256x256/apps/ipgw-meta.png" ]]; then
+        rm -f "${data_home}/icons/hicolor/256x256/apps/ipgw-meta.png"
+        cleaned_legacy=1
+      fi
+      if ((cleaned_legacy == 1)); then
+        if command -v update-desktop-database >/dev/null 2>&1; then
+          update-desktop-database "${data_home}/applications" >/dev/null 2>&1 || true
+        fi
+        if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+          gtk-update-icon-cache -f -t "${data_home}/icons/hicolor" >/dev/null 2>&1 || true
+        fi
+        echo "Cleaned up legacy user-level ipgw-gui files & desktop entry so the system package is used."
+      fi
+
+      local autostart_file="${cfg_home}/autostart/ipgw-meta.desktop"
+      if [[ -f "$autostart_file" ]] && grep -Eq '^Exec=.*ipgw-gui' "$autostart_file" && \
+         ! grep -Eq '^Exec="?/usr/bin/ipgw-gui"?([[:space:]]|$)' "$autostart_file"; then
+        awk 'BEGIN{OFS="="} /^Exec=/{print "Exec", "\"/usr/bin/ipgw-gui\""; next} {print}' \
+          "$autostart_file" > "${TMP_DIR}/autostart.desktop"
+        install -m 0644 "${TMP_DIR}/autostart.desktop" "$autostart_file"
+        echo "Updated autostart entry ${autostart_file} to launch /usr/bin/ipgw-gui."
+      fi
+      echo "Installed ipgw-gui package to /usr/bin/ipgw-gui (with desktop entry, icon & AppArmor profile)."
+    else
+      local archive="ipgw-gui-linux-amd64.tar.gz"
+      download_and_verify "$archive"
+      pkill -x ipgw-gui >/dev/null 2>&1 || true
+      mkdir -p "$TMP_DIR/gui" "$BIN_DIR" \
+        "${data_home}/applications" \
+        "${data_home}/icons/hicolor/256x256/apps"
+      tar -xzf "${TMP_DIR}/${archive}" -C "$TMP_DIR/gui"
+      install -m 0755 "$TMP_DIR/gui/ipgw-gui" "${BIN_DIR}/ipgw-gui"
+      if [[ -f "$TMP_DIR/gui/ipgw-meta.png" ]]; then
+        install -m 0644 "$TMP_DIR/gui/ipgw-meta.png" "${data_home}/icons/hicolor/256x256/apps/ipgw-meta.png"
+      fi
+      if [[ -f "$TMP_DIR/gui/ipgw-meta.desktop" ]]; then
+        tr -d '\r' < "$TMP_DIR/gui/ipgw-meta.desktop" \
+          | awk -v exec_bin="${BIN_DIR}/ipgw-gui" 'BEGIN{OFS="="} /^Exec=/{print "Exec", exec_bin; next} {print}' \
+          > "${data_home}/applications/ipgw-meta.desktop"
+        chmod 0644 "${data_home}/applications/ipgw-meta.desktop"
+      fi
+      if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database "${data_home}/applications" >/dev/null 2>&1 || true
+      fi
+      if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+        gtk-update-icon-cache -f -t "${data_home}/icons/hicolor" >/dev/null 2>&1 || true
+      fi
+      INSTALLED_BIN=1
+      echo "Installed ipgw-gui to ${BIN_DIR}/ipgw-gui (with desktop entry & icon)"
+      if [[ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] && \
+         [[ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || true)" == "1" ]]; then
+        echo ""
+        echo "Warning: AppArmor unprivileged userns restriction is enabled on this system (Ubuntu 24.04+)." >&2
+        echo "User-level binaries under ${BIN_DIR} may fail to start WebKitGTK's bwrap sandbox." >&2
+        echo "Re-run install-ui.sh without --bin-dir to install the .deb package with an AppArmor profile." >&2
+      fi
     fi
-    if [[ -f "$TMP_DIR/gui/ipgw-meta.desktop" ]]; then
-      sed "s|^Exec=.*|Exec=${BIN_DIR}/ipgw-gui|" "$TMP_DIR/gui/ipgw-meta.desktop" \
-        > "$HOME/.local/share/applications/ipgw-meta.desktop"
-    fi
-    echo "Installed ipgw-gui to ${BIN_DIR}/ipgw-gui (with desktop entry & icon)"
   fi
 }
 
@@ -249,13 +361,16 @@ if [[ "$COMPONENT" == "gui" || "$COMPONENT" == "all" ]]; then
 fi
 if [[ "$COMPONENT" == "web" || "$COMPONENT" == "all" ]]; then
   install_web
+  INSTALLED_BIN=1
 fi
 
-case ":${PATH}:" in
-  *":${BIN_DIR}:"*) ;;
-  *)
-    echo ""
-    echo "Tip: add ${BIN_DIR} to your PATH to run installed commands directly:"
-    echo "  export PATH=\"${BIN_DIR}:\$PATH\""
-    ;;
-esac
+if ((INSTALLED_BIN == 1)); then
+  case ":${PATH}:" in
+    *":${BIN_DIR}:"*) ;;
+    *)
+      echo ""
+      echo "Tip: add ${BIN_DIR} to your PATH to run installed commands directly:"
+      echo "  export PATH=\"${BIN_DIR}:\$PATH\""
+      ;;
+  esac
+fi

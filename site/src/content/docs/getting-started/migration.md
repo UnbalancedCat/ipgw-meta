@@ -1,13 +1,40 @@
 ---
-title: 旧版迁移
-description: 从 neucn/ipgw 导入已保存的账号配置，选择凭据存储位置，并验证迁移结果。
+title: 换机与旧版迁移
+description: 用 CLI 跨机导入导出 IPGW-Meta 账号配置，或从 neucn/ipgw 迁移旧配置。
 ---
 
-从原版 `neucn/ipgw` 换到 IPGW-Meta 时，可以把旧 `~/.ipgw` 里的账号与网卡配置导入新版。每份保存的账号配置称为一个 Profile，记录学号、可选的绑定网卡 IP 和凭据引用。
+已经使用 IPGW-Meta 时，可用 `v1.9.5` 的[导入导出功能](#把账号配置转到另一台电脑)换机。从原版 `neucn/ipgw` 升级，请直接看[旧配置迁移](#运行交互迁移)。
+
+## 把账号配置转到另一台电脑
+
+每份账号配置称为一个 Profile。以下示例将 `campus` 转移到新电脑，并将凭据方式设为每次登录时输入。
+
+1. 在原电脑导出到一个尚不存在的文件。要导出全部配置，将 `--profile campus` 换成 `--all`。
+
+   ```bash
+   ipgw-meta profile export profiles.json --profile campus
+   ```
+
+2. 文件含账号信息，请通过私有渠道传到目标电脑。先运行预览，核对将要新增的配置和同名冲突。
+
+   ```bash
+   ipgw-meta profile import profiles.json
+   ```
+
+3. 为每个新增配置指定凭据方式，确认后再提交。目标机已有同名配置会阻止整批导入，可加 `--skip-existing` 跳过同名项。
+
+   ```bash
+   ipgw-meta profile import profiles.json --credential campus=prompt --yes
+   ipgw-meta profile list
+   ```
+
+4. 在新电脑重新设置网卡绑定和凭据。要使用系统钥匙串，运行 `ipgw-meta profile edit campus --credential-provider keyring` 并按提示操作。
+
+配置交换文件不含凭据、凭据引用、网卡地址和换号授权。导入后默认使用系统路由，拒绝自动换号。桌面端和 WebUI 的自动重连与账单同步需在目标机重新授权。账单历史请另行[导出和导入 ZIP](/guides/devices-and-billing/#保存和自动同步)。
 
 ## 运行交互迁移
 
-1. 先[安装新版 CLI](/getting-started/cli/)，以保存旧配置的同一系统用户打开终端。
+1. 先[安装新版 CLI](/getting-started/cli/)，以保存旧 `~/.ipgw` 文件的同一系统用户打开终端。
 2. 运行迁移命令，查看脱敏预览，核对来源、配置名和冲突提示。
 
    ```bash

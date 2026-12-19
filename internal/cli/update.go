@@ -74,6 +74,7 @@ func (r commandRuntime) runUpdate(ctx context.Context, args []string) int {
 			if check.UpdateAvailable && check.ReleaseURL != "" {
 				rows = append(rows, kvRow{Label: "Release", Value: check.ReleaseURL})
 			}
+			r.printBanner()
 			renderKV(r.render.out, p, rows)
 		}
 		return r.render.success("update", check)
@@ -103,6 +104,7 @@ func (r commandRuntime) runUpdate(ctx context.Context, args []string) int {
 			{Label: "Platform", Value: applied.Platform},
 			{Label: "Layout", Value: applied.Layout},
 		}
+		r.printBanner()
 		renderKV(r.render.out, p, rows)
 		r.warnIfPathShadowed()
 	}

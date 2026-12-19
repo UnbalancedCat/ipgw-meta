@@ -1,9 +1,10 @@
 import stringWidth from "string-width";
 import type { AccountSummary, GatewayStatus, Money, OnlineSession } from "../../../../web/src/lib/api";
 
-export const VERSION = "v1.7.1";
+import { cliVersion as VERSION } from "../../releases";
+export { VERSION };
 export const shortcuts = ["status", "login", "logout", "account", "session list", "update --check"] as const;
-export const TAB_COMPLETIONS = ["help", ...shortcuts, "session kick ", "session kick -a", "clear"];
+export const TAB_COMPLETIONS = ["help", ...shortcuts, "session kick ", "session kick -a --yes", "clear"];
 const color = (code: string, value: string) => "\x1b[" + code + "m" + value + "\x1b[0m";
 const green = (s: string) => color("38;2;110;231;183", s);
 const dim = (s: string) => color("38;2;152;155;165", s);
@@ -37,12 +38,15 @@ export function parseCommand(input: string, jsonMode = false): Parsed {
   const words = input.trim().split(/\s+/);
   const json = jsonMode || words.includes("--json");
   const args = words.filter(word => word !== "--json");
-  if (args[0] === "ipgw-meta") args.shift();
+  if (args[0] === "ipgw-meta" || args[0] === "ipgw") args.shift();
   const name = args.join(" ");
   if (["", "-h", "--help", "help"].includes(name)) return { command: "help", json };
   if (name === "login" || name === "logout") return { command: name, json, effect: { type: name } };
-  if (args.length === 3 && args[0] === "session" && args[1] === "kick" && (args[2] === "-a" || !args[2].startsWith("-"))) {
-    return { command: "session kick", json, effect: args[2] === "-a" ? { type: "kick", all: true } : { type: "kick", sid: args[2] } };
+  if (/^session kick \d+$/.test(name)) {
+    return { command: "session kick", json, effect: { type: "kick", sid: args[2] } };
+  }
+  if (/^session kick (-a|--all) (-y|--yes)$/.test(name)) {
+    return { command: "session kick", json, effect: { type: "kick", all: true } };
   }
   switch (name) {
     case "status": case "account": case "session list": case "update --check": case "clear": return { command: name, json };
@@ -93,7 +97,7 @@ function human(reply: Reply) {
   }
 }
 
-const help = { "认证": ["login", "logout", "status"], "自助服务": ["account", "session list", "session kick <SID> | -a"], "维护": ["update --check", "clear"] };
+const help = { "认证": ["login", "logout", "status"], "自助服务": ["account", "session list", "session kick <数字 ID> | -a --yes"], "维护": ["update --check", "clear"] };
 const update = { current_version: VERSION, latest_version: VERSION, platform: "windows/amd64", update_available: false };
 export function renderCommand(parsed: Parsed, reply?: Reply, error?: string) {
   const { command, json } = parsed;
@@ -128,4 +132,3 @@ export function renderCommand(parsed: Parsed, reply?: Reply, error?: string) {
   return JSON.stringify({ schema_version: 1, command: name, ok: !error,
     ...(error ? { error: { code: command === "unknown" ? "invalid_argument" : "demo_error", message: error, retryable: false, details: {} } } : { data }) }, null, 2);
 }
-

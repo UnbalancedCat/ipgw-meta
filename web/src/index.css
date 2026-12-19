@@ -1,7 +1,16 @@
 @import "tailwindcss";
+@import "./components/history.css" layer(components);
+@import "./components/overlays.css" layer(components);
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "HarmonyOS Sans SC", "MiSans", system-ui, -apple-system, sans-serif;
+  /* Resolve CJK glyphs before generic monospace can pick a bitmap serif face. */
+  --font-mono: "Cascadia Mono", "SF Mono", "JetBrains Mono", Consolas, "Liberation Mono", "DejaVu Sans Mono", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "HarmonyOS Sans SC", "MiSans", ui-monospace, monospace;
+  --text-note: 0.8125rem;
+  --text-note--line-height: 1.25rem;
+  --text-meta: 0.75rem;
+  --text-meta--line-height: 1.125rem;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -59,12 +68,19 @@ html,
 body,
 #root {
   height: 100%;
+  height: 100dvh;
   width: 100%;
   overflow: hidden;
+  overscroll-behavior-y: none;
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: var(--font-sans);
+}
+
+/* A technical value can still have an ordinary Chinese input hint. */
+.font-mono::placeholder {
+  font-family: var(--font-sans);
 }
 
 /* Remove ugly native browser number spinners */
@@ -98,6 +114,98 @@ input[type="number"] {
   border-radius: 9999px;
 }
 
+/* Immersive Progressive-Blur Top Bar (sheer translucent top -> smooth invisible fade below title) */
+.harmony-topbar-bg {
+  background: linear-gradient(
+    to bottom,
+    rgba(248, 250, 252, 0.58) 0%,
+    rgba(248, 250, 252, 0.44) 60%,
+    rgba(248, 250, 252, 0.14) 84%,
+    rgba(248, 250, 252, 0) 100%
+  );
+  -webkit-backdrop-filter: blur(18px) saturate(190%);
+  backdrop-filter: blur(18px) saturate(190%);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 62%,
+    rgba(0, 0, 0, 0.45) 84%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 62%,
+    rgba(0, 0, 0, 0.45) 84%,
+    transparent 100%
+  );
+}
+
+.dark .harmony-topbar-bg {
+  background: linear-gradient(
+    to bottom,
+    rgba(9, 9, 11, 0.56) 0%,
+    rgba(9, 9, 11, 0.42) 60%,
+    rgba(9, 9, 11, 0.14) 84%,
+    rgba(9, 9, 11, 0) 100%
+  );
+}
+
+/* Cohesive Frosted Glass Floating Dock (harmonized with zinc dark/slate light card palette) */
+.apple-liquid-dock {
+  background: rgba(255, 255, 255, 0.78);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 8px 24px -6px rgba(15, 23, 42, 0.1);
+}
+
+.dark .apple-liquid-dock {
+  background: rgba(24, 24, 27, 0.72);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 10px 28px -6px rgba(0, 0, 0, 0.55);
+}
+
+/* Subtle borderless active indicator capsule */
+.apple-liquid-pill {
+  background: rgba(15, 23, 42, 0.065);
+  border: none;
+  box-shadow: none;
+}
+
+.dark .apple-liquid-pill {
+  background: rgba(255, 255, 255, 0.09);
+  border: none;
+  box-shadow: none;
+}
+
+/* Softly magnified capsule while pressing & scrubbing */
+.apple-liquid-pill-dragging {
+  background: rgba(15, 23, 42, 0.1);
+  border: none;
+  box-shadow: none;
+}
+
+.dark .apple-liquid-pill-dragging {
+  background: rgba(255, 255, 255, 0.14);
+  border: none;
+  box-shadow: none;
+}
+
+.safe-top-bar {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom-dock {
+  bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+.safe-bottom-sheet {
+  padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+}
+
 *::-webkit-scrollbar-thumb:hover {
   background-color: var(--scrollbar-thumb-hover);
 }
@@ -112,4 +220,62 @@ input[type="number"] {
 .wails-no-drag {
   --wails-draggable: no-drag;
   -webkit-app-region: no-drag;
+}
+
+/* Extend the hit target without moving the glyph or the adjacent label. */
+.help-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  flex-shrink: 0;
+  vertical-align: middle;
+  cursor: help;
+}
+.help-trigger::after {
+  content: "";
+  position: absolute;
+  inset: -.25rem;
+}
+
+summary.disclosure {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  list-style: none;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+summary.disclosure::marker { content: ""; }
+summary.disclosure::-webkit-details-marker { display: none; }
+.disclosure-chevron { flex: none; }
+:is(details[open] > summary, button[aria-expanded="true"]) > .disclosure-chevron {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .disclosure-chevron { transition: transform 150ms ease; }
+}
+
+.rule-link {
+  border-radius: .5rem;
+  padding: .625rem .75rem;
+  cursor: pointer;
+}
+.inline-action {
+  color: #047857;
+  font-weight: 500;
+  border-radius: .25rem;
+  cursor: pointer;
+}
+.dark .inline-action { color: #6ee7b7; }
+:is(.rule-link, .inline-action):enabled:hover {
+  background-color: color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+.rule-link:is(:hover, :focus-visible) > svg { color: var(--foreground); }
+:is(.rule-link, .inline-action):enabled:active {
+  background-color: color-mix(in srgb, var(--foreground) 10%, transparent);
+}
+:is(.rule-link, .inline-action, .help-trigger, summary.disclosure):focus-visible {
+  outline: 2px solid #14b8a6;
+  outline-offset: -2px;
 }

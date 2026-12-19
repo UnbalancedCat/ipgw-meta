@@ -105,10 +105,19 @@ func (r commandRuntime) runMeta(ctx context.Context, args []string) int {
 		if containsHelpFlag(args[1:]) {
 			return r.renderMetaHelp("logout")
 		}
-		if len(args) != 1 {
-			return r.render.failure("logout", invalidArgument(fmt.Errorf("logout takes no positional arguments")))
+		return r.runLogout(ctx, args[1:])
+	case "doctor":
+		if containsHelpFlag(args[1:]) {
+			return r.renderMetaHelp("doctor")
 		}
-		return r.runLogout(ctx)
+		return r.runDoctor(ctx, args[1:])
+	case "keepalive":
+		return r.runKeepalive(ctx, args[1:])
+	case "logo":
+		if containsHelpFlag(args[1:]) {
+			return r.renderMetaHelp("logo")
+		}
+		return r.runLogo(args[1:])
 	case "session":
 		if containsHelpFlag(args[1:]) {
 			return r.renderMetaHelp("session")
@@ -276,7 +285,7 @@ func (r commandRuntime) runLegacy(ctx context.Context, args []string) int {
 		if len(args) != 1 {
 			return r.render.failure("logout", invalidArgument(fmt.Errorf("logout takes no positional arguments")))
 		}
-		return r.runLogout(ctx)
+		return r.runLogout(ctx, nil)
 	case "test", "status":
 		if containsHelpFlag(args[1:]) {
 			return r.renderLegacyHelp("")
@@ -332,11 +341,22 @@ func extractGlobals(args []string) (globalOptions, []string, error) {
 	options := globalOptions{output: outputHuman}
 	remaining := make([]string, 0, len(args))
 	outputSeen := false
+	profiles, configs, bindings := 0, 0, 0
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" {
+			// The transfer parser needs the boundary to distinguish a filename
+			// from a switch, including flags such as --help and --yes.
+			if isTransfer(remaining) {
+				remaining = append(remaining, "--")
+			}
 			remaining = append(remaining, args[i+1:]...)
 			break
+		}
+		// Do not splice a credential mapping across an extracted global flag.
+		if isTransfer(remaining) && remaining[1] == "import" && arg == "--credential" &&
+			(i+1 == len(args) || strings.HasPrefix(args[i+1], "--")) {
+			return options, nil, fmt.Errorf("--credential requires NAME=PROVIDER")
 		}
 		name, value, inline := splitLongFlag(arg)
 		var destination *string
@@ -365,10 +385,13 @@ func extractGlobals(args []string) (globalOptions, []string, error) {
 				return options, nil, fmt.Errorf("output mode was specified more than once")
 			}
 		case "--config":
+			configs++
 			destination = &options.configPath
 		case "--profile":
+			profiles++
 			destination = &options.profile
 		case "--bind-ip":
+			bindings++
 			destination = &options.bindIP
 		default:
 			remaining = append(remaining, arg)
@@ -397,6 +420,10 @@ func extractGlobals(args []string) (globalOptions, []string, error) {
 			continue
 		}
 		*destination = value
+	}
+	if isTransfer(remaining) && (bindings != 0 || configs > 1 || configs == 1 && strings.TrimSpace(options.configPath) == "" ||
+		profiles > 1 || profiles == 1 && (remaining[1] == "import" || strings.TrimSpace(options.profile) == "")) {
+		return options, nil, fmt.Errorf("invalid or duplicate profile transfer option")
 	}
 	return options, remaining, nil
 }

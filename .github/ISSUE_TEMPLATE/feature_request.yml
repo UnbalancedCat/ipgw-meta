@@ -1,0 +1,33 @@
+name: 功能建议（Feature Request）
+description: 提出新功能想法、界面交互改进或平台适配建议
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: module
+    attributes:
+      label: 涉及模块
+      options:
+        - 桌面客户端（ipgw-gui）
+        - WebUI / 移动端自适应
+        - Docker / NAS 反向代理部署
+        - 命令行客户端（CLI）
+        - Go SDK
+        - 文档与安装脚本
+    validations:
+      required: true
+
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景与痛点
+      description: 这个需求想解决什么实际问题？
+      placeholder: 例如：在极空间 / 多网卡环境下希望支持 ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的实现方式（可选）
+      description: 如果你已有理想的交互、配置项或参考实现，欢迎补充或附图

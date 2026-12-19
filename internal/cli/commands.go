@@ -278,13 +278,13 @@ func (r commandRuntime) runNetworkScanScope(ctx context.Context, scope string) i
 		r.ttyProgress("Scanning interface %d/%d (%s)...", idx+1, len(interfaces), iface.Name)
 		item := scanResult{Interface: wireInterface{Name: iface.Name, Index: iface.Index, IP: iface.IP.String()}}
 		status, statusErr := r.gateway.Status(ctx, app.RequestOptions{Profile: r.profile, BindIP: iface.IP.String()})
-		if errors.Is(statusErr, context.Canceled) || errors.Is(statusErr, context.DeadlineExceeded) {
-			r.clearTTYProgress()
-			return r.render.failure("network.scan", statusErr)
-		}
 		if err := ctx.Err(); err != nil {
 			r.clearTTYProgress()
 			return r.render.failure("network.scan", err)
+		}
+		if errors.Is(statusErr, context.Canceled) {
+			r.clearTTYProgress()
+			return r.render.failure("network.scan", statusErr)
 		}
 		if statusErr != nil {
 			code, retryable, details := wireErrorOf(statusErr)
@@ -330,16 +330,160 @@ func (r commandRuntime) runNetworkScanScope(ctx context.Context, scope string) i
 	return r.render.success("network.scan", map[string]any{"results": results})
 }
 
-func (r commandRuntime) runLogout(ctx context.Context) int {
-	result, err := r.gateway.Logout(ctx, app.RequestOptions{Profile: r.profile, BindIP: r.bindIP})
-	if err != nil {
-		return r.render.failure("logout", err)
+func (r commandRuntime) runLogout(ctx context.Context, args []string) int {
+	all := false
+	yes := false
+	for _, arg := range args {
+		switch arg {
+		case "-a", "--all":
+			if all {
+				return r.render.failure("logout", invalidArgument(fmt.Errorf("--all was specified more than once")))
+			}
+			all = true
+		case "-y", "--yes":
+			if yes {
+				return r.render.failure("logout", invalidArgument(fmt.Errorf("--yes was specified more than once")))
+			}
+			yes = true
+		default:
+			return r.render.failure("logout", invalidArgument(fmt.Errorf("unknown logout argument")))
+		}
 	}
-	wired := toWireLogout(result)
+	if yes && !all {
+		return r.render.failure("logout", invalidArgument(fmt.Errorf("--yes requires --all")))
+	}
+	if !all {
+		result, err := r.gateway.Logout(ctx, app.RequestOptions{Profile: r.profile, BindIP: r.bindIP})
+		if err != nil {
+			return r.render.failure("logout", err)
+		}
+		wired := toWireLogout(result)
+		if r.render.mode == outputHuman {
+			r.printStatusWithOutcome("Logout", wired.Outcome, wired.Status)
+		}
+		return r.render.success("logout", wired)
+	}
+	return r.runLogoutAll(ctx, yes)
+}
+
+func (r commandRuntime) runLogoutAll(ctx context.Context, yes bool) int {
+	const command = "logout.all"
+	if r.bindIP != "" {
+		return r.render.failure(command, invalidArgument(fmt.Errorf("logout --all cannot be combined with --bind-ip")))
+	}
+	if !yes {
+		if !r.isTTY || r.render.mode == outputJSON {
+			return r.render.failure(command, invalidArgument(fmt.Errorf("logout --all requires --yes in non-interactive or JSON mode")))
+		}
+		ifaces, err := r.gateway.ListInterfaces(ctx)
+		if err != nil {
+			return r.render.failure(command, err)
+		}
+		seen := make(map[string]struct{}, len(ifaces))
+		count := 0
+		for _, iface := range ifaces {
+			if !iface.IP.IsValid() || !iface.IP.Is4() {
+				continue
+			}
+			key := iface.IP.String()
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
+			count++
+		}
+		if count == 0 {
+			return r.render.failure(command, &ipgw.Error{Code: ipgw.CodeNetwork, Message: "no usable IPv4 interfaces found", Retryable: false})
+		}
+		confirmed, err := r.confirmInteractive(ctx, fmt.Sprintf("Log out all %d local IPv4 interface(s)? [y/N]: ", count))
+		if err != nil {
+			return r.render.failure(command, err)
+		}
+		if !confirmed {
+			return r.render.failure(command, context.Canceled)
+		}
+	}
+
+	result, err := r.gateway.LogoutAll(ctx)
+	if len(result.Items) == 0 && err != nil {
+		return r.render.failure(command, err)
+	}
+	wired := toWireLogoutAll(result)
 	if r.render.mode == outputHuman {
-		r.printStatusWithOutcome("Logout", wired.Outcome, wired.Status)
+		p := r.palette()
+		rows := make([][]string, 0, len(wired.Items))
+		for _, item := range wired.Items {
+			var outcome string
+			if item.Error != nil {
+				outcome = p.red("error=" + item.Error.Code)
+			} else if item.Outcome == string(ipgw.LogoutLoggedOut) {
+				outcome = p.green(item.Outcome)
+			} else {
+				outcome = p.dim(item.Outcome)
+			}
+			rows = append(rows, []string{
+				fmt.Sprintf("%d", item.Interface.Index),
+				item.Interface.IP,
+				outcome,
+				item.Interface.Name,
+			})
+		}
+		renderTable(r.render.out, p, []string{"INDEX", "IP", "OUTCOME", "INTERFACE"}, rows, []bool{true, false, false, false})
 	}
-	return r.render.success("logout", wired)
+	if err != nil {
+		return r.render.failureWithDetails(command, err, wireErrorDetails{LogoutAll: &wired})
+	}
+	return r.render.success(command, wired)
+}
+
+func (r commandRuntime) confirmInteractive(ctx context.Context, prompt string) (bool, error) {
+	if r.input == nil {
+		return false, fmt.Errorf("interactive input is unavailable")
+	}
+	line, err := readCancelableLine(ctx, bufio.NewReader(r.input), r.render.err, prompt)
+	if err != nil {
+		return false, err
+	}
+	switch strings.ToLower(strings.TrimSpace(line)) {
+	case "y", "yes":
+		return true, nil
+	default:
+		return false, nil
+	}
+}
+
+func toWireLogoutAll(result app.LogoutAllResult) wireLogoutAllResult {
+	items := make([]wireLogoutAllItem, 0, len(result.Items))
+	for _, item := range result.Items {
+		wireItem := wireLogoutAllItem{
+			Interface: wireInterface{
+				Name:  item.Interface.Name,
+				Index: item.Interface.Index,
+				IP:    item.Interface.IP.String(),
+			},
+			Outcome: string(item.Outcome),
+		}
+		if item.Status != nil {
+			st := toWireStatus(*item.Status)
+			wireItem.Status = &st
+		}
+		if item.Error != nil {
+			wireItem.Outcome = "failed"
+			code, retryable, details := wireErrorOf(item.Error)
+			wireItem.Error = &wireError{
+				Code:      code,
+				Message:   wireErrorMessage(item.Error, code),
+				Retryable: retryable,
+				Details:   details,
+			}
+		}
+		items = append(items, wireItem)
+	}
+	return wireLogoutAllResult{
+		Items:     items,
+		Succeeded: result.Succeeded,
+		Failed:    result.Failed,
+	}
 }
 
 func (r commandRuntime) runNetworkList(ctx context.Context) int {

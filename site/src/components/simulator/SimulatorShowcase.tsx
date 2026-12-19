@@ -1,79 +1,101 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ChartNoAxesCombined, Maximize, Minimize, Monitor, PanelsTopLeft, RefreshCw, RotateCcw, Terminal, Wifi, X } from "lucide-react";
 import type { Parsed, Reply } from "./cliEngine";
-import { XtermCli, type CliHandle } from "./XtermCli";
+import { XtermCli } from "./XtermCli";
+import { storeKey } from "../../releases";
 
-const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
+const url = "/app-demo/demo.html";
 const scenes = [
-  { label: "总览面板", tab: "overview" },
-  { label: "扫码登录", tab: "overview", action: "qr" },
-  { label: "在线设备", tab: "sessions" },
-  { label: "多网卡重连", tab: "reconnect" },
-  { label: "脱敏日志", tab: "logs" },
-] as const;
-const button = "cursor-pointer rounded-full border border-solid border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50";
+  { label: "连接状态", tab: "overview", icon: Wifi },
+  { label: "流量账单", tab: "account", icon: ChartNoAxesCombined },
+  { label: "在线设备", tab: "sessions", icon: Monitor },
+  { label: "自动重连", tab: "reconnect", icon: RefreshCw },
+  { label: "命令行", tab: "cli", icon: Terminal },
+];
 
-function syncTheme(frame: HTMLIFrameElement | null) {
+function sendTheme(frame: HTMLIFrameElement | null) {
   const theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
-  frame?.contentWindow?.postMessage({ type: "ipgw-demo:theme", theme }, window.location.origin);
-}
-function frameStyle(active: boolean) {
-  return "relative w-full min-w-0 overflow-hidden rounded-xl border border-solid transition-shadow " +
-    (active ? "z-20 border-primary/50 shadow-2xl ring-1 ring-primary/20" : "z-10 border-border shadow-md");
+  frame?.contentWindow?.postMessage({ type: "ipgw-demo:theme", theme }, location.origin);
 }
 
 export function SimulatorShowcase() {
-  const desktopRef = useRef<HTMLIFrameElement>(null);
-  const trayRef = useRef<HTMLIFrameElement>(null);
-  const cli = useRef<CliHandle>(null);
-  const trayId = useId();
-  const [mounted, setMounted] = useState(false);
+  const desktop = useRef<HTMLIFrameElement>(null);
+  const tray = useRef<HTMLIFrameElement>(null);
+  const trayButton = useRef<HTMLButtonElement>(null);
+  const [generation, setGeneration] = useState(0);
   const [ready, setReady] = useState(false);
-  const [focused, setFocused] = useState<"desktop" | "cli">("desktop");
+  const [failed, setFailed] = useState(false);
+  const [tab, setTab] = useState("overview");
+  const [terminal, setTerminal] = useState(false);
   const [trayOpen, setTrayOpen] = useState(false);
-  const [state, setState] = useState<{ online: boolean; username: string } | null>(null);
+  const [online, setOnline] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [minimized, setMinimized] = useState(false);
+
+  // Install the message listener before mounting the same-origin frame.
+  useEffect(() => setGeneration(1), []);
 
   useEffect(() => {
+    if (ready) return;
+    const timeout = setTimeout(() => setFailed(true), 12000);
+    return () => clearTimeout(timeout);
+  }, [ready, generation]);
+
+  useEffect(() => {
+    const escape = () => {
+      if (trayOpen) { setTrayOpen(false); trayButton.current?.focus(); }
+      else setExpanded(false);
+    };
     function receive(event: MessageEvent) {
       if (event.origin !== location.origin || !event.source) return;
-      const fromTray = event.source === trayRef.current?.contentWindow;
-      if (!fromTray && event.source !== desktopRef.current?.contentWindow) return;
-      const { type, snapshot } = event.data ?? {};
-      if (type === "ipgw-demo:state" && !fromTray && typeof snapshot?.online === "boolean" && typeof snapshot.username === "string") {
-        setState({ online: snapshot.online, username: snapshot.username });
-      } else if (!fromTray && type === "ipgw-demo:focus") {
-        setFocused("desktop");
-      } else if (fromTray && type === "ipgw-demo:open-dashboard") {
-        setTrayOpen(false);
-        setFocused("desktop");
-        desktopRef.current?.focus();
-      }
+      const fromTray = event.source === tray.current?.contentWindow;
+      if (!fromTray && event.source !== desktop.current?.contentWindow) return;
+      const { type, snapshot, action, tab } = event.data ?? {};
+      if (type === "ipgw-demo:ready") {
+        sendTheme(fromTray ? tray.current : desktop.current);
+        if (!fromTray) { setReady(true); setFailed(false); setTab(tab); }
+      } else if (type === "ipgw-demo:state" && !fromTray && typeof snapshot?.online === "boolean") {
+        setOnline(snapshot.online);
+      } else if (type === "ipgw-demo:open-dashboard") {
+        setTrayOpen(false); setTerminal(false); setMinimized(false);
+        desktop.current?.focus();
+      } else if (type === "ipgw-demo:window") {
+        if (action === "maximize") setExpanded(value => !value);
+        if (action === "minimize" || action === "close") { setMinimized(true); setExpanded(false); }
+      } else if (type === "ipgw-demo:escape") escape();
+      else if (type === "ipgw-demo:focus" && !fromTray) setTrayOpen(false);
     }
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") escape(); };
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Element && !event.target.closest(".tray-control")) setTrayOpen(false);
+    };
     window.addEventListener("message", receive);
-    const observer = new MutationObserver(() => {
-      syncTheme(desktopRef.current);
-      syncTheme(trayRef.current);
-    });
+    window.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", outside);
+    const observer = new MutationObserver(() => { sendTheme(desktop.current); sendTheme(tray.current); });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    setMounted(true);
-    return () => { window.removeEventListener("message", receive); observer.disconnect(); };
-  }, []);
+    return () => {
+      window.removeEventListener("message", receive);
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", outside);
+      observer.disconnect();
+    };
+  }, [trayOpen]);
 
   const request = useCallback(async ({ command, effect }: Parsed): Promise<Reply> => {
-    const target = desktopRef.current?.contentWindow;
-    if (!target) throw new Error("桌面窗口尚未就绪");
-    const msg = effect?.type === "kick"
-      ? { type: "ipgw-demo:navigate", tab: "sessions", action: "kick", sid: effect.sid, all: effect.all }
-      : { type: "ipgw-demo:cli", command };
+    const target = desktop.current?.contentWindow;
+    if (!target) throw new Error("演示尚未就绪");
     const { port1, port2 } = new MessageChannel();
     try {
       return await new Promise<Reply>((resolve, reject) => {
-        const timeout = window.setTimeout(() => reject(new Error("桌面窗口响应超时")), 5000);
+        const timeout = window.setTimeout(() => reject(new Error("演示响应超时")), 5000);
         port1.onmessage = ({ data }) => {
           clearTimeout(timeout);
           if (data?.command === command && data.data) resolve(data);
           else reject(new Error(data?.error || "演示请求失败"));
         };
-        target.postMessage(msg, location.origin, [port2]);
+        const kick = effect?.type === "kick" ? { sid: effect.sid, all: effect.all } : {};
+        target.postMessage({ type: "ipgw-demo:cli", command, ...kick }, location.origin, [port2]);
       });
     } finally {
       port1.close();
@@ -81,44 +103,57 @@ export function SimulatorShowcase() {
     }
   }, []);
 
-  function navigate(scene: typeof scenes[number]) {
-    setFocused("desktop");
+  function navigate(next: string) {
+    if (!expanded) document.getElementById("demo")?.scrollIntoView({ block: "start" });
+    setTerminal(next === "cli");
+    setMinimized(false);
     setTrayOpen(false);
-    desktopRef.current?.focus();
-    desktopRef.current?.contentWindow?.postMessage({ type: "ipgw-demo:navigate", ...scene }, location.origin);
+    if (next !== "cli") desktop.current?.contentWindow?.postMessage({ type: "ipgw-demo:navigate", tab: next }, location.origin);
   }
 
-  return <section aria-label="IPGW-Meta 交互模拟器" className="not-content isolate min-w-0 space-y-3 text-sm leading-normal text-foreground">
-    <div role="group" aria-label="快捷场景" className="flex flex-wrap gap-1.5">
-      {scenes.map(scene => <button type="button" className={button} key={scene.label} disabled={!ready} onClick={() => navigate(scene)}>{scene.label}</button>)}
-    </div>
-    <p className="m-0 text-xs text-muted-foreground">点击任意窗口即可置顶交互 · 左侧终端可直接键入命令</p>
-    <div className="flex min-w-0 flex-col gap-4 lg:relative lg:h-[680px]">
-      <div className={frameStyle(focused === "cli") + " h-[460px] lg:absolute lg:left-0 lg:top-0 lg:h-[580px] lg:w-[56%]"}
-        onFocusCapture={() => setFocused("cli")} onPointerDownCapture={() => { setFocused("cli"); cli.current?.focus(); }}
-        onClick={() => cli.current?.focus()}>
-        <XtermCli ref={cli} request={request} ready={ready}/>
+  function reset() {
+    sessionStorage.removeItem(storeKey);
+    localStorage.removeItem("ipgw_sidebar_collapsed");
+    setFailed(false); setReady(false); setMinimized(false); setTerminal(false); setTrayOpen(false);
+    setGeneration(value => value + 1);
+  }
+
+  return <div className="simulator" data-expanded={expanded}>
+    <div className="demo-bar">
+      <div role="group" aria-label="演示场景" className="scenes">
+        {scenes.map(({ label, tab: value, icon: Icon }) => <button type="button" key={value}
+          aria-pressed={(terminal ? "cli" : tab) === value && !minimized}
+          disabled={!ready} onClick={() => navigate(value)}><Icon size={16}/>{label}</button>)}
       </div>
-      <div className={frameStyle(focused === "desktop") + " h-[580px] bg-card lg:absolute lg:right-0 lg:top-[64px] lg:h-[616px] lg:w-[74%]"}
-        onPointerDown={() => setFocused("desktop")} onFocusCapture={() => setFocused("desktop")}>
-        {mounted && <iframe ref={desktopRef} src={base + "app-demo/demo.html"} title="IPGW-Meta 桌面客户端 1:1 交互演示"
-          className="block h-full w-full border-0" onLoad={() => { syncTheme(desktopRef.current); setReady(true); }}/>}
+      <div className="demo-tools">
+        <small>模拟数据</small>
+        <div className="tray-control">
+          <button type="button" ref={trayButton} disabled={!ready} className="tray-button" aria-expanded={trayOpen}
+            aria-label="托盘快控" title="托盘快控" onClick={() => {
+              if (!trayOpen && !expanded) document.getElementById("demo")?.scrollIntoView({ block: "start" });
+              setTrayOpen(value => !value);
+            }}>
+            <span data-online={online}></span>托盘快控
+          </button>
+          {trayOpen && <div className="tray-popover">
+            <iframe ref={tray} src={url + "?view=tray"} title="系统托盘快控" onLoad={() => sendTheme(tray.current)} />
+          </div>}
+        </div>
+        <button type="button" title="重置演示" aria-label="重置演示" onClick={reset}><RotateCcw size={16}/></button>
+        <button type="button" title={expanded ? "退出全屏" : "全屏体验"} aria-label={expanded ? "退出全屏" : "全屏体验"}
+          onClick={() => setExpanded(value => !value)}>{expanded ? <Minimize size={17}/> : <Maximize size={17}/>}</button>
       </div>
     </div>
-    <div className="relative flex min-w-0 justify-end">
-      <button type="button" className={button + " inline-flex items-center gap-2"} aria-expanded={trayOpen} aria-controls={trayId}
-        onClick={() => setTrayOpen(open => !open)}>
-        <img src={base + "logo.png"} alt="" width={16} height={16}/>
-        <span aria-hidden="true" className={"size-2 rounded-full " + (state?.online ? "bg-emerald-500" : "bg-zinc-400")}/>
-        <span>{state ? [state.username, state.online ? "在线" : "离线"].filter(Boolean).join(" · ") : "正在同步…"}</span>
-        <span>托盘快控</span>
-      </button>
-      {trayOpen && <div id={trayId} className="absolute right-0 bottom-full z-30 mb-2 w-[340px] max-w-full overflow-hidden rounded-xl border border-solid border-border bg-card shadow-xl">
-        <iframe ref={trayRef} src={base + "app-demo/demo.html?view=tray"} title="IPGW-Meta 系统托盘快控面板"
-          className="block h-[420px] w-full border-0" onLoad={() => syncTheme(trayRef.current)}/>
+    <div className="demo-window">
+      {generation > 0 && <iframe key={generation} ref={desktop} src={url} title="IPGW-Meta 客户端交互演示"
+        hidden={terminal || minimized} onLoad={() => sendTheme(desktop.current)} />}
+      {terminal && <XtermCli ready={ready} request={request}/>}
+      {(!ready || minimized) && <div className="demo-cover" role="status">
+        {minimized ? <button type="button" onClick={() => setMinimized(false)}><PanelsTopLeft size={19}/>重新打开演示窗口</button>
+          : failed ? <button type="button" onClick={reset}><RotateCcw size={18}/>演示未能加载，点击重试</button> : "正在加载交互演示…"}
       </div>}
     </div>
-  </section>;
+    {expanded && <button className="exit-demo" type="button" onClick={() => setExpanded(false)}><X size={15}/>退出全屏</button>}
+  </div>;
 }
 export default SimulatorShowcase;
-

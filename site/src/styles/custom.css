@@ -16,6 +16,8 @@
 }
 
 :root {
+  --sl-font: "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --link: #5be1c4;
   --background: #09090b;
   --foreground: #fafafa;
   --card: #111113;
@@ -41,6 +43,7 @@
 }
 
 :root[data-theme="light"] {
+  --link: #00766b;
   --background: #f8fafc;
   --foreground: #0f172a;
   --card: #ffffff;
@@ -49,28 +52,11 @@
   --border: #e2e8f0;
 }
 
-/* Starlight's splash shell is widened only for the product landing page. */
-main:has(.ipgw-landing) { padding-block: 0; }
-main:has(.ipgw-landing) > .content-panel:has(#_top),
-.sl-container:has(.ipgw-landing) > footer { display: none; }
-.content-panel:has(.ipgw-landing) {
-  padding: 0 clamp(1rem, 4vw, 4rem);
-  border: 0;
-  background: radial-gradient(ellipse 55rem 27rem at 50% 0,
-    color-mix(in srgb, var(--foreground) 7%, transparent), transparent);
-}
-.sl-container:has(.ipgw-landing) { max-width: 78rem; margin-inline: auto; }
-.ipgw-landing .stage-frame {
-  box-shadow: 0 -1rem 5rem -3rem color-mix(in srgb, var(--foreground) 22%, transparent);
-}
-@media (prefers-reduced-motion: no-preference) {
-  html:has(.ipgw-landing) { scroll-behavior: smooth; }
-  .ipgw-landing .client { transition: border-color .18s ease; }
-  .ipgw-landing [data-copied="true"] svg { animation: landing-check .22s ease-out; }
-  @keyframes landing-check { from { transform: scale(.65); opacity: .4; } }
-}
-
-.sl-markdown-content img[src="/screenshots/tray.png"] {
-  max-width: 24rem;
+.sl-markdown-content a:not(.not-content a) { color: var(--link); text-underline-offset: .2em; }
+.sl-markdown-content img[src^="/screenshots/"] {
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: .65rem;
   margin-inline: auto;
 }

@@ -1,12 +1,10 @@
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Eraser } from "lucide-react";
 import stringWidth from "string-width";
 import "@xterm/xterm/css/xterm.css";
 import { banner, parseCommand, prompt, renderCommand, shortcuts, TAB_COMPLETIONS, VERSION, type Parsed, type Reply } from "./cliEngine";
 
-export interface CliHandle { focus(): void }
 interface Props {
-  ref: Ref<CliHandle>;
   ready: boolean;
   request(parsed: Parsed): Promise<Reply>;
 }
@@ -17,17 +15,13 @@ const theme = {
   brightRed: "#fda4af", brightGreen: "#a7f3d0", brightYellow: "#fde68a", brightBlue: "#bfdbfe",
   brightMagenta: "#ddd6fe", brightCyan: "#a5f3fc", brightWhite: "#fafafa",
 };
-export function XtermCli({ ref, ready, request }: Props) {
+export function XtermCli({ ready, request }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const controls = useRef<{ focus(): void; run(command: string): void } | null>(null);
   const [json, setJson] = useState(false);
   const jsonRef = useRef(false);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
-  useImperativeHandle(ref, () => ({ focus() {
-    if (controls.current) controls.current.focus();
-    else host.current?.focus({ preventScroll: true });
-  } }), []);
 
   useEffect(() => {
     if (!ready) return;
@@ -60,12 +54,12 @@ export function XtermCli({ ref, ready, request }: Props) {
         term.write("\r\x1b[2K" + prompt + (visible !== input ? "…" : "") + visible);
       }
       async function run(line: string) {
-        term.write("\r\x1b[2K" + prompt + line + "\r\n");
+        const parsed = parseCommand(line, jsonRef.current);
+        term.write("\r\x1b[2K" + prompt + (parsed.command === "unknown" ? "" : line) + "\r\n");
         input = draft = "";
         if (line.trim()) {
-          if (history.at(-1) !== line) history.push(line);
+          if (parsed.command !== "unknown" && history.at(-1) !== line) history.push(line);
           index = history.length;
-          const parsed = parseCommand(line, jsonRef.current);
           let reply: Reply | undefined;
           let error: string | undefined;
           if (parsed.command === "clear") term.write("\x1b[2J\x1b[H\x1b[3J");
@@ -142,4 +136,3 @@ export function XtermCli({ ref, ready, request }: Props) {
     </div>
   </div>;
 }
-

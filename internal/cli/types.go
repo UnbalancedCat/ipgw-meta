@@ -22,6 +22,7 @@ type Gateway interface {
 	Status(context.Context, app.RequestOptions) (ipgw.Status, error)
 	Login(context.Context, app.LoginOptions) (ipgw.LoginResult, error)
 	Logout(context.Context, app.RequestOptions) (ipgw.LogoutResult, error)
+	LogoutAll(context.Context) (app.LogoutAllResult, error)
 	ListInterfaces(context.Context) ([]ipgw.Interface, error)
 	OpenDashboard(context.Context, app.DashboardOptions) (app.DashboardSession, error)
 }

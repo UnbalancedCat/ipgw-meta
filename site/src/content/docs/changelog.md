@@ -3,9 +3,26 @@ title: 更新日志
 description: 查看桌面客户端与 WebUI 的 ui-v 版本，以及命令行客户端与 Go SDK 的 v1 版本变更。
 ---
 
-桌面客户端和 WebUI 使用 `ui-v*` 版本线，命令行和 Go SDK 使用 `v1.x` 版本线。日期按北京时间的 Git 标签日期列出。每个版本链接都可查看发布说明与下载文件。
+[桌面端和 WebUI](#桌面客户端与-webui) 使用 `ui-v*` 测试版，Docker 镜像跟随界面版本。[命令行和 Go SDK](#命令行-cli-与-go-sdk) 使用 `v1.x` 稳定版。日期按北京时间列出，[全部版本与下载](https://github.com/UnbalancedCat/ipgw-meta/releases)可在 GitHub 查看。
 
 ## 桌面客户端与 WebUI
+
+### ui-v0.2.0-beta
+
+2026-12-18 · [发布说明与下载](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.2.0-beta) · [桌面安装](/getting-started/desktop-gui/) · [WebUI 与 Docker](/getting-started/web-docker/)
+
+- 「套餐与账单」新增[全年流量热力图、结算趋势和月度缴费统计](/guides/devices-and-billing/)。流量改用十进制 GB，原始字节数不变。
+- 可按账号选择历史保存范围、期限和自动同步，支持 ZIP 导入导出。首次使用默认关闭持久保存和自动同步。
+- 区分 CAS 密码与 IPGW Key 的用途。[自动重连](/guides/network-and-reconnect/)暂停时可查看原因、重新授权或手动恢复。
+- 修复 Windows 首次启动权限异常、旧账单导入失败、设备下线后首页状态滞后和侧栏收起时图标移位。
+
+本版内置协议内核 `v1.9.5`。从旧版升级时，先退出旧实例并保留原数据目录。使用脚本触发自动重连的用户请核对[接口变化与升级须知](https://github.com/UnbalancedCat/ipgw-meta/blob/ui-v0.2.0-beta/docs/operations/ui-install.md#升级须知)。
+
+### ui-v0.1.6-beta 至 ui-v0.1.16-beta
+
+2026 年 12 月 · [ui-v0.1.16-beta 发布说明与下载](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.16-beta)
+
+这一轮更新加入手机浏览器布局与横滑切页、桌面 Mini 模式、Linux 托盘快控选择和 Debian / Ubuntu 桌面安装包。账号与自动重连规则可直接编辑，注销时可指定本机出口。界面更新检查只跟随 UI 版本线。
 
 ### ui-v0.1.5-beta
 
@@ -28,6 +45,23 @@ description: 查看桌面客户端与 WebUI 的 ui-v 版本，以及命令行客
 - [ui-v0.1.0-beta.1](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.1.0-beta.1) 首发基于 Wails v3 的桌面客户端与纯 Go 无头 WebUI，同时提供 Docker Compose 部署。
 
 ## 命令行 CLI 与 Go SDK
+
+### v1.9.5
+
+2026-12-18 · [发布说明与下载](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.9.5) · [命令行安装](/getting-started/cli/) · [Go SDK 参考](https://github.com/UnbalancedCat/ipgw-meta/blob/v1.9.5/docs/reference/go-sdk.md)
+
+- [前台保活](/guides/network-and-reconnect/#在终端里保活)支持 IPGW Key 和 CAS 密码，Linux 可生成 systemd 用户服务模板。
+- 支持[跨机导入导出账号配置](/getting-started/migration/)，凭据及引用留在原机。
+- `doctor --probe` 可区分网关连接的失败阶段，认证失败时提供对应处理建议。
+- 修复 Windows 首次启动与多个客户端同时保存配置时的权限错误。
+
+### v1.8.0 至 v1.8.2
+
+2026 年 12 月
+
+- [v1.8.2](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.2) 修复安装与自更新时三个命令入口和活动版本可能不一致的问题，保留共享安装目录中的其他程序。
+- [v1.8.1](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.1) 支持用安装脚本卸载 CLI，保留用户配置和系统凭据。
+- [v1.8.0](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.8.0) 加入 `profile edit`、`doctor`、`logout --all` 与 `logo`，改进网卡绑定和换号策略。
 
 ### v1.7.1
 

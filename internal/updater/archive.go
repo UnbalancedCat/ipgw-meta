@@ -19,6 +19,7 @@ type bundleManifest struct {
 	SchemaVersion int                   `json:"schema_version"`
 	Product       string                `json:"product"`
 	Module        string                `json:"module"`
+	Layout        string                `json:"layout"`
 	Version       string                `json:"version"`
 	Platform      string                `json:"platform"`
 	Entries       []bundleManifestEntry `json:"entries"`
@@ -40,10 +41,10 @@ func expectedBinaryNames(goos string) []string {
 
 func allowedBundleMembers(goos string) map[string]bool {
 	allowed := map[string]bool{
-		"LICENSE":              true,
+		"LICENSE":               true,
 		"launcher-default.yaml": true,
-		"bundle-manifest.json": true,
-		"SHA256SUMS":           true,
+		"bundle-manifest.json":  true,
+		"SHA256SUMS":            true,
 	}
 	for _, bin := range expectedBinaryNames(goos) {
 		allowed[bin] = true

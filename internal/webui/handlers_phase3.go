@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -17,13 +18,12 @@ import (
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
 	"github.com/UnbalancedCat/ipgw-meta/internal/app"
 	"github.com/UnbalancedCat/ipgw-meta/internal/config"
-	"github.com/UnbalancedCat/ipgw-meta/internal/updater"
 )
 
 // --- 1.7.0 CAS SMS Login Handlers (ADR-0032) ---
 
 func (s *Server) handleSMSStart(w http.ResponseWriter, r *http.Request) {
-	if !IsSecureCredentialTransport(r, s.opts.TrustProxyHTTPS) {
+	if !s.isSecureTransport(r) {
 		writeErrorJSON(w, http.StatusForbidden, "insecure_transport", "SMS login over plaintext non-loopback HTTP is forbidden; use loopback or HTTPS", false)
 		return
 	}
@@ -55,7 +55,7 @@ func (s *Server) handleSMSStart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSMSCaptcha(w http.ResponseWriter, r *http.Request) {
-	if !IsSecureCredentialTransport(r, s.opts.TrustProxyHTTPS) {
+	if !s.isSecureTransport(r) {
 		writeErrorJSON(w, http.StatusForbidden, "insecure_transport", "submitting phone or CAPTCHA over plaintext non-loopback HTTP is forbidden", false)
 		return
 	}
@@ -82,7 +82,7 @@ func (s *Server) handleSMSCaptcha(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSMSCode(w http.ResponseWriter, r *http.Request) {
-	if !IsSecureCredentialTransport(r, s.opts.TrustProxyHTTPS) {
+	if !s.isSecureTransport(r) {
 		writeErrorJSON(w, http.StatusForbidden, "insecure_transport", "submitting SMS verification code over plaintext non-loopback HTTP is forbidden", false)
 		return
 	}
@@ -174,7 +174,8 @@ func (s *Server) handleAccountUsage(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, errStatus, errCode, errMsg, false)
 		return
 	}
-	dash, err := s.opts.Gateway.OpenDashboard(r.Context(), opts)
+	capture := s.prepareCapture(r, opts.Profile)
+	dash, err := s.openUIDashboard(r.Context(), opts)
 	if err != nil {
 		st, code, msg, retryable := httpStatusForError(err)
 		writeErrorJSON(w, st, code, msg, retryable)
@@ -188,6 +189,7 @@ func (s *Server) handleAccountUsage(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, st, code, msg, retryable)
 		return
 	}
+	capture(records, dash)
 	writeOKJSON(w, http.StatusOK, map[string]any{"page": page, "records": records})
 }
 
@@ -202,7 +204,20 @@ func (s *Server) handleAccountBills(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, errStatus, errCode, errMsg, false)
 		return
 	}
-	dash, err := s.opts.Gateway.OpenDashboard(r.Context(), opts)
+	requested := opts.Profile
+	scope, err := s.billScope(requested)
+	if err != nil {
+		writeErrorJSON(w, 400, "config", "账号配置不可用", false)
+		return
+	}
+	opts.Profile = scope.profile
+	opts.ExpectedUsername = scope.user
+	if opts.Credentials != nil && opts.BindIP == "" {
+		opts.BindIP = scope.bind
+	}
+	before, loadErr := s.updateHistory(scope, nil)
+	capture := s.prepareCapture(r, opts.Profile)
+	dash, err := s.openUIDashboard(r.Context(), opts)
 	if err != nil {
 		st, code, msg, retryable := httpStatusForError(err)
 		writeErrorJSON(w, st, code, msg, retryable)
@@ -216,7 +231,28 @@ func (s *Server) handleAccountBills(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, st, code, msg, retryable)
 		return
 	}
-	writeOKJSON(w, http.StatusOK, map[string]any{"page": page, "records": records})
+	after, err := s.billScope(requested)
+	if err != nil || after.key != scope.key {
+		writeErrorJSON(w, 409, "config", "账号已变化，请重新查询", false)
+		return
+	}
+	now := time.Now()
+	points := s.observedBills(scope, before.Revision, records, now)
+	if loadErr == nil && before.Enabled && len(points) > 0 {
+		_, loadErr = s.updateHistory(scope, func(h *billHistory) error {
+			if h.Revision != before.Revision || !h.Enabled {
+				return errHistoryChanged
+			}
+			h.merge(points, now)
+			return nil
+		})
+	}
+	data := map[string]any{"page": page, "records": records, "points": points, "queried_at": now.UTC(), "revision": before.Revision}
+	if loadErr != nil {
+		data["history_warning"] = "本地趋势未更新，请重新检查保存设置或存储权限。"
+	}
+	capture(records, dash)
+	writeOKJSON(w, http.StatusOK, data)
 }
 
 func (s *Server) handleAccountRecharges(w http.ResponseWriter, r *http.Request) {
@@ -230,7 +266,8 @@ func (s *Server) handleAccountRecharges(w http.ResponseWriter, r *http.Request) 
 		writeErrorJSON(w, errStatus, errCode, errMsg, false)
 		return
 	}
-	dash, err := s.opts.Gateway.OpenDashboard(r.Context(), opts)
+	capture := s.prepareCapture(r, opts.Profile)
+	dash, err := s.openUIDashboard(r.Context(), opts)
 	if err != nil {
 		st, code, msg, retryable := httpStatusForError(err)
 		writeErrorJSON(w, st, code, msg, retryable)
@@ -244,6 +281,7 @@ func (s *Server) handleAccountRecharges(w http.ResponseWriter, r *http.Request) 
 		writeErrorJSON(w, st, code, msg, retryable)
 		return
 	}
+	capture(records, dash)
 	writeOKJSON(w, http.StatusOK, map[string]any{"page": page, "records": records})
 }
 
@@ -335,16 +373,35 @@ func (s *Server) handlePreferencesPut(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, http.StatusInternalServerError, "internal", "failed to save preferences", false)
 		return
 	}
+	s.syncWindowPreferences()
 	writeOKJSON(w, http.StatusOK, saved)
 }
 
+func (s *Server) syncWindowPreferences() {
+	if window, ok := s.opts.Window.(interface{ ApplyWindowPreferences() }); ok {
+		window.ApplyWindowPreferences()
+	}
+}
+
 func (s *Server) handleKeepAliveRuleUpsert(w http.ResponseWriter, r *http.Request) {
-	var rule KeepAliveRule
-	if err := decodeJSONBody(r, &rule); err != nil {
+	var req struct {
+		KeepAliveRule
+		Authorize bool   `json:"authorize,omitempty"`
+		Binding   string `json:"binding,omitempty"`
+	}
+	if err := decodeJSONBody(r, &req); err != nil {
 		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "invalid keep-alive rule JSON", false)
 		return
 	}
-	snap, err := s.keepAlive.UpsertRule(rule)
+	intent := saveRule
+	if req.Authorize {
+		intent = authorizeRule
+	}
+	snap, err := s.keepAlive.saveRule(req.KeepAliveRule, intent, req.Binding)
+	if errors.Is(err, errKeepAlivePersistence) {
+		writeErrorJSON(w, http.StatusInternalServerError, "internal", errKeepAlivePersistence.Error(), false)
+		return
+	}
 	if err != nil {
 		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", err.Error(), false)
 		return
@@ -359,6 +416,10 @@ func (s *Server) handleKeepAliveRuleDelete(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	snap, err := s.keepAlive.DeleteRule(id)
+	if errors.Is(err, errKeepAlivePersistence) {
+		writeErrorJSON(w, http.StatusInternalServerError, "internal", errKeepAlivePersistence.Error(), false)
+		return
+	}
 	if err != nil {
 		writeErrorJSON(w, http.StatusNotFound, "not_found", err.Error(), false)
 		return
@@ -366,7 +427,7 @@ func (s *Server) handleKeepAliveRuleDelete(w http.ResponseWriter, r *http.Reques
 	writeOKJSON(w, http.StatusOK, snap)
 }
 
-// --- Safe Read-Only Dual-Channel Update Check (UI ui-v* + Core v*) ---
+// --- Read-Only UI Update Check ---
 
 const defaultUIReleasesURL = "https://api.github.com/repos/UnbalancedCat/ipgw-meta/releases?per_page=20"
 
@@ -380,7 +441,8 @@ type UpdateChannelResult struct {
 }
 
 type DualUpdateCheckResult struct {
-	UI   UpdateChannelResult `json:"ui"`
+	UI UpdateChannelResult `json:"ui"`
+	// Core reports the bundled version for clients using the existing API shape.
 	Core UpdateChannelResult `json:"core"`
 }
 
@@ -400,22 +462,10 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 
-	// 1. Check Core (v1.x) via ADR-0030 updater
-	coreClient := s.opts.Updater
-	if coreClient == nil {
-		coreClient = updater.New(updater.Options{CurrentVersion: s.opts.CoreVersion})
+	if !isTrackableReleaseVersion(s.opts.Version) {
+		writeOKJSON(w, http.StatusOK, result)
+		return
 	}
-	if coreRes, err := coreClient.Check(checkCtx); err != nil {
-		result.Core.Error = err.Error()
-	} else {
-		result.Core.CurrentVersion = coreRes.CurrentVersion
-		result.Core.LatestVersion = coreRes.LatestVersion
-		result.Core.UpdateAvailable = coreRes.UpdateAvailable
-		result.Core.Platform = coreRes.Platform
-		result.Core.ReleaseURL = coreRes.ReleaseURL
-	}
-
-	// 2. Check UI (ui-v*) via GitHub Releases list (HTTPS-only, bounded)
 	uiURL := s.opts.UIReleasesURL
 	if uiURL == "" {
 		uiURL = defaultUIReleasesURL
@@ -427,6 +477,412 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeOKJSON(w, http.StatusOK, result)
+}
+
+type ReleaseNoteItem struct {
+	TagName     string `json:"tag_name"`
+	Name        string `json:"name,omitempty"`
+	PublishedAt string `json:"published_at,omitempty"`
+	Body        string `json:"body,omitempty"`
+	HTMLURL     string `json:"html_url,omitempty"`
+	Prerelease  bool   `json:"prerelease,omitempty"`
+}
+
+type ChangelogResponse struct {
+	Deferred           bool              `json:"deferred,omitempty"`
+	Mode               string            `json:"mode,omitempty"`
+	Claim              string            `json:"claim,omitempty"`
+	Claimed            bool              `json:"claimed_elsewhere,omitempty"`
+	BillingIntro       bool              `json:"billing_intro,omitempty"`
+	CurrentVersion     string            `json:"current_version"`
+	LastSeenVersion    string            `json:"last_seen_version,omitempty"`
+	ShouldShowWhatsNew bool              `json:"should_show_whats_new"`
+	Releases           []ReleaseNoteItem `json:"releases"`
+	Error              string            `json:"error,omitempty"`
+}
+
+// Desktop has a new server per process. A WebUI document claims its own preview.
+func (s *Server) handleDevPreview(w http.ResponseWriter, _ *http.Request) {
+	if s.stateStore.loadErr != nil {
+		writeErrorJSON(w, 500, "intro_unavailable", "请检查本机界面状态文件", false)
+		return
+	}
+	pref := s.stateStore.Preferences()
+	show := !isTrackableReleaseVersion(s.opts.Version) && (pref.DevHistoryPreview == nil || *pref.DevHistoryPreview)
+	if show && !s.introVisible() {
+		writeOKJSON(w, http.StatusOK, map[string]bool{"show": false, "deferred": true})
+		return
+	}
+	if s.opts.Window != nil {
+		show = show && s.previewClaimed.CompareAndSwap(false, true)
+	}
+	writeOKJSON(w, http.StatusOK, map[string]bool{"show": show})
+}
+
+func isTrackableReleaseVersion(ver string) bool {
+	v := strings.TrimSpace(ver)
+	if v == "" || v == "dev" || strings.HasPrefix(v, "dev-") {
+		return false
+	}
+	return true
+}
+
+// fetchUIChangelogFn can be overridden in unit tests to avoid live network calls.
+var fetchUIChangelogFn = fetchUIChangelog
+
+func (s *Server) handleUpdateChangelog(w http.ResponseWriter, r *http.Request) {
+	currentVersion := strings.TrimSpace(s.opts.Version)
+	lastSeen := strings.TrimSpace(s.stateStore.LastSeenVersion())
+	onlyCheck := strings.TrimSpace(r.URL.Query().Get("only_check")) == "1"
+
+	historyIntro := isHistoryIntro(currentVersion)
+	if onlyCheck && (r.URL.Query().Get("local") == "1" || historyIntro) {
+		s.checkIntroduction(w, r, currentVersion)
+		return
+	}
+	shouldShow := false
+	if isTrackableReleaseVersion(currentVersion) {
+		if lastSeen == "" && onlyCheck {
+			// Fresh install: silently record current version without interrupting the user.
+			_ = s.stateStore.SetLastSeenVersion(currentVersion)
+			lastSeen = currentVersion
+		} else if newerUI(currentVersion, lastSeen) {
+			shouldShow = true
+		}
+	}
+
+	resp := ChangelogResponse{
+		CurrentVersion:     currentVersion,
+		LastSeenVersion:    lastSeen,
+		ShouldShowWhatsNew: shouldShow,
+		Releases:           []ReleaseNoteItem{},
+	}
+
+	if onlyCheck && (!shouldShow || historyIntro) {
+		writeOKJSON(w, http.StatusOK, resp)
+		return
+	}
+
+	uiURL := s.opts.UIReleasesURL
+	if uiURL == "" {
+		uiURL = defaultUIReleasesURL
+	}
+	fetchCtx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+
+	items, err := fetchUIChangelogFn(fetchCtx, uiURL, 5)
+	if err != nil {
+		resp.Error = err.Error()
+	} else {
+		if onlyCheck && shouldShow {
+			items = filterIncrementalReleases(items, lastSeen)
+		}
+		resp.Releases = items
+	}
+	writeOKJSON(w, http.StatusOK, resp)
+}
+
+func filterIncrementalReleases(items []ReleaseNoteItem, lastSeen string) []ReleaseNoteItem {
+	if len(items) == 0 {
+		return items
+	}
+	seen := strings.TrimSpace(lastSeen)
+	if seen == "" {
+		return items[:1]
+	}
+	filtered := make([]ReleaseNoteItem, 0, len(items))
+	for _, item := range items {
+		if strings.EqualFold(strings.TrimSpace(item.TagName), seen) {
+			break
+		}
+		filtered = append(filtered, item)
+	}
+	if len(filtered) == 0 {
+		return items[:1]
+	}
+	return filtered
+}
+
+const (
+	changelogStartMarker    = "<!-- changelog-start -->"
+	changelogEndMarker      = "<!-- changelog-end -->"
+	maxChangelogSummaryRune = 2000
+)
+
+func extractChangelogSummary(raw string) string {
+	normalized := strings.ReplaceAll(raw, "\r\n", "\n")
+	normalized = strings.ReplaceAll(normalized, "\r", "\n")
+	normalized = strings.TrimSpace(normalized)
+	if normalized == "" {
+		return ""
+	}
+
+	lower := strings.ToLower(normalized)
+	if sIdx := strings.Index(lower, changelogStartMarker); sIdx >= 0 {
+		contentStart := sIdx + len(changelogStartMarker)
+		if eIdx := strings.Index(lower[contentStart:], changelogEndMarker); eIdx >= 0 {
+			inner := cleanMarkdownEdges(normalized[contentStart : contentStart+eIdx])
+			if inner != "" {
+				return truncateRunes(inner, maxChangelogSummaryRune)
+			}
+		}
+	}
+
+	lines := strings.Split(normalized, "\n")
+	type mdSection struct {
+		heading string
+		level   int
+		lines   []string
+	}
+	var sections []mdSection
+	cur := mdSection{}
+	inFence := false
+
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+			cur.lines = append(cur.lines, line)
+			continue
+		}
+		if !inFence {
+			if lvl, title, ok := parseMarkdownHeading(trimmed); ok {
+				if isBoilerplateTailHeading(title) {
+					break
+				}
+				sections = append(sections, cur)
+				cur = mdSection{
+					heading: title,
+					level:   lvl,
+					lines:   []string{line},
+				}
+				continue
+			}
+		}
+		cur.lines = append(cur.lines, line)
+	}
+	sections = append(sections, cur)
+
+	hasChangeSection := false
+	for _, sec := range sections {
+		if isChangelogHeading(sec.heading) {
+			hasChangeSection = true
+			break
+		}
+	}
+
+	var kept []string
+	for _, sec := range sections {
+		if sec.level == 0 {
+			// Preamble before the first heading.
+			if !hasChangeSection {
+				cleaned := stripBoilerplatePreamble(sec.lines)
+				if cleaned != "" {
+					kept = append(kept, cleaned)
+				}
+			}
+			continue
+		}
+		// Drop redundant top-level release title (e.g. "## IPGW-Meta 桌面客户端（GUI）与 WebUI ui-v...").
+		if isReleaseTitleHeading(sec.heading) {
+			if !hasChangeSection {
+				cleaned := stripBoilerplatePreamble(sec.lines[1:])
+				if cleaned != "" {
+					kept = append(kept, cleaned)
+				}
+			}
+			continue
+		}
+		if hasChangeSection && isGenericFeatureHeading(sec.heading) {
+			continue
+		}
+		block := cleanMarkdownEdges(strings.Join(sec.lines, "\n"))
+		if block != "" {
+			kept = append(kept, block)
+		}
+	}
+
+	result := cleanMarkdownEdges(strings.Join(kept, "\n\n"))
+	if result == "" {
+		result = cleanMarkdownEdges(normalized)
+	}
+	return truncateRunes(result, maxChangelogSummaryRune)
+}
+
+func parseMarkdownHeading(trimmed string) (int, string, bool) {
+	lvl := 0
+	for lvl < len(trimmed) && lvl < 6 && trimmed[lvl] == '#' {
+		lvl++
+	}
+	if lvl == 0 || lvl >= len(trimmed) || trimmed[lvl] != ' ' {
+		return 0, "", false
+	}
+	return lvl, strings.TrimSpace(trimmed[lvl+1:]), true
+}
+
+func isBoilerplateTailHeading(title string) bool {
+	t := strings.ToLower(strings.TrimSpace(title))
+	for _, kw := range []string{
+		"快速安装", "手动下载", "首次运行提示", "一键安装", "docker 部署",
+		"installation", "quick start", "quick install", "downloads",
+	} {
+		if strings.Contains(t, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+func isChangelogHeading(title string) bool {
+	t := strings.ToLower(strings.TrimSpace(title))
+	for _, kw := range []string{
+		"本次更新", "更新内容", "更新日志", "主要变更", "变更说明", "变更记录", "新增与修复",
+		"what's changed", "changelog", "release notes", "changes",
+	} {
+		if strings.Contains(t, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+func isGenericFeatureHeading(title string) bool {
+	t := strings.ToLower(strings.TrimSpace(title))
+	return strings.Contains(t, "核心功能") || strings.Contains(t, "core features")
+}
+
+func isReleaseTitleHeading(title string) bool {
+	t := strings.ToLower(strings.TrimSpace(title))
+	return strings.HasPrefix(t, "ipgw-meta")
+}
+
+func stripBoilerplatePreamble(lines []string) string {
+	var out []string
+	skippingNote := false
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if skippingNote {
+			if strings.HasPrefix(trimmed, ">") {
+				continue
+			}
+			skippingNote = false
+		}
+		if strings.HasPrefix(trimmed, ">") && strings.Contains(trimmed, "[!NOTE]") {
+			skippingNote = true
+			continue
+		}
+		out = append(out, line)
+	}
+	return cleanMarkdownEdges(strings.Join(out, "\n"))
+}
+
+func cleanMarkdownEdges(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	for len(lines) > 0 {
+		t := strings.TrimSpace(lines[0])
+		if t == "" || t == "---" || t == "***" || t == "___" {
+			lines = lines[1:]
+			continue
+		}
+		break
+	}
+	for len(lines) > 0 {
+		t := strings.TrimSpace(lines[len(lines)-1])
+		if t == "" || t == "---" || t == "***" || t == "___" {
+			lines = lines[:len(lines)-1]
+			continue
+		}
+		break
+	}
+	var compact []string
+	blankRun := 0
+	for _, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			blankRun++
+			if blankRun <= 1 {
+				compact = append(compact, "")
+			}
+			continue
+		}
+		blankRun = 0
+		compact = append(compact, line)
+	}
+	return strings.TrimSpace(strings.Join(compact, "\n"))
+}
+
+func truncateRunes(s string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return s
+	}
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	return strings.TrimSpace(string(runes[:maxRunes])) + "\n…"
+}
+
+func fetchUIChangelog(ctx context.Context, rawURL string, limit int) ([]ReleaseNoteItem, error) {
+	if limit <= 0 {
+		limit = 5
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") {
+		return nil, errors.New("UI changelog URL must use HTTPS")
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "IPGW-Meta-WebUI/1 (+https://github.com/UnbalancedCat/ipgw-meta)")
+	req.Header.Set("Accept", "application/vnd.github+json")
+
+	httpClient := &http.Client{Timeout: 12 * time.Second}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("release list request failed with status %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+
+	var releases []struct {
+		TagName     string `json:"tag_name"`
+		Name        string `json:"name"`
+		PublishedAt string `json:"published_at"`
+		Body        string `json:"body"`
+		HTMLURL     string `json:"html_url"`
+		Draft       bool   `json:"draft"`
+		Prerelease  bool   `json:"prerelease"`
+	}
+	if err := json.Unmarshal(body, &releases); err != nil {
+		return nil, errors.New("invalid release list JSON")
+	}
+
+	out := make([]ReleaseNoteItem, 0, limit)
+	for _, rel := range releases {
+		if rel.Draft || !strings.HasPrefix(rel.TagName, "ui-v") {
+			continue
+		}
+		notes := extractChangelogSummary(rel.Body)
+		out = append(out, ReleaseNoteItem{
+			TagName:     rel.TagName,
+			Name:        strings.TrimSpace(rel.Name),
+			PublishedAt: rel.PublishedAt,
+			Body:        notes,
+			HTMLURL:     rel.HTMLURL,
+			Prerelease:  rel.Prerelease,
+		})
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out, nil
 }
 
 func checkUIRelease(ctx context.Context, rawURL, currentVersion, platform string) (UpdateChannelResult, error) {
@@ -608,54 +1064,43 @@ func compareSimpleSemVer(a, b simpleSemVer) int {
 	return 0
 }
 
-// --- Secure Profile Secret Provisioning Helpers ---
-
-func (s *Server) provisionProfileSecret(provider config.CredentialProvider, profileName, reference, secret string) (string, error) {
-	if secret == "" {
-		return reference, nil
+// provisionProfileSecret writes a validated file credential.
+func (s *Server) provisionProfileSecret(reference, secret string) (string, error) {
+	if strings.TrimSpace(s.opts.ConfigBaseDir) == "" {
+		return "", errors.New("config base directory is unavailable for file credential storage")
 	}
-	switch provider {
-	case config.ProviderKeyring:
-		opts := config.ProviderOptions{Keyring: s.opts.Keyring}
-		if reference == "" {
-			freshRef, err := config.NewOpaqueKeyringReference("profile-")
-			if err != nil {
-				return "", err
-			}
-			ref := config.CredentialRef{Provider: config.ProviderKeyring, Reference: freshRef}
-			if err := config.SetFreshKeyringPassword(ref, secret, opts); err != nil {
-				return "", err
-			}
-			return freshRef, nil
-		}
-		ref := config.CredentialRef{Provider: config.ProviderKeyring, Reference: reference}
-		if err := config.SetKeyringPassword(ref, secret, opts); err != nil {
+	if filepath.IsAbs(reference) {
+		return "", errors.New("file credential reference must be a relative path inside the config directory when writing from WebUI")
+	}
+	clean := filepath.Clean(reference)
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return "", errors.New("file credential reference must not escape the config directory")
+	}
+	target := filepath.Join(s.opts.ConfigBaseDir, clean)
+	if store, ok := s.opts.Store.(*config.Store); ok {
+		configPath, err := filepath.Abs(store.Path)
+		if err != nil {
 			return "", err
 		}
-		return reference, nil
-
-	case config.ProviderFile:
-		if strings.TrimSpace(s.opts.ConfigBaseDir) == "" {
-			return "", errors.New("config base directory is unavailable for file credential storage")
+		targetPath, err := filepath.Abs(target)
+		if err != nil {
+			return "", err
 		}
-		rel := strings.TrimSpace(reference)
-		if rel == "" {
-			rel = filepath.Join("secrets", profileName+".secret")
+		if relative, err := filepath.Rel(configPath, targetPath); err == nil && relative == "." {
+			return "", errors.New("file credential reference must not target the profile configuration")
 		}
-		if filepath.IsAbs(rel) {
-			return "", errors.New("file credential reference must be a relative path inside the config directory when writing from WebUI")
-		}
-		clean := filepath.Clean(rel)
-		if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-			return "", errors.New("file credential reference must not escape the config directory")
-		}
-		target := filepath.Join(s.opts.ConfigBaseDir, clean)
-		if err := config.WritePrivateFile(target, []byte(secret)); err != nil {
-			return "", fmt.Errorf("write restricted credential file: %w", err)
-		}
-		return filepath.ToSlash(clean), nil
-
-	default:
-		return "", fmt.Errorf("saving a secret is only supported for keyring or file providers")
 	}
+	if err := config.EnsurePrivateDirectory(s.opts.ConfigBaseDir); err != nil {
+		return "", err
+	}
+	if err := config.EnsurePrivateDirectory(filepath.Dir(target)); err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
+		return "", errors.New("无法创建独立凭据文件")
+	}
+	if err := config.WritePrivateFile(target, []byte(secret)); err != nil {
+		return "", fmt.Errorf("write restricted credential file: %w", err)
+	}
+	return filepath.ToSlash(clean), nil
 }

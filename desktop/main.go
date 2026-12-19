@@ -7,7 +7,9 @@ import (
 	"io"
 	"net"
 	"os"
-	"sync/atomic"
+	"runtime"
+	"strings"
+	"sync"
 	"time"
 
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
@@ -18,24 +20,55 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
-var (
-	version     = "dev"
-	coreVersion = "v1.7.0"
+const (
+	fullWindowWidth     = 1040
+	fullWindowHeight    = 700
+	fullWindowMinWidth  = 760
+	fullWindowMinHeight = 520
+	miniWindowWidth     = 332
+	miniWindowHeight    = 360
 )
+
+var version = "dev"
+
+func normalizeWindowMode(mode string) string {
+	if strings.EqualFold(strings.TrimSpace(mode), "mini") {
+		return "mini"
+	}
+	return "full"
+}
 
 func main() {
 	os.Exit(run(os.Args[1:]))
+}
+
+func shouldStartHidden(forceShow, startMinimized, silentStart bool) bool {
+	return !forceShow && (startMinimized || silentStart)
+}
+
+func filterLaunchArgs(args []string) []string {
+	out := make([]string, 0, len(args))
+	for _, a := range args {
+		// macOS LaunchServices may inject -psn_0_xxxxx when launching .app bundles.
+		if strings.HasPrefix(a, "-psn_") {
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
 }
 
 func run(args []string) int {
 	fs := flag.NewFlagSet("ipgw-gui", flag.ContinueOnError)
 	configPath := fs.String("config", os.Getenv("IPGW_CONFIG"), "Path to ipgw-meta config.yaml")
 	startMinimized := fs.Bool("minimized", false, "Start minimized in the system tray")
+	forceShow := fs.Bool("show", false, "Show main window on startup, overriding silent start")
+	waitPID := fs.Int("wait-pid", 0, "Wait for a previous ipgw-gui process ID to exit before starting")
 	keepAliveEnabled := fs.Bool("keepalive", false, "Enable background gateway keep-alive on startup")
 	showVersion := fs.Bool("version", false, "Print version and exit")
 	showVersionShort := fs.Bool("V", false, "Print version and exit")
 
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(filterLaunchArgs(args)); err != nil {
 		if err == flag.ErrHelp {
 			return 0
 		}
@@ -46,6 +79,9 @@ func run(args []string) int {
 		return 0
 	}
 
+	if *waitPID > 0 {
+		waitForParentExit(*waitPID, 10*time.Second)
+	}
 	webui.CleanupOldExecutable()
 
 	paths, err := config.DefaultPaths()
@@ -68,94 +104,118 @@ func run(args []string) int {
 	kaCfg := webui.DefaultKeepAliveConfig()
 	kaCfg.Enabled = *keepAliveEnabled
 
-	var mainWin *application.WebviewWindow
-	var trayWin *application.WebviewWindow
 	var autostartMenuItem *application.MenuItem
-	var trayMenu *application.Menu
-	var quitting atomic.Bool
+	var keepAliveMenuItem *application.MenuItem
+	var statusMenuItem *application.MenuItem
+	winCtrl := &desktopWindowController{}
+	var mainMenuItem, quickMenuItem, toggleMenuItem *application.MenuItem
+	var trayModeCtrl *desktopTrayModeController
+	applyTrayMode := func(compat bool) {
+		if compat {
+			winCtrl.dismissTray()
+			mainMenuItem.SetLabel("打开完整面板")
+			quickMenuItem.SetLabel("打开 Mini 面板")
+		} else {
+			mainMenuItem.SetLabel("打开主面板")
+			quickMenuItem.SetLabel("打开快控面板")
+		}
+		toggleMenuItem.SetHidden(compat)
+	}
+	trayModeCtrl = newDesktopTrayModeController(func(_ bool) {
+		application.InvokeAsync(func() {
+			if !winCtrl.closing {
+				applyTrayMode(trayModeCtrl.Compatibility())
+			}
+		})
+	})
+	trayCompatibility := func() bool { return trayModeCtrl != nil && trayModeCtrl.Compatibility() }
 
 	showMainWindow := func() {
-		if trayWin != nil {
-			trayWin.Hide()
-		}
-		if mainWin != nil {
-			mainWin.Show()
-			mainWin.UnMinimise()
-			mainWin.Focus()
-		}
+		application.InvokeAsync(func() { _ = winCtrl.openMain("") })
 	}
 
-	autostartCtrl := &desktopAutostartController{
-		onChange: func(enabled bool) {
-			if autostartMenuItem != nil && trayMenu != nil {
-				autostartMenuItem.SetChecked(enabled)
-				trayMenu.Update()
-			}
-		},
+	syncTrayAutostart := func(enabled bool) {
+		if autostartMenuItem == nil {
+			return
+		}
+		application.InvokeSync(func() {
+			autostartMenuItem.SetChecked(enabled)
+		})
+	}
+
+	syncTrayKeepAlive := func(enabled bool) {
+		if keepAliveMenuItem == nil {
+			return
+		}
+		application.InvokeSync(func() {
+			keepAliveMenuItem.SetChecked(enabled)
+		})
 	}
 
 	var srv *webui.Server
-	var wailsApp *application.App
+	autostartCtrl := &desktopAutostartController{
+		onSync: func(enabled bool, broadcast bool) {
+			syncTrayAutostart(enabled)
+			if broadcast && srv != nil {
+				srv.Broker().Publish(webui.EventAutostart, map[string]any{
+					"available": true,
+					"enabled":   enabled,
+				})
+			}
+		},
+	}
 
 	quitApp := func() {
-		quitting.Store(true)
-		if trayWin != nil {
-			trayWin.Hide()
-		}
-		if mainWin != nil {
-			mainWin.Hide()
-		}
-		if wailsApp != nil {
-			wailsApp.Quit()
-		}
+		application.InvokeAsync(func() {
+			winCtrl.closing = true
+			winCtrl.cancelSingleClick()
+			winCtrl.dismissTray()
+			winCtrl.main.Hide()
+			winCtrl.app.Quit()
+		})
 	}
+	winCtrl.onQuit = quitApp
 
-	winCtrl := &desktopWindowController{
-		getWin: func() *application.WebviewWindow { return mainWin },
-		shouldHideOnClose: func() bool {
-			if srv == nil {
-				return true
-			}
-			return srv.StateStore().Preferences().CloseToTray
-		},
-		onQuit: quitApp,
-	}
-
-	srv, err = webui.NewServer(webui.Options{
+	serverOpts := webui.Options{
 		ListenAddr:      ln.Addr().String(),
 		Version:         version,
-		CoreVersion:     coreVersion,
 		ConfigBaseDir:   paths.BaseDir,
 		ConfigFilePath:  paths.ConfigFile,
 		KeepAlive:       kaCfg,
 		Gateway:         svc,
 		Store:           svc.Store,
-		OnOpenDashboard:  showMainWindow,
-		OpenPath:         openLocalPath,
+		OnOpenDashboard: showMainWindow,
+		OpenPath:        openLocalPath,
+		OpenHelp: func(url string) error {
+			if winCtrl.app == nil {
+				return fmt.Errorf("desktop not ready")
+			}
+			return winCtrl.app.Browser.OpenURL(url)
+		},
 		OnRequestRestart: quitApp,
 		Autostart:        autostartCtrl,
-		Window:          winCtrl,
-	})
+		Window:           winCtrl,
+	}
+	if trayModeCtrl != nil {
+		serverOpts.TrayMode = trayModeCtrl
+	}
+	srv, err = webui.NewServer(serverOpts)
 	if err != nil {
 		_ = ln.Close()
 		_, _ = fmt.Fprintf(os.Stderr, "ipgw-gui: init webui server: %v\n", err)
 		return 1
 	}
 
+	winCtrl.prefs = srv.StateStore()
+	winCtrl.broker = srv.Broker()
 	srvCtx, cancelSrv := context.WithCancel(context.Background())
 	defer cancelSrv()
-
-	srvDone := make(chan struct{})
-	go func() {
-		defer close(srvDone)
-		_ = srv.ServeListener(srvCtx, ln)
-	}()
 
 	iconOffline := renderTrayIconPNG(trayIconOffline)
 	iconOnline := renderTrayIconPNG(trayIconOnline)
 	iconAlert := renderTrayIconPNG(trayIconAlert)
 
-	wailsApp = application.New(application.Options{
+	wailsApp := application.New(application.Options{
 		Name:        "IPGW-Meta",
 		Description: "NEU Campus Network Gateway Client",
 		Icon:        appIconPNG(),
@@ -169,67 +229,111 @@ func run(args []string) int {
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
 	})
+	winCtrl.app = wailsApp
 
 	initialPrefs := srv.StateStore().Preferences()
-
-	// Primary Dashboard Window (immersive frameless with native drag & 8-way resize)
-	mainWin = wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
+	winCtrl.mode = normalizeWindowMode(initialPrefs.WindowMode)
+	mainOpts := application.WebviewWindowOptions{
 		Title:     "IPGW-Meta",
-		Width:     1040,
-		Height:    700,
-		MinWidth:  760,
-		MinHeight: 520,
+		Width:     fullWindowWidth,
+		Height:    fullWindowHeight,
+		MinWidth:  fullWindowMinWidth,
+		MinHeight: fullWindowMinHeight,
 		Frameless: true,
-		Hidden:    *startMinimized || initialPrefs.SilentStart,
+		Hidden:    shouldStartHidden(*forceShow, *startMinimized, initialPrefs.SilentStart),
 		URL:       baseURL + "/",
-	})
-	mainWin.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		if !quitting.Load() && srv.StateStore().Preferences().CloseToTray {
-			mainWin.Hide()
-			e.Cancel()
-		}
+	}
+	if winCtrl.mode == "mini" {
+		mainOpts.Width = miniWindowWidth
+		mainOpts.Height = miniWindowHeight
+		mainOpts.MinWidth = miniWindowWidth
+		mainOpts.MinHeight = miniWindowHeight
+		mainOpts.DisableResize = true
+		mainOpts.AlwaysOnTop = initialPrefs.MiniAlwaysOnTop
+	}
+
+	// Primary Dashboard Window (supports full <-> mini mode with remembered last mode)
+	winCtrl.main = wailsApp.Window.NewWithOptions(mainOpts)
+	winCtrl.main.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		application.InvokeSync(func() {
+			if !winCtrl.closing {
+				e.Cancel()
+				winCtrl.Close()
+			}
+		})
 	})
 
-	// Compact Tray Popover Window (CC Switch inspired, compact height)
-	trayWin = wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
+	// The reusable tray window only hosts the transient quick panel.
+	winCtrl.tray = wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:           "IPGW-Meta Quick Control",
-		Width:           332,
-		Height:          340,
+		Width:           miniWindowWidth,
+		Height:          miniWindowHeight,
 		DisableResize:   true,
 		Frameless:       true,
 		AlwaysOnTop:     true,
 		Hidden:          true,
-		HideOnFocusLost: true,
+		HideOnFocusLost: false,
 		URL:             baseURL + "/tray",
 	})
-	trayWin.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		if !quitting.Load() {
-			trayWin.Hide()
-			e.Cancel()
-		}
-	})
+	winCtrl.bindEvents()
 
 	// System Tray + Native Context Menu
 	systray := wailsApp.SystemTray.New()
+	winCtrl.positionTray = func() { _ = systray.PositionWindow(winCtrl.tray, trayOffset) }
 	applyTrayIcon := func(icon []byte) {
 		systray.SetIcon(icon)
 		systray.SetDarkModeIcon(icon)
 	}
 	applyTrayIcon(iconOffline)
 	systray.SetTooltip("IPGW-Meta · 检测中")
-	systray.AttachWindow(trayWin).WindowOffset(6)
-	systray.OnDoubleClick(func() {
-		showMainWindow()
+	systray.OnClick(func() {
+		if runtime.GOOS == "linux" {
+			showMainWindow()
+			return
+		}
+		application.InvokeAsync(winCtrl.clickTray)
 	})
+	if runtime.GOOS == "windows" {
+		systray.OnDoubleClick(func() { application.InvokeAsync(winCtrl.doubleClickTray) })
+	}
 
 	menu := wailsApp.NewMenu()
-	trayMenu = menu
-	statusMenuItem := menu.Add("状态：检测中…")
+	statusMenuItem = menu.Add("状态：检测中…")
 	statusMenuItem.SetEnabled(false)
 	menu.AddSeparator()
 
-	menu.Add("打开主面板").OnClick(func(_ *application.Context) {
-		showMainWindow()
+	openMode := func(mode string) {
+		if err := winCtrl.openMain(mode); err != nil {
+			srv.Broker().RecordActivity("window", "failed", "state_error", "无法更新窗口模式")
+		}
+	}
+	mainMenuItem = menu.Add("打开主面板").OnClick(func(_ *application.Context) {
+		application.InvokeAsync(func() {
+			if trayCompatibility() {
+				openMode("full")
+			} else {
+				openMode("")
+			}
+		})
+	})
+	quickMenuItem = menu.Add("打开快控面板").OnClick(func(_ *application.Context) {
+		application.InvokeAsync(func() {
+			if trayCompatibility() {
+				openMode("mini")
+			} else {
+				winCtrl.cancelSingleClick()
+				winCtrl.showQuick()
+			}
+		})
+	})
+	toggleMenuItem = menu.Add("切换 Mini / 完整模式").OnClick(func(_ *application.Context) {
+		application.InvokeAsync(func() {
+			if winCtrl.mode == "mini" {
+				openMode("full")
+			} else {
+				openMode("mini")
+			}
+		})
 	})
 	menu.Add("刷新状态").OnClick(func(_ *application.Context) {
 		go func() {
@@ -264,38 +368,47 @@ func run(args []string) int {
 	})
 	menu.AddSeparator()
 
-	keepAliveMenuItem := menu.AddCheckbox("自动重连", srv.KeepAlive().Snapshot().EnabledCount > 0)
-	keepAliveMenuItem.OnClick(func(_ *application.Context) {
-		snap := srv.KeepAlive().Snapshot()
-		next := snap.Config
-		next.Enabled = snap.EnabledCount == 0
-		srv.KeepAlive().UpdateConfig(next)
+	keepAliveMenuItem = menu.AddCheckbox("自动重连", srv.KeepAlive().Snapshot().EnabledCount > 0)
+	keepAliveMenuItem.OnClick(func(ctx *application.Context) {
+		snap := srv.KeepAlive().SetAllEnabled(ctx.IsChecked())
+		syncTrayKeepAlive(snap.EnabledCount > 0)
 	})
 
 	autostartInitial, _ := autostartCtrl.IsEnabled()
 	autostartMenuItem = menu.AddCheckbox("开机自启", autostartInitial)
-	autostartMenuItem.OnClick(func(_ *application.Context) {
-		cur, _ := autostartCtrl.IsEnabled()
-		if err := autostartCtrl.SetEnabled(!cur); err != nil {
+	autostartMenuItem.OnClick(func(ctx *application.Context) {
+		if err := autostartCtrl.SetEnabled(ctx.IsChecked()); err != nil {
 			srv.Broker().RecordActivity("autostart", "failed", "", "failed to update autostart")
 		}
 	})
 
 	menu.AddSeparator()
 	menu.Add("退出 IPGW-Meta").OnClick(func(_ *application.Context) {
-		quitting.Store(true)
-		if trayWin != nil {
-			trayWin.Hide()
-		}
-		if mainWin != nil {
-			mainWin.Hide()
-		}
 		cancelSrv()
-		wailsApp.Quit()
+		quitApp()
 	})
+	if trayModeCtrl != nil {
+		trayModeCtrl.SetStore(srv.StateStore())
+	}
+	if trayCompatibility() {
+		mainMenuItem.SetLabel("打开完整面板")
+		quickMenuItem.SetLabel("打开 Mini 面板")
+		toggleMenuItem.SetHidden(true)
+	}
 	systray.SetMenu(menu)
 
-	// Subscribe to SSE broker to keep tray icon, tooltip, and menu labels in sync.
+	setTrayStatus := func(icon []byte, label, detail string) {
+		applyTrayIcon(icon)
+		systray.SetTooltip("IPGW-Meta · " + label)
+		if statusMenuItem != nil {
+			application.InvokeSync(func() {
+				statusMenuItem.SetLabel("状态：" + label + detail)
+			})
+		}
+	}
+
+	// Subscribe to SSE broker to keep tray icon, tooltip, and menu labels in sync
+	// via in-place setters (avoids Wails v3.1.0 Menu.Update() clobbering Linux D-Bus bindings).
 	eventCh, unsub := srv.Broker().Subscribe()
 	defer unsub()
 
@@ -310,32 +423,33 @@ func run(args []string) int {
 				}
 				switch ev.Type {
 				case webui.EventStatus:
-					if st, ok := ev.Data.(ipgw.Status); ok {
-						if st.Session == ipgw.SessionOnline {
-							applyTrayIcon(iconOnline)
+					if st, ok := webui.ExtractStatusPayload(ev.Data); ok {
+						switch {
+						case st.Session == ipgw.SessionOnline:
 							label := "已在线"
 							if st.Username != "" {
 								label = fmt.Sprintf("已在线 (%s)", st.Username)
 							}
-							systray.SetTooltip("IPGW-Meta · " + label)
-							statusMenuItem.SetLabel("状态：" + label)
-						} else {
-							applyTrayIcon(iconOffline)
-							systray.SetTooltip("IPGW-Meta · 离线")
-							statusMenuItem.SetLabel("状态：离线")
+							setTrayStatus(iconOnline, label, "")
+						case st.LocalNetwork == webui.LocalNetworkNone:
+							setTrayStatus(iconOffline, "无网络连接", "（等待网络恢复）")
+						case st.Network == ipgw.NetworkUnreachable:
+							setTrayStatus(iconOffline, "网络不可达", "（等待网络恢复）")
+						default:
+							setTrayStatus(iconOffline, "离线", "")
 						}
-						menu.Update()
 					}
 				case webui.EventKeepAlive:
 					if snap, ok := ev.Data.(webui.KeepAliveSnapshot); ok {
-						keepAliveMenuItem.SetChecked(snap.EnabledCount > 0)
-						if snap.AlertCount > 0 {
-							applyTrayIcon(iconAlert)
-							systray.SetTooltip("IPGW-Meta · 自动重连已暂停")
-						} else if snap.EnabledCount > 0 && snap.OnlineCount == snap.EnabledCount {
-							applyTrayIcon(iconOnline)
+						syncTrayKeepAlive(snap.EnabledCount > 0)
+						switch {
+						case snap.AlertCount > 0:
+							setTrayStatus(iconAlert, "自动重连已暂停", "")
+						case snap.EnabledCount > 0 && snap.OnlineCount == snap.EnabledCount:
+							setTrayStatus(iconOnline, "已在线", "")
+						case snap.EnabledCount > 0 && snap.State == webui.KeepAliveReconnecting:
+							setTrayStatus(iconOffline, "自动重连中", "")
 						}
-						menu.Update()
 					}
 				}
 			}
@@ -344,17 +458,53 @@ func run(args []string) int {
 
 	// Probe initial gateway status AFTER Wails finishes registering the OS tray
 	// icon so ShellNotifyIcon(NIM_MODIFY) always updates the visible icon.
+	wailsApp.Event.OnApplicationEvent(events.Common.SystemDidWake, func(_ *application.ApplicationEvent) {
+		srv.SystemDidWake()
+	})
 	wailsApp.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
+		if trayModeCtrl != nil {
+			trayModeCtrl.Run(srvCtx)
+		}
 		go func() {
 			time.Sleep(250 * time.Millisecond)
+			if !webui.HasActiveLocalIPv4() {
+				srv.Broker().Publish(webui.EventStatus, webui.StatusPayload{
+					Status: ipgw.Status{
+						Network:    ipgw.NetworkUnreachable,
+						Session:    ipgw.SessionUnknown,
+						ObservedAt: time.Now().UTC(),
+					},
+					LocalNetwork: webui.LocalNetworkNone,
+				})
+				return
+			}
 			ctx, cancel := context.WithTimeout(srvCtx, 10*time.Second)
 			defer cancel()
-			if st, err := svc.Status(ctx, app.RequestOptions{}); err == nil {
-				srv.Broker().Publish(webui.EventStatus, st)
+			st, err := svc.Status(ctx, app.RequestOptions{})
+			if err != nil {
+				srv.Broker().Publish(webui.EventStatus, webui.StatusPayload{
+					Status: ipgw.Status{
+						Network:    ipgw.NetworkUnreachable,
+						Session:    ipgw.SessionUnknown,
+						ObservedAt: time.Now().UTC(),
+					},
+					LocalNetwork: webui.LocalNetworkState(),
+				})
+				srv.Broker().RecordActivity("startup_status", "failed", "", "启动时无法探测网关状态")
+				return
 			}
+			srv.Broker().Publish(webui.EventStatus, webui.StatusPayload{
+				Status:       st,
+				LocalNetwork: webui.LocalNetworkAvailable,
+			})
 		}()
 	})
 
+	srvDone := make(chan struct{})
+	go func() {
+		defer close(srvDone)
+		_ = srv.ServeListener(srvCtx, ln)
+	}()
 	if err := wailsApp.Run(); err != nil {
 		_, _ = fmt.Fprintf(os.Stderr, "ipgw-gui: %v\n", err)
 		cancelSrv()
@@ -368,61 +518,56 @@ func run(args []string) int {
 }
 
 type desktopAutostartController struct {
-	onChange func(enabled bool)
+	mu     sync.Mutex
+	onSync func(enabled bool, broadcast bool)
 }
 
 func (c *desktopAutostartController) IsEnabled() (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return isAutostartEnabled()
 }
 
 func (c *desktopAutostartController) SetEnabled(enabled bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if err := setAutostartEnabled(enabled); err != nil {
+		if actual, readErr := isAutostartEnabled(); readErr == nil && c.onSync != nil {
+			c.onSync(actual, false)
+		}
 		return err
 	}
-	if c.onChange != nil {
-		c.onChange(enabled)
+	actual := enabled
+	if verified, readErr := isAutostartEnabled(); readErr == nil {
+		actual = verified
+	}
+	if c.onSync != nil {
+		c.onSync(actual, true)
 	}
 	return nil
 }
 
-type desktopWindowController struct {
-	getWin            func() *application.WebviewWindow
-	shouldHideOnClose func() bool
-	onQuit            func()
-}
-
-func (w *desktopWindowController) Minimize() {
-	if win := w.getWin(); win != nil {
-		win.Minimise()
+func wailsResizeBorder(edge string) (string, bool) {
+	switch edge {
+	case "n", "s", "w", "e", "nw", "ne", "sw", "se":
+		return edge + "-resize", true
+	default:
+		return "", false
 	}
 }
 
-func (w *desktopWindowController) ToggleMaximise() {
-	if win := w.getWin(); win != nil {
-		win.ToggleMaximise()
-	}
-}
-
-func (w *desktopWindowController) Close() {
-	if w.shouldHideOnClose != nil && !w.shouldHideOnClose() {
-		if w.onQuit != nil {
-			w.onQuit()
-		}
+func startWindowDrag(win application.Window) {
+	if win == nil {
 		return
 	}
-	if win := w.getWin(); win != nil {
-		win.Hide()
-	}
+	win.HandleMessage("wails:drag")
 }
 
-func (w *desktopWindowController) StartDrag() {
-	if win := w.getWin(); win != nil {
-		nativeStartDrag(win.NativeWindow())
+func startWindowResize(win application.Window, edge string) {
+	if win == nil {
+		return
 	}
-}
-
-func (w *desktopWindowController) StartResize(edge string) {
-	if win := w.getWin(); win != nil {
-		nativeStartResize(win.NativeWindow(), edge)
+	if border, ok := wailsResizeBorder(edge); ok {
+		win.HandleMessage("wails:resize:" + border)
 	}
 }

@@ -68,19 +68,32 @@ func IsSecureCredentialTransport(r *http.Request, trustProxyHTTPS bool) bool {
 	if r.TLS != nil {
 		return true
 	}
+	xfp := extractForwardedProto(r)
 	if isLoopbackRemoteAddr(r.RemoteAddr) {
-		// If behind a reverse proxy on loopback, X-Forwarded-Proto indicates the
-		// real client-to-proxy scheme. Only trust it as secure if it is https or absent.
-		xfp := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))
 		if xfp == "" {
 			return true
 		}
-		return trustProxyHTTPS && strings.EqualFold(xfp, "https")
+		return trustProxyHTTPS && xfp == "https"
 	}
-	if trustProxyHTTPS && strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https") {
+	return trustProxyHTTPS && xfp == "https"
+}
+
+// IsSecureCredentialTransportWithPolicy evaluates SEC-TRANSPORT-001 using the
+// live reverse-proxy policy (supporting trusted proxy IP/CIDR filtering and
+// X-Forwarded-Proto / X-Forwarded-Scheme / RFC 7239 Forwarded headers).
+func IsSecureCredentialTransportWithPolicy(r *http.Request, policy *SecurityPolicy) bool {
+	if r.TLS != nil {
 		return true
 	}
-	return false
+	xfp := extractForwardedProto(r)
+	trustedProxy := policy != nil && policy.isTrustedProxyRequest(r)
+	if isLoopbackRemoteAddr(r.RemoteAddr) {
+		if xfp == "" {
+			return true
+		}
+		return trustedProxy && xfp == "https"
+	}
+	return trustedProxy && xfp == "https"
 }
 
 type authManager struct {
@@ -174,6 +187,10 @@ func (a *authManager) isAuthenticated(r *http.Request) bool {
 // verifySameOrigin rejects cross-origin mutating requests when an Origin header
 // is present and does not match the request Host.
 func verifySameOrigin(r *http.Request) bool {
+	return verifySameOriginWithPolicy(r, nil)
+}
+
+func verifySameOriginWithPolicy(r *http.Request, policy *SecurityPolicy) bool {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		return true
@@ -186,5 +203,20 @@ func verifySameOrigin(r *http.Request) bool {
 	if err != nil {
 		return false
 	}
-	return strings.EqualFold(u.Host, r.Host)
+	if strings.EqualFold(u.Host, r.Host) {
+		return true
+	}
+	if policy != nil {
+		if policy.isTrustedProxyRequest(r) {
+			if fwdHost := extractForwardedHost(r); fwdHost != "" {
+				if strings.EqualFold(u.Host, fwdHost) || strings.EqualFold(u.Hostname(), fwdHost) {
+					return true
+				}
+			}
+		}
+		if policy.originAllowed(u) {
+			return true
+		}
+	}
+	return false
 }

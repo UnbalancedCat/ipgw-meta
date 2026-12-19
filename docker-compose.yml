@@ -10,7 +10,7 @@ services:
     network_mode: host
     # 若仅使用 bridge 模式，可注释上方 network_mode 并取消下方 ports 注释：
     # ports:
-    #   - "${IPGW_WEB_PORT:-19234}:19234"
+    #   - "${IPGW_WEB_PORT:-19234}:${IPGW_WEB_PORT:-19234}"
     environment:
       TZ: ${TZ:-Asia/Shanghai}
       # 启动时自动修正 /data 属主与 0700 权限并降权为非 root 运行（禁止设为 0）
@@ -20,8 +20,11 @@ services:
       IPGW_WEB_LISTEN: "0.0.0.0:${IPGW_WEB_PORT:-19234}"
       # 必填：请填入真实随机字符串（极空间/群晖等图形化 Compose 不会执行 $(openssl rand -hex 24)）
       IPGW_WEB_TOKEN: "${IPGW_WEB_TOKEN:?Please set a strong random IPGW_WEB_TOKEN in .env}"
-      # 置于 Nginx Proxy Manager / Caddy / Nginx 等 HTTPS 反向代理后时取消注释：
-      # IPGW_WEB_TRUST_PROXY_HTTPS: "true"
+      # 可选反向代理与安全设置，填写方式见 .env.example。
+      IPGW_WEB_TRUST_PROXY: "${IPGW_WEB_TRUST_PROXY:-}"
+      IPGW_WEB_TRUSTED_PROXIES: "${IPGW_WEB_TRUSTED_PROXIES:-}"
+      IPGW_WEB_ALLOWED_ORIGINS: "${IPGW_WEB_ALLOWED_ORIGINS:-}"
+      IPGW_WEB_CLICKJACKING_PROTECTION: "${IPGW_WEB_CLICKJACKING_PROTECTION:-}"
       # 可选：采用 env 凭据托管模式时取消注释：
       # IPGW_PASSWORD: "${IPGW_PASSWORD:-}"
     volumes:

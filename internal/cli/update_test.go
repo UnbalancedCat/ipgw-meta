@@ -84,21 +84,23 @@ func TestUpdateCommandModesAndGuards(t *testing.T) {
 		}
 	})
 
-	t.Run("meta update -y applies update", func(t *testing.T) {
-		up := &stubUpdater{checkRes: avail, applyRes: applied}
-		var stdout, stderr bytes.Buffer
-		exit := Execute(context.Background(), Options{
-			Mode:       ModeMeta,
-			Args:       []string{"update", "-y"},
-			NewGateway: func(config.Paths) Gateway { return &recordingGateway{} },
-			Updater:    up,
-			Out:        &stdout,
-			Err:        &stderr,
+	for _, mode := range []Mode{ModeMeta, ModeLegacy} {
+		t.Run(string(mode)+" update -y applies update", func(t *testing.T) {
+			up := &stubUpdater{checkRes: avail, applyRes: applied}
+			var stdout, stderr bytes.Buffer
+			exit := Execute(context.Background(), Options{
+				Mode:       mode,
+				Args:       []string{"update", "-y"},
+				NewGateway: func(config.Paths) Gateway { return &recordingGateway{} },
+				Updater:    up,
+				Out:        &stdout,
+				Err:        &stderr,
+			})
+			if exit != 0 || up.checks != 1 || up.applies != 1 || !strings.Contains(stdout.String(), "v1.5.0") {
+				t.Fatalf("exit=%d checks=%d applies=%d stdout=%q stderr=%q", exit, up.checks, up.applies, stdout.String(), stderr.String())
+			}
 		})
-		if exit != 0 || up.checks != 1 || up.applies != 1 || !strings.Contains(stdout.String(), "v1.5.0") {
-			t.Fatalf("exit=%d checks=%d applies=%d stdout=%q stderr=%q", exit, up.checks, up.applies, stdout.String(), stderr.String())
-		}
-	})
+	}
 
 	t.Run("legacy update --check reuses updater", func(t *testing.T) {
 		up := &stubUpdater{checkRes: avail}

@@ -9,7 +9,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { LogLevel, LogSnapshot } from "../lib/api";
-import { formatBytes } from "../lib/utils";
+import { formatFileSize } from "../lib/utils";
 import { Badge, Button, Card, Input, Select } from "./ui";
 
 const LEVEL_STYLES: Record<LogLevel, string> = {
@@ -63,20 +63,20 @@ export function LogsView({
   return (
     <Card className="p-5 flex flex-col gap-4 h-[calc(100vh-5.5rem)] min-h-[420px]">
       <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="space-y-0.5">
-          <div className="flex items-center gap-2">
+        <div className="space-y-0.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
             <ScrollText className="h-4 w-4 text-muted-foreground" />
-            <h2 className="text-sm font-semibold">运行日志（已脱敏）</h2>
+            <h2 className="text-base font-semibold">运行日志（已脱敏）</h2>
             <Badge tone={recording ? "success" : "neutral"}>
               {recording ? "磁盘记录中" : "仅内存缓冲"}
             </Badge>
             {snapshot && snapshot.file_size_bytes > 0 && (
-              <span className="text-[11px] font-mono text-muted-foreground">
-                {formatBytes(snapshot.file_size_bytes)}
+              <span className="text-meta tabular-nums text-muted-foreground">
+                {formatFileSize(snapshot.file_size_bytes)}
               </span>
             )}
           </div>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-note text-muted-foreground">
             内存保留最近 500 条；手动开启磁盘记录后自动按 5 MB × 3 轮转，严禁记录密码/验证码/Ticket
           </p>
         </div>
@@ -121,10 +121,11 @@ export function LogsView({
 
       {/* Filters bar */}
       <div className="flex flex-wrap items-center gap-2 shrink-0 text-xs">
-        <div className="w-32">
+        <div className="w-24 shrink-0">
           <Select
             value={level}
             onValueChange={(v) => onChangeLevel(v as LogLevel)}
+            className="w-full h-8"
             options={[
               { value: "debug", label: "Debug" },
               { value: "info", label: "Info" },
@@ -133,10 +134,11 @@ export function LogsView({
             ]}
           />
         </div>
-        <div className="w-36">
+        <div className="w-28 shrink-0">
           <Select
             value={sourceFilter}
             onValueChange={setSourceFilter}
+            className="w-full h-8"
             options={[
               { value: "all", label: "全部来源" },
               { value: "core", label: "core（认证）" },
@@ -146,13 +148,13 @@ export function LogsView({
             ]}
           />
         </div>
-        <div className="relative flex-1 min-w-44">
+        <div className="relative flex-1 min-w-32">
           <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="过滤日志关键词…"
-            className="pl-8"
+            className="h-8 pl-8 text-xs"
           />
         </div>
         <Button
@@ -164,32 +166,34 @@ export function LogsView({
         </Button>
       </div>
 
-      {/* Monospace log stream */}
-      <div className="flex-1 overflow-y-auto rounded-lg border border-border bg-muted/30 p-3 font-mono text-[11px] leading-relaxed space-y-1">
+      {/* Log stream (single-line horizontal scroll, no wrapping) */}
+      <div data-no-tab-swipe className="flex-1 overflow-x-auto overflow-y-auto rounded-lg border border-border bg-muted/30 p-3 text-note">
         {filtered.length === 0 ? (
           <div className="h-full flex items-center justify-center text-muted-foreground text-xs">
             暂无符合条件的日志记录
           </div>
         ) : (
-          filtered.map((entry) => (
-            <div
-              key={entry.id}
-              className="flex items-start gap-2 rounded px-1.5 py-0.5 hover:bg-muted/60"
-            >
-              <span className="text-muted-foreground shrink-0 select-none">
-                {new Date(entry.timestamp).toLocaleTimeString()}
-              </span>
-              <span
-                className={`rounded px-1.5 py-0 text-[10px] font-semibold uppercase shrink-0 ${
-                  LEVEL_STYLES[entry.level] ?? LEVEL_STYLES.info
-                }`}
+          <div className="w-max min-w-full space-y-1">
+            {filtered.map((entry) => (
+              <div
+                key={entry.id}
+                className="flex items-center gap-2 rounded px-1.5 py-0.5 hover:bg-muted/60 whitespace-nowrap"
               >
-                {entry.level}
-              </span>
-              <span className="text-muted-foreground shrink-0">[{entry.source}]</span>
-              <span className="break-all text-foreground">{entry.message}</span>
-            </div>
-          ))
+                <span className="text-muted-foreground shrink-0 select-none tabular-nums">
+                  {new Date(entry.timestamp).toLocaleTimeString()}
+                </span>
+                <span
+                  className={`rounded px-1.5 py-0 text-[0.6875rem]/4 font-semibold uppercase shrink-0 ${
+                    LEVEL_STYLES[entry.level] ?? LEVEL_STYLES.info
+                  }`}
+                >
+                  {entry.level}
+                </span>
+                <span className="text-muted-foreground shrink-0">[{entry.source}]</span>
+                <span className="text-foreground whitespace-nowrap">{entry.message}</span>
+              </div>
+            ))}
+          </div>
         )}
         <div ref={bottomRef} />
       </div>

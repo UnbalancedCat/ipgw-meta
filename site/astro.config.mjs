@@ -14,19 +14,13 @@ export default defineConfig({
       title: 'IPGW-Meta',
       description: '东北大学非官方、跨平台校园网客户端（桌面 GUI / NAS WebUI / CLI）与 Go SDK',
       defaultLocale: 'root',
+      disable404Route: true,
       locales: { root: { label: '简体中文', lang: 'zh-CN' } },
       logo: { src: './src/assets/logo.png', alt: 'IPGW-Meta' },
       favicon: '/favicon.png',
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/UnbalancedCat/ipgw-meta' }],
       customCss: ['./src/styles/custom.css'],
-      head: [{
-        tag: 'script',
-        content: `try {
-          if (localStorage.getItem('starlight-theme') === null) {
-            localStorage.setItem('starlight-theme', 'dark');
-          }
-        } catch { /* Storage can be unavailable in private browsing. */ }`,
-      }],
+      components: { Header: './src/components/landing/Header.astro' },
       sidebar: [
         {
           label: '快速开始',

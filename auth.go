@@ -17,6 +17,7 @@ import (
 	"github.com/UnbalancedCat/ipgw-meta/internal/cas"
 	"github.com/UnbalancedCat/ipgw-meta/internal/caskey"
 	"github.com/UnbalancedCat/ipgw-meta/internal/srun"
+	"github.com/UnbalancedCat/ipgw-meta/internal/switchguard"
 	securetransport "github.com/UnbalancedCat/ipgw-meta/internal/transport"
 )
 
@@ -35,10 +36,10 @@ func javascriptUTF16Length(value string) int {
 	return len(utf16.Encode([]rune(value)))
 }
 
-func detectAuthenticationChallenge(data []byte) (cas.Challenge, error) {
+func detectAuthenticationChallenge(data []byte, part string) (cas.Challenge, error) {
 	challenge, err := cas.DetectChallenge(data)
 	if err != nil {
-		return cas.ChallengeNone, newError(CodeProtocolChanged, "authentication challenge response is not recognized", false, err)
+		return cas.ChallengeNone, protocolError(part, "authentication challenge response is not recognized")
 	}
 	return challenge, nil
 }
@@ -96,6 +97,12 @@ func (c *Client) Login(ctx context.Context, request LoginRequest) (result LoginR
 			conflict.Details.ActualUser = status.Username
 			return LoginResult{}, conflict
 		}
+		if err := validateLoginDependencies(request); err != nil {
+			return LoginResult{}, err
+		}
+		if err := switchguard.BeforeLogout(ctx, status.Username, status.OnlineIP); err != nil {
+			return LoginResult{}, err
+		}
 		if _, err := c.logoutOnline(ctx, client, status.Username); err != nil {
 			return LoginResult{}, err
 		}
@@ -127,9 +134,13 @@ func (c *Client) Login(ctx context.Context, request LoginRequest) (result LoginR
 	if capture.ticket != "" {
 		return c.finishActivation(ctx, client, request.Method, request.ExpectedUsername, acID, capture.ticket)
 	}
-	page, err := cas.ParsePage(response.Request.URL, pageData)
+	baseURL := loginURL
+	if response != nil && response.Request != nil && response.Request.URL != nil {
+		baseURL = response.Request.URL
+	}
+	page, err := cas.ParsePage(baseURL, pageData)
 	if err != nil {
-		return LoginResult{}, wrapError(CodeProtocolChanged, "CAS login page could not be parsed", false, err)
+		return LoginResult{}, protocolError("cas_login", "CAS login page could not be parsed")
 	}
 	if page.Challenge != cas.ChallengeNone {
 		return LoginResult{}, c.challengeError(ctx, request.Method, page.Challenge)
@@ -162,7 +173,7 @@ func (c *Client) prepareCASPasswordSubmission(
 	lt, ltOK := singleFormValue(page.Hidden, "lt")
 	execution, executionOK := singleFormValue(page.Hidden, "execution")
 	if page.Action == nil || !ltOK || !executionOK {
-		return nil, nil, newError(CodeProtocolChanged, "CAS login form is missing required fields", false, nil)
+		return nil, nil, protocolError("cas_login", "CAS login form is missing required fields")
 	}
 	if err := validateSameHTTPSOrigin(page.Action, c.endpoints.casLogin); err != nil {
 		return nil, nil, err
@@ -274,21 +285,21 @@ func (c *Client) passwordLogin(ctx context.Context, client *http.Client, request
 		return LoginResult{}, err
 	}
 	if capture.ticket == "" {
-		challenge, challengeErr := detectAuthenticationChallenge(data)
+		challenge, challengeErr := detectAuthenticationChallenge(data, "cas_login")
 		if challengeErr != nil {
 			return LoginResult{}, challengeErr
 		}
 		if challenge != cas.ChallengeNone {
 			return LoginResult{}, c.challengeError(ctx, request.Method, challenge)
 		}
-		authenticationFailure, failureErr := cas.DetectAuthenticationFailure(data)
+		authenticationFailure, failureErr := cas.ClassifyAuthenticationFailure(data)
 		if failureErr != nil {
-			return LoginResult{}, newError(CodeProtocolChanged, "CAS authentication response is not recognized", false, failureErr)
+			return LoginResult{}, protocolError("cas_login", "CAS authentication response is not recognized")
 		}
-		if authenticationFailure {
-			return LoginResult{}, newError(CodeAuthentication, "CAS rejected the supplied credentials", false, nil)
+		if authenticationFailure != cas.NoFailure {
+			return LoginResult{}, casRejection(authenticationFailure)
 		}
-		return LoginResult{}, newError(CodeProtocolChanged, "CAS did not return a service ticket or a recognized challenge", false, nil)
+		return LoginResult{}, protocolError("cas_login", "CAS did not return a service ticket or a recognized challenge")
 	}
 	return c.finishActivation(ctx, postClient, request.Method, request.ExpectedUsername, acID, capture.ticket)
 }
@@ -368,12 +379,8 @@ func (c *Client) pollCASQR(ctx context.Context, client *http.Client, operation s
 		case cas.PollExpired:
 			return "", terminalQRExpiredError(method)
 		case cas.PollPending:
-			timer := time.NewTimer(c.pollInterval)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return "", ctx.Err()
-			case <-timer.C:
+			if err := c.waitPollInterval(ctx, deadline, method); err != nil {
+				return "", err
 			}
 		}
 	}
@@ -446,22 +453,86 @@ func (c *Client) pollNEUAppQR(ctx context.Context, client *http.Client, operatio
 				c.emit(ctx, EventInteractionNeeded, operation, "qr_scanned", "")
 				scannedNotified = true
 			}
-			timer := time.NewTimer(c.pollInterval)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return "", ctx.Err()
-			case <-timer.C:
+			if err := c.waitPollInterval(ctx, deadline, method); err != nil {
+				return "", err
 			}
 		case cas.PollPending:
-			timer := time.NewTimer(c.pollInterval)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return "", ctx.Err()
-			case <-timer.C:
+			if err := c.waitPollInterval(ctx, deadline, method); err != nil {
+				return "", err
 			}
 		}
+	}
+}
+
+func validateLoginDependencies(request LoginRequest) error {
+	switch request.Method {
+	case AuthMethodPassword:
+		if isNilInterface(request.Credentials) {
+			return newError(CodeConfig, "password login requires a credential provider", false, nil)
+		}
+	case AuthMethodKey:
+		if isNilInterface(request.Credentials) {
+			return newError(CodeConfig, "gateway key login requires a credential provider", false, nil)
+		}
+	case AuthMethodTerminalQR:
+		if isNilInterface(request.Interactions) {
+			return interactionError(request.Method, InteractionDetails{
+				Challenge:      ChallengeQRApproval,
+				Capability:     []CapabilityStatus{CapabilityObservedAnonymous, CapabilitySyntheticCovered, CapabilityLiveUnverified},
+				SessionBinding: interactionSessionCASSession,
+				ResumeMode:     interactionResumeRetryInTTY,
+				TTYRequired:    true,
+				HelpID:         interactionHelpQR,
+			}, "terminal QR login requires an interactive QR presenter")
+		}
+	case AuthMethodSMS:
+		if isNilInterface(request.SMSInteractions) {
+			return interactionError(request.Method, InteractionDetails{
+				Challenge:      ChallengeSMSOTP,
+				Capability:     []CapabilityStatus{CapabilityObservedAnonymous, CapabilitySyntheticCovered, CapabilityLiveUnverified},
+				SessionBinding: interactionSessionCASSession,
+				ResumeMode:     interactionResumeRetryInTTY,
+				TTYRequired:    true,
+				HelpID:         "AUTH-SMS-001",
+			}, "SMS login requires an interactive SMS handler")
+		}
+	}
+	return nil
+}
+
+func (c *Client) waitPollInterval(ctx context.Context, deadline time.Time, method AuthMethod) error {
+	remaining := deadline.Sub(c.now())
+	if remaining <= 0 {
+		return terminalQRExpiredError(method)
+	}
+	wait := c.pollInterval
+	if wait < 0 {
+		wait = 0
+	}
+	if wait > remaining {
+		wait = remaining
+	}
+	if wait == 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+			if !c.now().Before(deadline) {
+				return terminalQRExpiredError(method)
+			}
+			return nil
+		}
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		if !c.now().Before(deadline) {
+			return terminalQRExpiredError(method)
+		}
+		return nil
 	}
 }
 
@@ -573,7 +644,7 @@ func (c *Client) finishActivation(ctx context.Context, client *http.Client, meth
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return LoginResult{}, newError(CodeNetwork, "gateway activation returned an unexpected HTTP status", response.StatusCode >= 500, nil)
 	}
-	challenge, challengeErr := detectAuthenticationChallenge(data)
+	challenge, challengeErr := detectAuthenticationChallenge(data, "gateway_activation")
 	if challengeErr != nil {
 		return LoginResult{}, challengeErr
 	}
@@ -582,7 +653,7 @@ func (c *Client) finishActivation(ctx context.Context, client *http.Client, meth
 	}
 	success, reason, parseErr := srun.ParseActivationResult(data)
 	if parseErr != nil {
-		return LoginResult{}, newError(CodeProtocolChanged, "gateway activation response is not recognized", false, parseErr)
+		return LoginResult{}, protocolError("gateway_activation", "gateway activation response is not recognized")
 	}
 	if !success {
 		return LoginResult{}, srunAuthenticationError(reason, "gateway rejected activation")
@@ -638,7 +709,7 @@ func (c *Client) logoutOnline(ctx context.Context, client *http.Client, username
 	}
 	success, parseErr := srun.ParseLogoutSuccess(data)
 	if parseErr != nil {
-		return LogoutResult{}, newError(CodeProtocolChanged, "gateway logout response is not recognized", false, parseErr)
+		return LogoutResult{}, protocolError("gateway_logout", "gateway logout response is not recognized")
 	}
 	if !success {
 		return LogoutResult{}, newError(CodeAuthentication, "gateway rejected logout", false, nil)
@@ -1070,4 +1141,13 @@ func (c *Client) continueQRService(ctx context.Context, client *http.Client, req
 		return LoginResult{}, err
 	}
 	return c.finishQRConfirmation(ctx, gateway, request, service, acID, login.String())
+}
+
+func casRejection(reason cas.AuthenticationFailure) *Error {
+	e := newError(CodeAuthentication, "CAS authentication failed", false, nil)
+	if reason == cas.CredentialsRejected {
+		e.Message = "CAS rejected the supplied credentials"
+		e.Details.HelpID = HelpIDCASCredentials
+	}
+	return e
 }

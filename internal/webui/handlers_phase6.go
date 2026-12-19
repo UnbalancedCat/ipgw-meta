@@ -15,6 +15,10 @@ import (
 )
 
 type systemInfoResponse struct {
+	CanSelfUpdate             bool   `json:"can_self_update"`
+	UpdateMethod              string `json:"update_method"`
+	SelfUpdateDisabledReason  string `json:"self_update_disabled_reason,omitempty"`
+	InstallDir                string `json:"install_dir,omitempty"`
 	RuntimeMode               string `json:"runtime_mode"` // "desktop" | "docker" | "local_web"
 	Version                   string `json:"version"`
 	CoreVersion               string `json:"core_version"`
@@ -25,6 +29,7 @@ type systemInfoResponse struct {
 	ConfigFile                string `json:"config_file"`
 	StateFile                 string `json:"state_file"`
 	LogDir                    string `json:"log_dir"`
+	DataDirectoryState        string `json:"data_directory_state,omitempty"`
 	DataWritable              bool   `json:"data_writable"`
 	AuthRequired              bool   `json:"auth_required"`
 	SecureCredentialTransport bool   `json:"secure_credential_transport"`
@@ -35,20 +40,48 @@ func detectRuntimeMode(desktopMode bool) string {
 	if desktopMode {
 		return "desktop"
 	}
-	if strings.EqualFold(strings.TrimSpace(os.Getenv("IPGW_RUNTIME")), "docker") {
-		return "docker"
-	}
-	if _, err := os.Stat("/.dockerenv"); err == nil {
+	if isRunningInDocker() {
 		return "docker"
 	}
 	return "local_web"
 }
 
-func checkDirWritable(dir string) bool {
-	if strings.TrimSpace(dir) == "" {
-		return false
+func isRunningInDocker() bool {
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("IPGW_RUNTIME")), "docker") {
+		return true
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	_, err := os.Stat("/.dockerenv")
+	return err == nil
+}
+
+func dataDirectoryState(dir string) string {
+	if strings.TrimSpace(dir) == "" {
+		return "unavailable"
+	}
+	if err := config.CheckPrivateDirectory(dir); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "uninitialized"
+		}
+		return "invalid"
+	}
+	return "ready"
+}
+
+// Use the same private-directory check for system info, diagnostics and WebUI settings.
+func configDirectoryStatus(dir string) (state string, writable bool) {
+	state = dataDirectoryState(dir)
+	return state, state == "ready" && probeDirectoryWritable(dir)
+}
+
+func checkConfigDirWritable(dir string) bool {
+	_, writable := configDirectoryStatus(dir)
+	return writable
+}
+
+// probeDirectoryWritable checks an existing directory without creating it or
+// changing its permissions. An empty path must not fall back to os.TempDir.
+func probeDirectoryWritable(dir string) bool {
+	if strings.TrimSpace(dir) == "" {
 		return false
 	}
 	f, err := os.CreateTemp(dir, ".ipgw-writecheck-*")
@@ -56,9 +89,7 @@ func checkDirWritable(dir string) bool {
 		return false
 	}
 	name := f.Name()
-	_ = f.Close()
-	_ = os.Remove(name)
-	return true
+	return errors.Join(f.Close(), os.Remove(name)) == nil
 }
 
 func (s *Server) resolvedConfigPaths() (configDir, configFile, stateFile, logDir string) {
@@ -78,7 +109,13 @@ func (s *Server) handleSystemInfo(w http.ResponseWriter, r *http.Request) {
 	desktopMode := s.opts.OnOpenDashboard != nil || s.opts.Autostart != nil || s.opts.Window != nil
 	configDir, configFile, stateFile, logDir := s.resolvedConfigPaths()
 
+	capability := DetectSelfUpdateCapability(desktopMode)
+	configState, configWritable := configDirectoryStatus(configDir)
 	writeOKJSON(w, http.StatusOK, systemInfoResponse{
+		CanSelfUpdate:             capability.CanSelfUpdate,
+		UpdateMethod:              capability.UpdateMethod,
+		SelfUpdateDisabledReason:  capability.DisabledReason,
+		InstallDir:                capability.InstallDir,
 		RuntimeMode:               detectRuntimeMode(desktopMode),
 		Version:                   s.opts.Version,
 		CoreVersion:               s.opts.CoreVersion,
@@ -89,9 +126,10 @@ func (s *Server) handleSystemInfo(w http.ResponseWriter, r *http.Request) {
 		ConfigFile:                configFile,
 		StateFile:                 stateFile,
 		LogDir:                    logDir,
-		DataWritable:              checkDirWritable(configDir),
+		DataDirectoryState:        configState,
+		DataWritable:              configWritable,
 		AuthRequired:              s.auth.required(),
-		SecureCredentialTransport: IsSecureCredentialTransport(r, s.opts.TrustProxyHTTPS),
+		SecureCredentialTransport: s.isSecureTransport(r),
 		CanOpenPaths:              desktopMode && s.opts.OpenPath != nil,
 	})
 }
@@ -132,8 +170,9 @@ func (s *Server) handleDesktopOpenPath(w http.ResponseWriter, r *http.Request) {
 		writeErrorJSON(w, http.StatusBadRequest, "config_unavailable", "target path is unavailable", false)
 		return
 	}
-	if ensureDir != "" {
-		_ = os.MkdirAll(ensureDir, 0o700)
+	if config.EnsurePrivateDirectory(configDir) != nil || ensureDir == logDir && ensureLogDirectory(logDir) != nil {
+		writeErrorJSON(w, 500, "config", "配置目录权限异常，请检查目录权限", false)
+		return
 	}
 	// If the requested file does not exist yet, open its parent directory so the user still lands cleanly.
 	if req.Target == "config_file" || req.Target == "state_file" {
@@ -232,17 +271,20 @@ func (s *Server) handleSystemRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.pruneBillHistory()
+	s.keepAlive.refreshAuth()
 	prefs, err := s.stateStore.SetPreferences(req.Preferences)
 	if err != nil {
 		writeErrorJSON(w, http.StatusInternalServerError, "state_error", err.Error(), false)
 		return
 	}
+	s.syncWindowPreferences()
 	if lvl, ok := ParseLogLevel(prefs.LogLevel); ok {
 		s.logger.SetLevel(lvl)
 	}
 	if len(req.KeepAliveRules) > 0 {
 		for _, rule := range req.KeepAliveRules {
-			if _, err := s.keepAlive.UpsertRule(rule); err != nil {
+			if _, err := s.keepAlive.RestoreRule(rule); err != nil {
 				writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", err.Error(), false)
 				return
 			}
@@ -268,8 +310,8 @@ func (s *Server) handleSystemDiagnostics(w http.ResponseWriter, r *http.Request)
 	fmt.Fprintf(&b, "Timestamp: %s\n", time.Now().UTC().Format(time.RFC3339))
 	fmt.Fprintf(&b, "App Version: %s (Core: %s)\n", s.opts.Version, s.opts.CoreVersion)
 	fmt.Fprintf(&b, "Runtime: %s (%s/%s)\n", detectRuntimeMode(desktopMode), runtime.GOOS, runtime.GOARCH)
-	fmt.Fprintf(&b, "Listen: %s (AuthRequired: %v, SecureTransport: %v)\n", s.opts.ListenAddr, s.auth.required(), IsSecureCredentialTransport(r, s.opts.TrustProxyHTTPS))
-	fmt.Fprintf(&b, "ConfigDirWritable: %v (ConfigDir set: %v, LogDir set: %v)\n", checkDirWritable(configDir), configDir != "", logDir != "")
+	fmt.Fprintf(&b, "Listen: %s (AuthRequired: %v, SecureTransport: %v)\n", s.opts.ListenAddr, s.auth.required(), s.isSecureTransport(r))
+	fmt.Fprintf(&b, "ConfigDirWritable: %v (ConfigDir set: %v, LogDir set: %v)\n", checkConfigDirWritable(configDir), configDir != "", logDir != "")
 	fmt.Fprintf(&b, "AutoReconnect: state=%s enabled=%d/%d online=%d\n", kaSnap.State, kaSnap.EnabledCount, len(kaSnap.Rules), kaSnap.OnlineCount)
 	fmt.Fprintf(&b, "Logger: level=%s recording=%v file_bytes=%d buffered=%d\n", logSnap.Level, logSnap.Recording, logSnap.FileSizeBytes, len(logSnap.Entries))
 	b.WriteString("\n--- Recent Logs (last 30) ---\n")
@@ -282,6 +324,95 @@ func (s *Server) handleSystemDiagnostics(w http.ResponseWriter, r *http.Request)
 	}
 
 	writeOKJSON(w, http.StatusOK, map[string]any{"text": b.String()})
+}
+
+// --- WebUI Server Security Config API (ipgw-web.yaml) ---
+
+type WebConfigResponse struct {
+	ConfigPath string         `json:"config_path"`
+	Writable   bool           `json:"writable"`
+	Config     WebConfig      `json:"config"`
+	Locks      WebConfigLocks `json:"locks"`
+}
+
+func (s *Server) resolvedWebConfigPath() string {
+	if strings.TrimSpace(s.opts.WebConfigPath) != "" {
+		return s.opts.WebConfigPath
+	}
+	configDir, _, _, _ := s.resolvedConfigPaths()
+	return DefaultWebConfigPath(configDir)
+}
+
+func (s *Server) handleWebConfigGet(w http.ResponseWriter, _ *http.Request) {
+	cfgPath := s.resolvedWebConfigPath()
+	snap := s.securityPolicy.Snapshot()
+	snap.Listen = s.opts.ListenAddr
+	writeOKJSON(w, http.StatusOK, WebConfigResponse{
+		ConfigPath: cfgPath,
+		Writable:   cfgPath != "" && checkConfigDirWritable(filepath.Dir(cfgPath)),
+		Config:     snap,
+		Locks:      s.opts.WebConfigLocks,
+	})
+}
+
+func (s *Server) handleWebConfigPut(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		TrustProxy             *bool     `json:"trust_proxy"`
+		TrustedProxies         *[]string `json:"trusted_proxies"`
+		AllowedOrigins         *[]string `json:"allowed_origins"`
+		ClickjackingProtection *bool     `json:"clickjacking_protection"`
+	}
+	if err := decodeJSONBody(r, &req); err != nil {
+		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", "invalid JSON request body", false)
+		return
+	}
+
+	cur := s.securityPolicy.Snapshot()
+	cur.Listen = s.opts.ListenAddr
+	next := cur
+	locks := s.opts.WebConfigLocks
+	if req.TrustProxy != nil && !locks.TrustProxy {
+		next.TrustProxy = *req.TrustProxy
+	}
+	if req.TrustedProxies != nil && !locks.TrustedProxies {
+		next.TrustedProxies = *req.TrustedProxies
+	}
+	if req.AllowedOrigins != nil && !locks.AllowedOrigins {
+		next.AllowedOrigins = *req.AllowedOrigins
+	}
+	if req.ClickjackingProtection != nil && !locks.ClickjackingProtection {
+		v := *req.ClickjackingProtection
+		next.ClickjackingProtection = &v
+	}
+
+	next = next.Normalized()
+	if err := ValidateWebConfig(next); err != nil {
+		writeErrorJSON(w, http.StatusBadRequest, "invalid_argument", err.Error(), false)
+		return
+	}
+
+	cfgPath := s.resolvedWebConfigPath()
+	if cfgPath != "" {
+		if err := SaveWebConfig(cfgPath, next); err != nil {
+			writeErrorJSON(w, http.StatusInternalServerError, "config_save_failed", fmt.Sprintf("保存配置失败: %v", err), false)
+			return
+		}
+	}
+	if err := s.securityPolicy.Update(next); err != nil {
+		writeErrorJSON(w, http.StatusInternalServerError, "policy_update_failed", err.Error(), false)
+		return
+	}
+	s.logger.Logf(LogInfo, "webui", "web security config updated (trust_proxy=%v, trusted_proxies=%d, allowed_origins=%d, clickjacking=%v)",
+		next.TrustProxy, len(next.TrustedProxies), len(next.AllowedOrigins), next.ClickjackingEnabled())
+
+	snap := s.securityPolicy.Snapshot()
+	snap.Listen = s.opts.ListenAddr
+	writeOKJSON(w, http.StatusOK, WebConfigResponse{
+		ConfigPath: cfgPath,
+		Writable:   cfgPath != "" && checkConfigDirWritable(filepath.Dir(cfgPath)),
+		Config:     snap,
+		Locks:      locks,
+	})
 }
 
 // --- Logs API ---
@@ -342,4 +473,24 @@ func (s *Server) handleLogsDownload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="ipgw-meta.log"`)
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.WriteString(w, text)
+}
+
+func (s *Server) handleDesktopOpenHelp(w http.ResponseWriter, r *http.Request) {
+	if s.opts.OpenHelp == nil || s.opts.Window == nil {
+		writeErrorJSON(w, 404, "unsupported", "仅桌面端支持", false)
+		return
+	}
+	var req struct {
+		Target string `json:"target"`
+	}
+	targets := map[string]string{"cas_reset": "https://pass.neu.edu.cn/tpass/pwd", "ipgw_key": "https://ipgw.neu.edu.cn/ipgw-key/"}
+	if err := decodeJSONBody(r, &req); err != nil || targets[req.Target] == "" {
+		writeErrorJSON(w, 400, "invalid_argument", "请选择学校帮助页面", false)
+		return
+	}
+	if err := s.opts.OpenHelp(targets[req.Target]); err != nil {
+		writeErrorJSON(w, 500, "open_failed", "请复制网址后在浏览器中打开", false)
+		return
+	}
+	writeOKJSON(w, http.StatusOK, map[string]bool{"opened": true})
 }

@@ -32,7 +32,7 @@ if [ -n "$$version_file" ]; then \
 	fi; \
 	version=$$(cat -- "$$version_file"); \
 else \
-	version=$$(git describe --tags --always --dirty 2>/dev/null || printf '%s' dev); \
+	version=$$(git describe --tags --match 'v*' --always --dirty 2>/dev/null || printf '%s' dev); \
 fi; \
 case "$$version" in ''|*[!0-9A-Za-z._+-]*) \
 	echo "build version contains unsupported characters" >&2; \

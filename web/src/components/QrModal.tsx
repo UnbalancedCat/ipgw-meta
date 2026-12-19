@@ -77,8 +77,9 @@ export function QrModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-      <Card className="w-full max-w-sm p-5 space-y-4">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 backdrop-blur-xs">
+      <Card className="w-full sm:max-w-sm rounded-t-2xl rounded-b-none sm:rounded-xl p-5 safe-bottom-sheet sm:pb-5 max-h-[88dvh] overflow-y-auto space-y-4">
+        <div className="mx-auto -mt-1 mb-1 h-1 w-10 rounded-full bg-muted-foreground/30 sm:hidden" />
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-semibold text-sm whitespace-nowrap">
             <QrCode className="h-4 w-4 shrink-0" />
@@ -93,13 +94,13 @@ export function QrModal({
         {targetUsername && (
           <div className="flex items-center justify-between rounded-lg bg-muted/50 px-3 py-1.5 text-xs">
             <span className="text-muted-foreground">
-              核验学号：<span className="font-mono font-medium text-foreground">{targetUsername}</span>
+              核验学号：<span className="tabular-nums font-medium text-foreground">{targetUsername}</span>
             </span>
             {onEditUsername && (
               <button
                 type="button"
                 onClick={onEditUsername}
-                className="text-primary hover:underline cursor-pointer"
+                className="text-primary inline-action"
               >
                 修改
               </button>
@@ -157,7 +158,7 @@ export function QrModal({
                   : "扫码登录成功！"}
               </p>
               {status.outcome === "already_online" && (
-                <p className="text-xs text-muted-foreground">
+                <p className="text-note text-muted-foreground">
                   如需切换账号，请先注销当前会话再扫码登录
                 </p>
               )}
@@ -165,7 +166,7 @@ export function QrModal({
           ) : status?.state === "failed" ? (
             <div className="text-center space-y-1">
               <p className="text-sm font-medium text-destructive">扫码登录失败</p>
-              <p className="text-xs text-muted-foreground">{status.message || status.error_code}</p>
+              <p className="text-note text-muted-foreground">{status.message || status.error_code}</p>
             </div>
           ) : (
             <div className="flex flex-col items-center gap-2.5 text-muted-foreground">

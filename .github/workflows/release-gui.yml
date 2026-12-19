@@ -8,17 +8,25 @@ on:
     paths:
       - "desktop/**"
       - "cmd/ipgw-web/**"
+      - "scripts/build-windows-ui.py"
+      - "scripts/test_windows_ui.py"
       - "internal/webui/**"
       - "web/**"
       - "assets/logo.png"
       - "assets/logo-256.png"
       - "install-ui.sh"
       - "install-ui.ps1"
+      - ".github/release-notes/ui-release.md.tmpl"
+      - "scripts/render-ui-notes.py"
+      - "scripts/test_release_notes.py"
       - ".github/workflows/release-gui.yml"
   workflow_dispatch:
 
 permissions:
   contents: write
+
+env:
+  UI_VERSION: ${{ startsWith(github.ref, 'refs/tags/ui-v') && github.ref_name || 'dev' }}
 
 jobs:
   build-frontend:
@@ -26,6 +34,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
+      - name: Check bundled notes before packaging
+        if: startsWith(github.ref, 'refs/tags/ui-v')
+        run: python3 scripts/render-ui-notes.py "$UI_VERSION" > /dev/null
       - uses: actions/setup-node@v6
         with:
           node-version: "24"
@@ -35,6 +46,7 @@ jobs:
         working-directory: web
         run: |
           npm ci --prefer-offline --no-audit
+          npm test
           npm run build
       - name: Upload built frontend dist
         uses: actions/upload-artifact@v7
@@ -45,7 +57,7 @@ jobs:
 
   build-gui:
     needs: build-frontend
-    timeout-minutes: 20
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -58,13 +70,15 @@ jobs:
             goos: darwin
             goarch: arm64
             archive: ipgw-gui-darwin-arm64.zip
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             goos: linux
             goarch: amd64
             archive: ipgw-gui-linux-amd64.tar.gz
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - name: Download prebuilt frontend dist
         uses: actions/download-artifact@v8
         with:
@@ -73,27 +87,22 @@ jobs:
       - name: Install Linux GTK4 & WebKitGTK dependencies
         if: matrix.goos == 'linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev pkg-config
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev pkg-config
       - uses: actions/setup-go@v6
         with:
           go-version-file: desktop/go.mod
-      - name: Embed Windows icon & version metadata
-        if: matrix.goos == 'windows'
-        shell: pwsh
-        run: |
-          go run github.com/tc-hib/go-winres@v0.3.3 make --in desktop/winres/winres.json --out desktop/rsrc --arch amd64
       - name: Test & package ipgw-gui (Windows)
         if: matrix.goos == 'windows'
         shell: pwsh
         run: |
           $env:CGO_ENABLED = "0"
-          $ver = "${{ github.ref_name }}"
-          Push-Location desktop
-          go test -v ./...
-          New-Item -ItemType Directory -Force -Path ../dist/pkg-win | Out-Null
-          go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=$ver" -o ../dist/pkg-win/ipgw-gui.exe .
-          Pop-Location
+          go test -C desktop -v ./...
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s scripts -p test_windows_ui.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -X utf8 scripts/build-windows-ui.py --component gui --version "$env:UI_VERSION" --out-dir dist/pkg-win
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item LICENSE dist/pkg-win/LICENSE
           Compress-Archive -Path dist/pkg-win/* -DestinationPath "dist/${{ matrix.archive }}" -Force
       - name: Test & package ipgw-gui (macOS)
@@ -106,7 +115,8 @@ jobs:
           else
             VER="0.0.0-dev"
           fi
-          (cd desktop && go test -v ./... && go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" -o ../dist/ipgw-gui .)
+          LDFLAGS="-s -w -X main.version=${UI_VERSION}"
+          (cd desktop && go test -v ./... && go build -trimpath -ldflags "${LDFLAGS}" -o ../dist/ipgw-gui .)
           mkdir -p dist/IPGW-Meta.app/Contents/MacOS dist/IPGW-Meta.app/Contents/Resources dist/icon.iconset
           cp dist/ipgw-gui dist/IPGW-Meta.app/Contents/MacOS/ipgw-gui
           chmod +x dist/IPGW-Meta.app/Contents/MacOS/ipgw-gui
@@ -125,16 +135,86 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist/pkg-linux
-          (cd desktop && go test -v ./... && go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" -o ../dist/pkg-linux/ipgw-gui .)
+          LDFLAGS="-s -w -X main.version=${UI_VERSION}"
+          (cd desktop && go test -v ./... && go build -trimpath -ldflags "${LDFLAGS}" -o ../dist/pkg-linux/ipgw-gui .)
           cp desktop/packaging/linux/ipgw-meta.desktop dist/pkg-linux/ipgw-meta.desktop
           cp assets/logo-256.png dist/pkg-linux/ipgw-meta.png
           cp LICENSE dist/pkg-linux/LICENSE
           tar -czf "dist/${{ matrix.archive }}" -C dist/pkg-linux .
+
+          # Build Debian/Ubuntu .deb package with AppArmor userns profile and auto-computed shlib deps.
+          if [[ "${GITHUB_REF}" == refs/tags/ui-v* ]]; then
+            RAW_VER="${GITHUB_REF_NAME#ui-v}"
+            DEB_VER="${RAW_VER/-/\~}"
+          else
+            DEB_VER="0.0.0~dev"
+          fi
+          DEB_ROOT="dist/deb-root"
+          rm -rf "${DEB_ROOT}"
+          mkdir -p \
+            "${DEB_ROOT}/DEBIAN" \
+            "${DEB_ROOT}/usr/bin" \
+            "${DEB_ROOT}/usr/share/applications" \
+            "${DEB_ROOT}/usr/share/icons/hicolor/256x256/apps" \
+            "${DEB_ROOT}/usr/share/doc/ipgw-gui" \
+            "${DEB_ROOT}/etc/apparmor.d"
+          install -m 0755 dist/pkg-linux/ipgw-gui "${DEB_ROOT}/usr/bin/ipgw-gui"
+          tr -d '\r' < desktop/packaging/linux/ipgw-meta.desktop \
+            | awk 'BEGIN{OFS="="} /^Exec=/{print "Exec", "/usr/bin/ipgw-gui"; next} {print}' \
+            > "${DEB_ROOT}/usr/share/applications/ipgw-meta.desktop"
+          chmod 0644 "${DEB_ROOT}/usr/share/applications/ipgw-meta.desktop"
+          install -m 0644 assets/logo-256.png "${DEB_ROOT}/usr/share/icons/hicolor/256x256/apps/ipgw-meta.png"
+          install -m 0644 LICENSE "${DEB_ROOT}/usr/share/doc/ipgw-gui/copyright"
+          tr -d '\r' < desktop/packaging/linux/deb/ipgw-gui.apparmor > "${DEB_ROOT}/etc/apparmor.d/ipgw-gui"
+          chmod 0644 "${DEB_ROOT}/etc/apparmor.d/ipgw-gui"
+          tr -d '\r' < desktop/packaging/linux/deb/conffiles > "${DEB_ROOT}/DEBIAN/conffiles"
+          chmod 0644 "${DEB_ROOT}/DEBIAN/conffiles"
+          tr -d '\r' < desktop/packaging/linux/deb/postinst > "${DEB_ROOT}/DEBIAN/postinst"
+          chmod 0755 "${DEB_ROOT}/DEBIAN/postinst"
+          tr -d '\r' < desktop/packaging/linux/deb/postrm > "${DEB_ROOT}/DEBIAN/postrm"
+          chmod 0755 "${DEB_ROOT}/DEBIAN/postrm"
+
+          SHLIBS_DIR="$(mktemp -d)"
+          mkdir -p "${SHLIBS_DIR}/debian"
+          cat > "${SHLIBS_DIR}/debian/control" <<'EOF'
+          Source: ipgw-gui
+
+          Package: ipgw-gui
+          Architecture: amd64
+          EOF
+          BIN_ABS="$(readlink -f "${DEB_ROOT}/usr/bin/ipgw-gui")"
+          DEB_DEPENDS="$(cd "${SHLIBS_DIR}" && dpkg-shlibdeps -O "${BIN_ABS}" | sed 's/^shlibs:Depends=//')"
+          rm -rf "${SHLIBS_DIR}"
+          INSTALLED_KB="$(du -sk "${DEB_ROOT}" | awk '{print $1}')"
+          cat > "${DEB_ROOT}/DEBIAN/control" <<EOF
+          Package: ipgw-gui
+          Version: ${DEB_VER}
+          Section: net
+          Priority: optional
+          Architecture: amd64
+          Maintainer: UnbalancedCat <https://github.com/UnbalancedCat/ipgw-meta>
+          Homepage: https://github.com/UnbalancedCat/ipgw-meta
+          Installed-Size: ${INSTALLED_KB}
+          Depends: ${DEB_DEPENDS}
+          Description: IPGW-Meta Desktop Client for NEU Campus Network
+           Cross-platform desktop GUI for Northeastern University (NEU) campus
+           network authentication, multi-NIC keep-alive, and self-service portal.
+           Includes an AppArmor userns profile for Ubuntu 24.04+ WebKitGTK sandbox.
+          EOF
+          dpkg-deb --root-owner-group --build "${DEB_ROOT}" dist/ipgw-gui-linux-amd64.deb
+          dpkg-deb --info dist/ipgw-gui-linux-amd64.deb
+          dpkg-deb --contents dist/ipgw-gui-linux-amd64.deb
       - name: Upload GUI package artifact
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.archive }}
           path: dist/${{ matrix.archive }}
+      - name: Upload Linux deb package artifact
+        if: matrix.goos == 'linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ipgw-gui-linux-amd64.deb
+          path: dist/ipgw-gui-linux-amd64.deb
 
   build-web:
     needs: build-frontend
@@ -142,6 +222,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - name: Download prebuilt frontend dist
         uses: actions/download-artifact@v8
         with:
@@ -155,7 +237,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist/web-out
-          go run github.com/tc-hib/go-winres@v0.3.3 make --in cmd/ipgw-web/winres/winres.json --out cmd/ipgw-web/rsrc --arch amd64
+          LDFLAGS="-s -w -X main.version=${UI_VERSION}"
 
           for target in linux/amd64 linux/arm64 darwin/arm64 windows/amd64; do
             GOOS="${target%/*}"
@@ -165,10 +247,12 @@ jobs:
             BIN="ipgw-web"
             if [[ "$GOOS" == "windows" ]]; then
               BIN="ipgw-web.exe"
+              python3 scripts/build-windows-ui.py --component web --version "$UI_VERSION" --out-dir "$STAGE"
+            else
+              CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
+                -ldflags "${LDFLAGS}" \
+                -o "${STAGE}/${BIN}" ./cmd/ipgw-web
             fi
-            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
-              -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" \
-              -o "${STAGE}/${BIN}" ./cmd/ipgw-web
             cp LICENSE "${STAGE}/LICENSE"
             if [[ "$GOOS" == "windows" ]]; then
               (cd "$STAGE" && zip -q "../../dist/web-out/ipgw-web-${GOOS}-${GOARCH}.zip" "$BIN" LICENSE)
@@ -211,17 +295,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VER="${GITHUB_REF_NAME#ui-v}"
-          sed -e "s|__TAG__|${GITHUB_REF_NAME}|g" -e "s|__VER__|${VER}|g" \
-            .github/release-notes/ui-release.md.tmpl > release-assets/NOTES.md
+          python3 scripts/render-ui-notes.py "$GITHUB_REF_NAME" > release-assets/NOTES.md
           EXTRA_FLAGS=()
-          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+          if [[ "${GITHUB_REF_NAME#ui-v}" == *-* ]]; then
             EXTRA_FLAGS+=(--prerelease)
           fi
           gh release create "${GITHUB_REF_NAME}" \
             release-assets/ipgw-gui-windows-amd64.zip \
             release-assets/ipgw-gui-darwin-arm64.zip \
             release-assets/ipgw-gui-linux-amd64.tar.gz \
+            release-assets/ipgw-gui-linux-amd64.deb \
             release-assets/ipgw-web-windows-amd64.zip \
             release-assets/ipgw-web-darwin-arm64.tar.gz \
             release-assets/ipgw-web-linux-amd64.tar.gz \

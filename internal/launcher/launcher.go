@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/UnbalancedCat/ipgw-meta/internal/exepath"
 )
 
 const (
@@ -374,6 +376,11 @@ func siblingExecutable(executablePath string, mode Mode) (string, error) {
 
 func runProcess(path string, args []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	command := exec.Command(path, args...)
+	var invokedDir string
+	if executable, err := os.Executable(); err == nil {
+		invokedDir = exepath.InvokedDir(executable, os.Args[0])
+	}
+	command.Env = append(os.Environ(), exepath.LauncherBinEnvironment+"="+invokedDir)
 	command.Stdin = stdin
 	command.Stdout = stdout
 	command.Stderr = stderr

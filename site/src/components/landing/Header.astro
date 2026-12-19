@@ -1,0 +1,43 @@
+---
+import Header from '@astrojs/starlight/components/Header.astro';
+import Search from '@astrojs/starlight/components/Search.astro';
+import ThemeSelect from '@astrojs/starlight/components/ThemeSelect.astro';
+import { Github, Menu, Moon, Sun, X } from 'lucide-react';
+import { repository } from '../../releases';
+---
+{Astro.url.pathname !== '/' ? <Header /> :
+  <div class="home-nav">
+    <a class="wordmark" href="/" aria-label="IPGW-Meta 首页"><img src="/logo.png" alt="" width="36" height="36" />IPGW-Meta</a>
+    <nav aria-label="网站导航" id="home-links">
+      <a href="#demo">在线体验</a>
+      <a href="#install">下载与安装</a>
+      <a href="/getting-started/desktop-gui/">使用文档</a>
+      <a href="/changelog/">更新日志</a>
+      <a href="/faq/">常见问题</a>
+    </nav>
+    <div class="nav-tools">
+      <Search />
+      <div hidden><ThemeSelect /></div>
+      <button id="mode" type="button" aria-label="切换明暗主题" title="切换明暗主题"><Sun size={19}/><Moon size={19}/></button>
+      <a class="source" href={repository} aria-label="GitHub 仓库"><Github size={19}/><span>GitHub</span></a>
+      <button id="menu" type="button" aria-controls="home-links" aria-expanded="false" aria-label="菜单"><Menu size={21}/><X size={21}/></button>
+    </div>
+  </div>
+}
+<script>
+  document.querySelector('#mode')?.addEventListener('click', () => {
+    const picker = document.querySelector<HTMLSelectElement>('starlight-theme-select select');
+    if (!picker) return;
+    picker.value = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  const menu = document.querySelector<HTMLButtonElement>('#menu');
+  if (menu) {
+    const close = () => menu.setAttribute('aria-expanded', 'false');
+    menu.addEventListener('click', () => menu.setAttribute('aria-expanded', String(menu.getAttribute('aria-expanded') !== 'true')));
+    document.addEventListener('click', e => { if (!menu.contains(e.target as Node)) close(); });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') { close(); menu.focus(); }
+    });
+  }
+</script>

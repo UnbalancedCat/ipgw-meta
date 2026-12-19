@@ -71,6 +71,9 @@ if ($Uninstall) {
     return
 }
 
+# Installed Apps can launch the uninstaller from a different working directory.
+$InstallDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDir)
+
 if ([string]::IsNullOrWhiteSpace($Version)) {
     Write-Host 'Resolving latest IPGW-Meta UI release (ui-v*)...'
     $Releases = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases?per_page=30" `
@@ -185,7 +188,9 @@ try {
         if (Test-Path $IconExe) {
             Set-ItemProperty -Path $UninstallRegPath -Name 'DisplayIcon' -Value "$IconExe,0"
         }
-        Set-ItemProperty -Path $UninstallRegPath -Name 'UninstallString' -Value "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$UninstallScriptPath`" -Uninstall -Component all"
+        # A trailing backslash must be doubled before the closing command-line quote.
+        $EscapedInstallDir = $InstallDir -replace '\\+$', '$0$0'
+        Set-ItemProperty -Path $UninstallRegPath -Name 'UninstallString' -Value "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$UninstallScriptPath`" -Uninstall -Component all -InstallDir `"$EscapedInstallDir`""
         Set-ItemProperty -Path $UninstallRegPath -Name 'NoModify' -Value 1 -Type DWord
         Set-ItemProperty -Path $UninstallRegPath -Name 'NoRepair' -Value 1 -Type DWord
         Write-Host 'Registered IPGW-Meta in Windows Installed Apps (per-user).'

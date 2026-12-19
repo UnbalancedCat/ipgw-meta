@@ -48,6 +48,7 @@ type Options struct {
 	GOARCH           string
 	LatestReleaseURL string
 	ExecutablePath   string
+	InvokedPath      string // optional invocation path, validated against the executable
 	HTTPClient       *http.Client
 	Progress         io.Writer // optional stderr writer for human TTY progress; nil disables progress output
 	AllowCustomHosts bool      // for synthetic httptest.NewTLSServer unit tests only
@@ -68,13 +69,13 @@ type CheckResult struct {
 }
 
 type ApplyResult struct {
-	Outcome         string `json:"outcome"` // "up_to_date" | "updated"
-	CurrentVersion  string `json:"current_version"`
-	TargetVersion   string `json:"target_version"`
-	Platform        string `json:"platform"`
-	Layout          string `json:"layout"` // "installer" | "standalone"
-	UpdatedEntries  int    `json:"updated_entries,omitempty"`
-	SHA256          string `json:"sha256,omitempty"`
+	Outcome        string `json:"outcome"` // "up_to_date" | "updated"
+	CurrentVersion string `json:"current_version"`
+	TargetVersion  string `json:"target_version"`
+	Platform       string `json:"platform"`
+	Layout         string `json:"layout"` // "installer" | "standalone"
+	UpdatedEntries int    `json:"updated_entries,omitempty"`
+	SHA256         string `json:"sha256,omitempty"`
 }
 
 type githubRelease struct {
@@ -254,6 +255,18 @@ func (c *Client) Apply(ctx context.Context, check CheckResult) (ApplyResult, err
 		return ApplyResult{}, ErrAssetNotFound
 	}
 
+	rawExe, resolvedExe, err := c.executablePaths()
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	layout, err := c.detectInstallerLayout(rawExe, resolvedExe, check.Platform)
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	if layout != nil && check.installerURL == "" {
+		return ApplyResult{}, ErrAssetNotFound
+	}
+
 	if c.opts.Progress != nil {
 		_, _ = fmt.Fprintln(c.opts.Progress, "[1/3] Downloading SHA256SUMS...")
 	}
@@ -300,19 +313,7 @@ func (c *Client) Apply(ctx context.Context, check CheckResult) (ApplyResult, err
 		return ApplyResult{}, err
 	}
 
-	exePath := c.opts.ExecutablePath
-	if exePath == "" {
-		exePath, err = os.Executable()
-		if err != nil {
-			return ApplyResult{}, err
-		}
-	}
-	resolvedExe, err := filepath.EvalSymlinks(exePath)
-	if err == nil && resolvedExe != "" {
-		exePath = resolvedExe
-	}
-
-	if layout, ok := detectInstallerLayout(exePath); ok && check.installerURL != "" {
+	if layout != nil {
 		expectedScriptHash, hasScriptHash := checksums[check.installerName]
 		if !hasScriptHash {
 			return ApplyResult{}, ErrChecksumMismatch
@@ -325,7 +326,7 @@ func (c *Client) Apply(ctx context.Context, check CheckResult) (ApplyResult, err
 		if !strings.EqualFold(scriptHash, expectedScriptHash) {
 			return ApplyResult{}, ErrChecksumMismatch
 		}
-		if err := runOfflineInstaller(ctx, c.opts.GOOS, scriptPath, archivePath, actualHash, check.LatestVersion, layout); err != nil {
+		if err := runOfflineInstaller(ctx, c.opts.GOOS, scriptPath, archivePath, actualHash, check.LatestVersion, *layout); err != nil {
 			return ApplyResult{}, err
 		}
 		return ApplyResult{
@@ -339,7 +340,21 @@ func (c *Client) Apply(ctx context.Context, check CheckResult) (ApplyResult, err
 		}, nil
 	}
 
-	updatedCount, err := applyStandaloneDirectory(filepath.Dir(exePath), stageDir, c.opts.GOOS, c.opts.FailAfterEntry)
+	recheckStandalone := func() error {
+		currentRaw, currentResolved, err := c.executablePaths()
+		if err != nil {
+			return err
+		}
+		if !samePath(resolvedExe, currentResolved, c.opts.GOOS) {
+			return layoutError("executable path changed before applying the update")
+		}
+		layout, err := c.detectInstallerLayout(currentRaw, currentResolved, check.Platform)
+		if err == nil && layout != nil {
+			return layoutError("a managed installation appeared before applying the update")
+		}
+		return err
+	}
+	updatedCount, err := applyStandaloneDirectory(filepath.Dir(resolvedExe), stageDir, c.opts.GOOS, c.opts.FailAfterEntry, recheckStandalone)
 	if err != nil {
 		return ApplyResult{}, err
 	}
