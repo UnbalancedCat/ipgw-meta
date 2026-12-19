@@ -33,6 +33,8 @@ SVGO 4.1.0 及其依赖 css-select 6 仍声明使用 css-what 7。[官网依赖�
 
 按 Ctrl/⌘+K 或点搜索胶囊进入[全站面板](../../site/src/components/search/Palette.tsx)。在 [catalog.ts](../../site/src/components/search/catalog.ts) 维护常用入口、意图匹配和章节推荐。Pagefind 在构建时索引正文，浏览器按需加载本站索引。输入「热力图」应优先显示指南，「打开热力图」优先打开演示。命中 FAQ 时先展开回答，再短暂标示匹配位置。查找本文从阅读栏、右栏或命令面板单独进入，保留浏览器自带的 Ctrl/⌘+F。
 
+顶栏在搜索按钮之前注册点击监听。保留这段内联脚本的 `data-cfasync="false"`，让 [Cloudflare Rocket Loader 跳过该脚本](https://developers.cloudflare.com/speed/optimization/content/rocket-loader/ignore-javascripts/)。搜索模块就绪前点击会暂存一次打开请求，按 Esc、Tab 或点别处可取消。模块发出 `ipgw:palette-ready` 后移除临时监听。上线时在首页和指南页分别用慢速网络首次访问，确认只点一次即可聚焦搜索框，取消后不会迟到弹出。除本地预览外，还要检查正式域名返回的 HTML，确认该段脚本仍可直接执行。
+
 输入 `> 安装` 可逐级选择产品、系统和架构。方向键切换选项，Enter 确认，Esc 逐级返回。命令面板与首页共用[平台、版本和安装命令](../../site/src/components/landing/installation.ts)。核对「独立 WebUI → Linux ARM64」时比对两处的命令及安装包地址。复制命令、下载安装包都需要访客主动选择，官网不会执行安装脚本。
 
 [文章增强](../../site/src/components/reading/Article.astro)负责独立查找、截图放大、常见问题和更新日志。对照折叠问题的旧链接、长代码复制、窄屏横向滚动和浏览器后退来验收。测试时分别启用正常动效和减少动态效果，检查正文切换时顶栏与目录位置，以及首页功能区首次进入和再次返回时的表现。
@@ -65,7 +67,11 @@ SVGO 4.1.0 及其依赖 css-select 6 仍声明使用 css-what 7。[官网依赖�
 
 终端启动时随机选取 `pixel`、`shade` 或 `ascii` 彩色标志，再执行 `ipgw-meta status`。更新 CLI 版本或标志后，从仓库根目录运行 `go run ./site/scripts/refresh-cli-banner.go`，将各终端宽度下的彩色输出同步到 `cliBanner.generated.json`。站点构建直接读取该文件，无需 Go。
 
-[首屏画布](../../site/src/components/landing/Signal.astro)通过[粒子绘制脚本](../../site/src/components/landing/signal.ts)在浏览器本地采样 `site/public/logo.png`。彩色外缘、白色中心和背景粒子在同一张画布中持续流动。指针停留时，附近的粒子会持续响应。离开首屏、隐藏标签页或打开全屏模拟器时暂停。系统开启「减少动态效果」后，粒子与下方的图标波浪静止。标题保持为可选择的 HTML 文字。[预制粒子图](../../site/src/pages/signal-poster.webp.ts)在构建时生成，和实时画布共用采样规则。浏览器优先显示静帧，后台线程准备好数据并画出首帧后，用约 600 毫秒淡入实时画布。[下载区两侧的粒子流](../../site/src/components/landing/InstallStream.astro)随留白宽度调整密度。鼠标悬停时粒子绕开指针并顺流起伏，移开后回到原有轨迹。触屏滑动不触发动效，离屏暂停。
+窗口大小改变、切回命令行或重开文档演示时，[模拟终端](../../site/src/components/simulator/XtermCli.tsx)按实际列数选择布局。标志可在名称与版本、字标、图文并排三种布局间切换，风格保持原样。跨过布局阈值时，用已提交的显示文本及标志重绘，保留输入和光标，不重发命令。清屏后旧标志不会随缩放恢复。
+
+[首屏画布](../../site/src/components/landing/Signal.astro)通过[粒子绘制脚本](../../site/src/components/landing/signal.ts)在浏览器本地采样 `site/public/logo.png`。彩色外缘、白色中心和背景粒子在同一张画布中持续流动。指针停留时，附近的粒子会持续响应。离开首屏、隐藏标签页或打开全屏模拟器时暂停。系统开启「减少动态效果」后，粒子与下方的图标波浪静止。标题保持为可选择的 HTML 文字。[预制粒子图](../../site/src/pages/signal-poster.webp.ts)在构建时生成，和实时画布共用采样规则。浏览器优先显示静帧，后台线程准备好数据并画出首帧后，用约 600 毫秒淡入实时画布。
+
+[下载区两侧的粒子流](../../site/src/components/landing/InstallStream.astro)放在安装选项与命令框背后。每侧画布至少宽 28rem，超出区域的部分裁掉。窄屏上两侧可在背景交叠，向正文方向渐淡，命令框保持实色。调整窗口大小时保留当前位置，粒子按每秒 3 至 9 个 CSS 像素横移。鼠标悬停时粒子绕开指针，移开后回到原有轨迹。触屏滑动不触发悬停，离屏暂停。
 
 [动画开关](../../site/src/components/landing/MotionToggle.astro)位于桌面顶栏主题按钮旁和手机菜单内。默认跟随系统。手动关闭后浏览器用 `ipgw-motion-off` 记住选择，刷新与跨页时仅展示预制粒子图，停止下载装饰动画并直接完成滚动对齐。重新开启会清除偏好。系统已开启减少动态效果时，开关显示系统状态。开关不改变模拟器的运行状态。
 
