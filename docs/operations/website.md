@@ -1,6 +1,6 @@
 # 官网开发、演示与发布检查
 
-官网位于 `site/`，目标域名为 `https://ipgw.unbalancedcat.cn`。站点使用 Astro、Starlight、React 和 Pagefind，生成静态中文页面。面向用户的任务指南放在 [site/src/content/docs](../../site/src/content/docs/)，协议、配置和命令契约以[仓库文档](../README.md)为准。初版设计和任务分工保留在 [website-dev 首版记录](https://github.com/UnbalancedCat/ipgw-meta/blob/9bde3e7c1f5ab8e95041ba536723164c81a4fdcf/docs/operations/website.md)。
+官网位于 `site/`，目标域名为 `https://ipgw-meta.unbalancedcat.cn`。站点使用 Astro、Starlight、React 和 Pagefind，生成静态中文页面。面向用户的任务指南放在 [site/src/content/docs](../../site/src/content/docs/)，协议、配置和命令契约以[仓库文档](../README.md)为准。初版设计和任务分工保留在 [website-dev 首版记录](https://github.com/UnbalancedCat/ipgw-meta/blob/9bde3e7c1f5ab8e95041ba536723164c81a4fdcf/docs/operations/website.md)。
 
 ## 本机预览
 
@@ -128,7 +128,7 @@ npm.cmd --prefix web run test:demo
 
 1. 在 Cloudflare Pages 建立独立的 Direct Upload 项目 `ipgw-meta-production`，生产分支为 `main`。GitHub Environment `cloudflare-pages-production` 仅允许 `main` 分支，设置账户变量 `CLOUDFLARE_ACCOUNT_ID` 和仅限目标账户的 Pages 编辑密钥 `CLOUDFLARE_API_TOKEN`。密钥只提供给上传步骤。
 2. 构建从 `https://ipgw-meta-production.pages.dev/download-versions.json` 恢复上次下载清单与源码标记。空项目可能返回 404 或 522，上传前必须经 Cloudflare 确认没有任何部署才能首次发布。已有部署时，核对生产部署独立地址下的清单摘要。若清单丢失、损坏或构建期间被替换，停止发布并检查部署记录。
-3. 先验收项目的 `pages.dev` 地址。核实域名无冲突，再在 Pages 绑定 `ipgw.unbalancedcat.cn`，核对该主机的 DNS 别名指向 `ipgw-meta-production.pages.dev`，等待证书生效。通过 API 绑定域名时还需单独配置 DNS。保留项目原地址供后续读取清单。
+3. 先验收项目的 `pages.dev` 地址。核实域名无冲突，再在 Pages 绑定 `ipgw-meta.unbalancedcat.cn`，核对该主机的 DNS 别名指向 `ipgw-meta-production.pages.dev`，等待证书生效。通过 API 绑定域名时还需单独配置 DNS。保留项目原地址供后续读取清单。
 4. 复查 HTTPS、首页和分享标题、静态资源、404、下载清单、安装命令、演示、搜索与深浅色。搜索 TUN、Fake-IP、Clash 或 Mihomo，回车应直达并展开代理超时排障答案。分别记录桌面浏览器、手机模拟视口与真实设备的结果。
 5. 发生异常时先保留运行日志、提交号和部署记录。已有正常生产版本时可在 Pages 回滚到该版本，并在修复主线前暂停生产工作流，避免定时任务再次上线问题版本。预览部署不能作为生产回滚目标。首次上线前保留原 DNS 记录，首次发布的构建产物在 Actions 中保留 14 天。
 
@@ -136,6 +136,17 @@ npm.cmd --prefix web run test:demo
 
 [Website preview](../../.github/workflows/preview-site.yml) 在 `website-dev` 上的官网、前端或预览工作流发生变动时运行。构建使用分支内的下载版本清单，上传时排除正式域名的 `CNAME`，为预览添加 `X-Robots-Tag: noindex, nofollow`。预览链接默认可公开访问，禁止索引不能代替访问控制。
 
-- Cloudflare Pages 使用独立的 Direct Upload 项目 `ipgw-meta-preview`，生产分支设为 `main`。此工作流只向 `website-dev` 上传预览，运行摘要提供稳定的分支链接。无需为首次预览修改正式域名或 DNS。
+- Cloudflare Pages 使用独立的 Direct Upload 项目 `ipgw-meta-preview`，生产分支设为 `main`。此工作流只向 `website-dev` 上传预览。将 `ipgw-meta-dev.unbalancedcat.cn` 绑定到该项目，用已代理的 CNAME 指向分支别名 `website-dev.ipgw-meta-preview.pages.dev`。预览站保留正式站的 canonical 和分享地址。
 - GitHub Environment `cloudflare-pages-preview` 仅允许 `website-dev` 分支部署。环境变量 `CLOUDFLARE_ACCOUNT_ID` 指定目标账户，环境密钥 `CLOUDFLARE_API_TOKEN` 仅需该账户的 Cloudflare Pages 编辑权限。只有上传步骤使用它。更新凭据后可在 Actions 重跑失败的上传任务。
 - 验收时从预览域名根路径进入，检查首页、下载、文档搜索、404 和演示。Pages 会重定向带 `.html` 的地址，须确认 `/app-demo/demo.html?view=mobile` 最终保留视图参数，并能与桌面窗口同步。预览不写入正式站的下载清单。
+
+### 旧域名兼容
+
+保留旧主机的 DNS 代理、Pages 绑定和 HTTPS 证书。`ui-v0.2.1-beta` 的桌面端和 WebUI 都内置了旧站地址。变更前先验证两个新主机的证书、站点版本和环境隔离。Cloudflare 的跳转规则只匹配下表中的旧主机，目标固定使用 HTTPS，保留路径和查询参数。
+
+| 原主机 | 目标主机 |
+| --- | --- |
+| `ipgw.unbalancedcat.cn` | `ipgw-meta.unbalancedcat.cn` |
+| `ipgw-dev.unbalancedcat.cn` | `ipgw-meta-dev.unbalancedcat.cn` |
+
+先用临时跳转检查首页、指南深链、演示参数与下载清单，确认没有循环、跨环境跳转或路径丢失后改为永久跳转。验收预览响应的 `X-Robots-Tag`，并检查正式站的 canonical、分享链接、站点地图、README 和 GitHub About。回滚时先确认旧站仍提供内容，再停用对应跳转。已缓存的永久跳转仍可能生效，需保持新域名可用。
