@@ -14,7 +14,7 @@ test.beforeEach(async ({ page, baseURL }) => {
 });
 
 test("the home tab and share title lead with the brand while guides lead with their topic", async ({ page }) => {
-  const homeTitle = "IPGW-Meta | 东北大学校园网客户端";
+  const homeTitle = "IPGW-Meta | 东北大学校园网非官方开源客户端";
   await page.goto("/");
   await expect(page.locator("head title")).toHaveCount(1);
   await expect(page).toHaveTitle(homeTitle);
@@ -77,6 +77,23 @@ test("intent, cross-page highlight, FAQ expansion and a direct demo share a pale
   await expect(trigger(page)).toBeFocused();
   expect(errors).toEqual([]);
 });
+
+for (const term of ["TUN", "Fake-IP", "Clash", "Mihomo"]) {
+  test("searching for " + term + " opens and highlights the proxy troubleshooting answer", async ({ page }) => {
+    await page.goto("/");
+    await trigger(page).click();
+    await search(page).fill(term);
+    const question = "开启 Clash 或 Mihomo 代理后登录超时怎么办？";
+    await expect(first(page).locator("b")).toHaveText(question);
+    await expect(first(page)).toHaveAttribute("href", /^\/faq\/#.*clash-.*mihomo-/);
+    await search(page).press("Enter");
+    await expect(page).toHaveURL(/\/faq\/#.*clash-.*mihomo-/);
+    await expect(page.locator(".ipgw-question[aria-expanded=true]")).toHaveText(question);
+    const hit = page.locator("mark.ipgw-hit[data-current]");
+    await expect(hit).toHaveText(term);
+    await expect(hit).toBeInViewport();
+  });
+}
 
 test("nested commands preserve selection, match installer assets and stay offline", async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: {

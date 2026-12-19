@@ -52,6 +52,8 @@ async function checkCover(page) {
   const heading = page.getByRole("heading", { level: 1, name: "全新校园网体验", exact: true });
   await expect(heading).toHaveText("全新校园网体验");
   await expect(page.locator(".intro p")).toHaveText("一键连接东北大学校园网，断线自动重连");
+  await expect(page.locator(".intro .project-note")).toHaveText("东北大学校园网非官方开源客户端");
+  await expect(page.locator(".intro .project-note")).toBeInViewport({ ratio: 1 });
   await expect(brand).toHaveCSS("font-size", await heading.evaluate(el => getComputedStyle(el).fontSize));
   await expect(heading).toHaveCSS("opacity", "1");
   await expect(heading).toBeInViewport({ ratio: 1 });

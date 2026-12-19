@@ -57,6 +57,7 @@ main:has(.ipgw-landing) > .content-panel:has(#_top),
     white-space: nowrap; letter-spacing: .012em; margin-left: -.04em;
   }
   & .intro p { font-size: clamp(1rem,1.4vw,1.5rem); margin-top: 1.2rem; color: var(--copy); }
+  & .project-note { margin-top: .32rem; font-size: clamp(.75rem,1vw,1rem); line-height: 1.45; color: var(--copy); }
   & :is(.release,.actions,.platform-link,.primary,.secondary) {
     display: inline-flex; align-items: center; justify-content: center; gap: .55rem;
   }

@@ -160,10 +160,14 @@ export async function docResults(input: string): Promise<Item[]> {
   const response = await engine.search(term);
   const pages = await Promise.all(response.results.map(result => result.data()));
   return pages.flatMap(page => (page.sub_results?.length ? page.sub_results : [page]).map(section => {
-    const excerpt = section.excerpt.replace(/<\/?mark>/g, '').trim();
+    // Pagefind can insert zero-width word breaks inside terms such as Fake-IP.
+    const excerpt = section.excerpt.replace(/<\/?mark>|\u200b/g, '').trim();
     const label = section.title || page.meta.title;
+    // Break equal text matches in favour of a specific answer over the landing page summary.
+    const guide = /^\/(guides|getting-started|faq)\//.test(page.url);
+    const anchored = page.url !== '/' && section.url.includes('#');
     const score = (key(label).includes(key(term)) ? 10 : 0) + (key(excerpt).includes(key(term)) ? 4 : 0)
-      + (/^\/(guides|getting-started)\//.test(page.url) ? 2 : 0);
+      + (guide ? 2 : 0) + (anchored ? 1 : 0);
     return { label, kind:page.meta.title, href:section.url, excerpt, icon:BookOpen, score };
   })).sort((a,b) => b.score-a.score);
 }

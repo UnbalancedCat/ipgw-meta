@@ -42,8 +42,12 @@ for (const [width, height, colorScheme] of [[1440, 900, "light"], [320, 640, "da
         await expect(signature.locator(".current")).toBeVisible();
         await expect(signature.locator(".original")).toBeHidden();
         await expect(signature.locator("image")).toHaveAttribute("href", "/logo.png");
-        const box = await signature.boundingBox();
-        expect(box.y + box.height).toBeLessThan((await site.boundingBox()).y);
+        // The previews above can resize as they load. Compare both edges in the same frame.
+        const { bottom, top } = await signature.evaluate((node, selector) => ({
+          bottom: node.getBoundingClientRect().bottom,
+          top: document.querySelector(selector).getBoundingClientRect().top,
+        }), footer);
+        expect(bottom).toBeLessThan(top);
         expect(await signature.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
         await expect(signature).toHaveCSS("animation-name", "none");
       }
