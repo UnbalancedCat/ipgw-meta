@@ -39,7 +39,7 @@ npm --prefix site run preview -- --host 127.0.0.1
 
 ## 更新发布版本
 
-1. 首页从[下载清单](../../site/src/download-versions.json)读取 CLI、GUI / WebUI 和 Docker 三个版本。它们独立更新。服务器构建时，[同步脚本](../../site/scripts/sync-downloads.mjs)筛选已公开的 CLI 正式版、UI 正式版或 Beta 版，核对各平台安装包和脚本的文件名、上传状态、大小、GitHub 提供的摘要与同版 `SHA256SUMS`。Docker Hub 标签需要同时有可用的 Linux amd64 和 arm64 镜像。候选不完整或查询失败时，保留对应渠道上次发布的版本。浏览器无需访问版本 API。
+1. 首页从[下载清单](../../site/src/download-versions.json)读取 CLI、GUI / WebUI 和 Docker 三个版本。生产构建使用[同步脚本](../../site/scripts/sync-downloads.mjs)的 `--production` 模式。CLI 可独立升级，查询失败时保留已发布版本。UI 以演示代码的 `uiVersion` 为目标，须与更新日志首个 UI 标题一致，Docker 标签取掉 `ui-v` 前缀。首次上线或切换 UI 时，核对 GitHub 公开安装包、脚本、文件大小、上传状态、摘要与同版 `SHA256SUMS`，以及 Docker Hub 的 Linux amd64 和 arm64 镜像。UI 和 Docker 两条发布工作流必须在同一标签对应的提交上成功。任一条件未满足时整站暂缓更新，避免新演示、文章或搜索结果提前上线。首次部署也须验证 CLI。浏览器无需访问版本 API。
 2. [下载与安装](../../site/src/components/landing/Installer.tsx)中的在线命令将脚本和安装目标锁在显示的版本上，同时提供手动下载、校验和离线安装入口。Docker 命令只拉取镜像。首屏的下载入口按系统注明架构，不能可靠识别处理器时由用户在下载区选择。调整发布格式时同步核对各平台的文件名、架构和安装参数，运行 `node --test site/scripts/sync-downloads.test.mjs`。
 3. [演示版本](../../web/src/demo/releases.ts)单独记录实现过的 UI、内置核心和命令行版本。发布新版本时，核对命令和界面变化，同步[快速开始](../../site/src/content/docs/getting-started/)、[使用指南](../../site/src/content/docs/guides/)、[常见问题](../../site/src/content/docs/faq.md)及[更新日志](../../site/src/content/docs/changelog.md)。指南里的版本示例固定，浅色截图使用 `<名称>.png`，配套深色图使用 `<名称>-dark.png`。保留 [原图归档](../assets/screenshots/)。演示状态格式不兼容时递增 `storeKey`。
 
@@ -106,9 +106,15 @@ npm.cmd --prefix web run test:demo
 
 检查深浅色、桌面与窄屏、热力图与账单、设备和重连、终端和快控面板联动、重置与全屏、下载切换、中文搜索。浏览器模拟尺寸与实体手机验证分开记录。修改演示后另行构建正式前端，检查正式资源不含 `ipgw-demo:` 或模拟数据。工作流修改后运行 `actionlint .github/workflows/deploy-site.yml`。
 
-[Pages 工作流](../../.github/workflows/deploy-site.yml) 在官网相关的 PR 中仅做离线检查和构建。`main` 的官网相关推送、手动触发、同仓库发版工作流成功后及每天 UTC 03:23 会核对下载。除手动触发外，仅当网站源文件或下载版本变化时发布。构建从已部署的 `/download-versions.json` 恢复上次版本与源码标记。首次部署遇到 404 且没有成功部署记录时使用仓库清单，已发布过但清单丢失时停止，避免回退版本。
+### main 正式环境
 
-首次上线需在 GitHub Pages 设置 GitHub Actions、域名与 HTTPS，DNS 的 `ipgw` 别名指向 `unbalancedcat.github.io`。部署后另行验证域名、HTTPS、首页、静态资源、搜索和演示。
+[Deploy site](../../.github/workflows/deploy-site.yml) 对官网相关 PR 执行下载选择测试、正式前端构建与演示隔离检查、官网构建及 Chromium 演示回归。PR 不进入生产环境。`main` 的官网相关推送、同仓库发版工作流成功后、每天 UTC 03:23 及手动触发都重新读取最新主线。手动触发可重建相同内容，仍须满足发布条件。
+
+1. 在 Cloudflare Pages 建立独立的 Direct Upload 项目 `ipgw-meta-production`，生产分支为 `main`。GitHub Environment `cloudflare-pages-production` 仅允许 `main` 分支，设置账户变量 `CLOUDFLARE_ACCOUNT_ID` 和仅限目标账户的 Pages 编辑密钥 `CLOUDFLARE_API_TOKEN`。密钥只提供给上传步骤。
+2. 构建从 `https://ipgw-meta-production.pages.dev/download-versions.json` 恢复上次下载清单与源码标记。空项目可能返回 404 或 522，上传前必须经 Cloudflare 确认没有任何部署才能首次发布。已有部署时，核对生产部署独立地址下的清单摘要。若清单丢失、损坏或构建期间被替换，停止发布并检查部署记录。
+3. 先验收项目的 `pages.dev` 地址。核实域名无冲突，再在 Pages 绑定 `ipgw.unbalancedcat.cn`，核对该主机的 DNS 别名指向 `ipgw-meta-production.pages.dev`，等待证书生效。通过 API 绑定域名时还需单独配置 DNS。保留项目原地址供后续读取清单。
+4. 复查 HTTPS、首页和分享标题、静态资源、404、下载清单、安装命令、演示、搜索与深浅色。搜索 TUN、Fake-IP、Clash 或 Mihomo，回车应直达并展开代理超时排障答案。分别记录桌面浏览器、手机模拟视口与真实设备的结果。
+5. 发生异常时先保留运行日志、提交号和部署记录。已有正常生产版本时可在 Pages 回滚到该版本，并在修复主线前暂停生产工作流，避免定时任务再次上线问题版本。预览部署不能作为生产回滚目标。首次上线前保留原 DNS 记录，首次发布的构建产物在 Actions 中保留 14 天。
 
 ### website-dev 预览环境
 

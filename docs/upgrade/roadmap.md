@@ -51,7 +51,7 @@ revision: 2026-12-18
 | 网站与文档 | Astro、Starlight、Pagefind，按公开版本提供安装包、脚本和中文使用指南 | 本地构建和页面检查 |
 | GUI / WebUI `ui-v0.2.0-beta` | 复用客户端组件，展示桌面、窄屏、账单与历史、托盘和自动重连 | 浏览器合成数据 |
 | CLI / SDK `v1.9.5` | 命令行演示与主窗口共享虚构会话，提供 CLI 安装、保活与 Go SDK 文档入口 | 仅预设命令 |
-| 上线 | GitHub Pages、自定义域名与 HTTPS | 部署后另验 |
+| 上线 | GitHub Actions 构建，Cloudflare Pages 分开部署预览站与正式站 | 分别验收项目地址、自定义域名与 HTTPS |
 
 ## 后续备选（未承诺排期）
 

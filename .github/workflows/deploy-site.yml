@@ -13,7 +13,6 @@ on:
       - "web/**"
       - ".github/workflows/deploy-site.yml"
   workflow_dispatch:
-  # Releases created with github.token do not reliably trigger release:published.
   workflow_run:
     workflows: ["Release", "UI Release (GUI & WebUI)", "WebUI Docker Release"]
     types: [completed]
@@ -23,33 +22,40 @@ on:
 permissions:
   contents: read
 
-# Serialize selection through deployment. A queued run always reads current main.
-# Non-publishing events must not replace a pending deployment.
+# A release completion and the daily refresh may race a push. Re-read main after
+# entering the group. A PR or a failed release must never displace a queued run.
 concurrency:
   group: >-
-    ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+    ${{ github.repository == 'UnbalancedCat/ipgw-meta' && github.ref == 'refs/heads/main' &&
+        github.event_name != 'pull_request' &&
         (github.event_name != 'workflow_run' ||
           (github.event.workflow_run.conclusion == 'success' &&
            github.event.workflow_run.head_repository.full_name == github.repository &&
            contains(fromJSON('["push","workflow_dispatch"]'), github.event.workflow_run.event))) &&
-        'github-pages' || github.run_id }}
+        'cloudflare-pages-production' || github.run_id }}
   cancel-in-progress: false
+
+env:
+  PROJECT: ipgw-meta-production
 
 jobs:
   build:
     if: >-
       github.event_name == 'pull_request' ||
-      (github.ref == 'refs/heads/main' &&
+      (github.repository == 'UnbalancedCat/ipgw-meta' && github.ref == 'refs/heads/main' &&
        (github.event_name != 'workflow_run' ||
         (github.event.workflow_run.conclusion == 'success' &&
          github.event.workflow_run.head_repository.full_name == github.repository &&
          contains(fromJSON('["push","workflow_dispatch"]'), github.event.workflow_run.event))))
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
-      deployments: read
+      actions: read
     outputs:
-      publish: ${{ steps.sync.outputs.publish }}
+      publish: ${{ steps.select.outputs.publish }}
+      commit: ${{ steps.select.outputs.commit }}
+      previous: ${{ steps.previous.outputs.digest }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -58,83 +64,170 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: "24"
-          cache: "npm"
+          cache: npm
           cache-dependency-path: |
             web/package-lock.json
             site/package-lock.json
-      - name: Test download selection offline
-        run: node --test site/scripts/sync-downloads.test.mjs
-      - name: Recover last deployed download versions
+      - name: Check release selection and site version declarations
+        run: |
+          node --test site/scripts/sync-downloads.test.mjs
+          node --input-type=module -e "
+            import {readFileSync} from 'node:fs';
+            import {productionTarget} from './site/scripts/sync-downloads.mjs';
+            productionTarget(readFileSync('web/src/demo/releases.ts','utf8'),readFileSync('site/src/content/docs/changelog.md','utf8'));"
+      - name: Recover the production manifest
+        id: previous
         if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # A new Direct Upload project can return 522 before its first upload.
+          # Deploy must confirm the project really is empty before bootstrapping.
+          file="$RUNNER_TEMP/previous.json"
+          status=$(curl -sS --proto '=https' --max-time 30 --retry 2 -o "$file.tmp" -w '%{http_code}' \
+            "https://$PROJECT.pages.dev/download-versions.json?run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")
+          case "$status" in
+            200)
+              mv "$file.tmp" "$file"
+              echo "digest=$(sha256sum "$file" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT" ;;
+            404|522) echo 'digest=bootstrap' >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::Cannot recover production versions (HTTP $status)"; exit 1 ;;
+          esac
+      - name: Verify UI packages, Docker platforms and corresponding release runs
+        if: github.event_name != 'pull_request'
+        id: gate
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          # The manifest travels in the Pages artifact. Reading a separate
-          # workflow artifact could roll back a successful deployment if its
-          # subsequent bookkeeping step failed.
-          dest="$RUNNER_TEMP/download-versions.json"
-          status=$(curl -sSL --proto '=https' --max-time 30 --retry 2 -o "$dest" -w '%{http_code}' \
-            "https://unbalancedcat.github.io/ipgw-meta/download-versions.json?run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")
-          case "$status" in
-            200) ;;
-            404)
-              # Only bootstrap from the committed baseline on first deployment.
-              ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/deployments?environment=github-pages&per_page=100" --jq '.[].id')
-              for id in $ids; do
-                published=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" --jq 'any(.[]; .state == "success")')
-                if [[ "$published" == true ]]; then
-                  echo "::error::Previously deployed site is missing its download manifest"
-                  exit 1
-                fi
-              done
-              cp site/src/download-versions.json "$dest"
-              ;;
-            *) echo "::error::Cannot recover published versions (HTTP $status)"; exit 1 ;;
-          esac
-      - name: Check public releases and both Docker Hub platforms
+        run: node site/scripts/sync-downloads.mjs "$RUNNER_TEMP/previous.json" --production
+      - name: Select the complete site or keep the existing deployment
+        id: select
         if: github.event_name != 'pull_request'
-        id: sync
+        env:
+          READY: ${{ steps.gate.outputs.ready }}
         shell: bash
         run: |
           set -euo pipefail
-          previous="$RUNNER_TEMP/download-versions.json"
-          node site/scripts/sync-downloads.mjs "$previous"
-          revision=$(git ls-tree HEAD site web .github/workflows/deploy-site.yml | git hash-object --stdin)
-          state=$(jq -c --arg revision "$revision" '. + {revision: $revision}' site/src/download-versions.json)
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$state" != "$(jq -c . "$previous")" ]]; then
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-            printf '%s\n' "$state" > "$RUNNER_TEMP/publish.json"
+          previous="$RUNNER_TEMP/previous.json"
+          if [[ "$READY" != true ]]; then
+            echo 'Release verification incomplete. The entire site remains unchanged.' >> "$GITHUB_STEP_SUMMARY"
+            test -s "$previous" || { echo '::error::No verified release for initial deployment'; exit 1; }
+            exit 0
           fi
-      - name: Build demo, typecheck and build site
-        if: github.event_name == 'pull_request' || steps.sync.outputs.publish == 'true'
+          revision=$(git ls-tree HEAD site web .github/workflows/deploy-site.yml | git hash-object --stdin)
+          jq --arg revision "$revision" '. + {revision: $revision}' site/src/download-versions.json > "$RUNNER_TEMP/publish.json"
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch && -s "$previous" ]] &&
+             diff -q <(jq -Sc . "$previous") <(jq -Sc . "$RUNNER_TEMP/publish.json"); then
+            echo 'Site and downloads already match production.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo 'publish=true' >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Test the shared frontend and build the static site
+        if: github.event_name == 'pull_request' || steps.select.outputs.publish == 'true'
         run: |
           npm --prefix web ci
           npm --prefix site ci
+          npm --prefix web test
+          npm --prefix web run build
+          test -s internal/webui/dist/index.html
+          if grep -rEl 'ipgw-demo:|ipgw-demo\.snapshot|ipgw-demo\.log' internal/webui/dist; then
+            echo '::error::Demo content in client assets'; exit 1
+          fi
           npm --prefix site run typecheck
           npm --prefix site run build
-          test -s site/dist/download-versions.json
+          for file in index.html 404.html pagefind/pagefind.js app-demo/demo.html download-versions.json; do
+            test -s "site/dist/$file"
+          done
           if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
             cp "$RUNNER_TEMP/publish.json" site/dist/download-versions.json
           fi
-      - uses: actions/upload-pages-artifact@v3
-        if: steps.sync.outputs.publish == 'true'
+      - name: Check the interactive demo in Chromium
+        if: github.event_name == 'pull_request' || steps.select.outputs.publish == 'true'
+        working-directory: web
+        run: |
+          npx --no-install playwright install --with-deps --only-shell chromium
+          npm run test:demo
+      - uses: actions/upload-artifact@v7
+        if: steps.select.outputs.publish == 'true'
         with:
-          path: site/dist
+          name: website-production
+          path: |
+            site/dist/
+            !site/dist/CNAME
+          if-no-files-found: error
+          retention-days: 14
 
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.build.outputs.publish == 'true'
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
-      pages: write
-      id-token: write
+      contents: read
     environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      name: cloudflare-pages-production
+      url: https://ipgw-meta-production.pages.dev
     steps:
-      - uses: actions/configure-pages@v5
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+      - uses: actions/download-artifact@v8
+        with:
+          name: website-production
+          path: public
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Check artifact and install the Pages CLI outside the deployment
+        env:
+          COMMIT: ${{ needs.build.outputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$COMMIT" =~ ^[a-f0-9]{40}$ ]]
+          test "$COMMIT" = "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          test -s public/index.html
+          test -s public/download-versions.json
+          test ! -e public/CNAME
+          if [[ -f public/_headers ]] && grep -qi noindex public/_headers; then exit 1; fi
+          npm install --prefix "$RUNNER_TEMP/pages-cli" --no-fund --no-audit --ignore-scripts wrangler@4.176.0
+      - name: Publish only to the verified production project
+        env:
+          COMMIT: ${{ needs.build.outputs.commit }}
+          PREVIOUS: ${{ needs.build.outputs.previous }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${CLOUDFLARE_ACCOUNT_ID:?Missing production account}"
+          : "${CLOUDFLARE_API_TOKEN:?Missing production token}"
+          project=$(curl -fsS --proto '=https' --max-time 30 --retry 2 \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PROJECT")
+          jq -e --arg project "$PROJECT" '.success and (.result |
+            .name == $project and .production_branch == "main" and .source == null and
+            .subdomain == ($project + ".pages.dev"))' <<< "$project" > /dev/null
+          if [[ "$PREVIOUS" == bootstrap ]]; then
+            jq -e '.result.canonical_deployment == null and .result.latest_deployment == null' <<< "$project" > /dev/null ||
+              { echo '::error::Existing site is missing its manifest. Refusing to bootstrap.'; exit 1; }
+          else
+            # Check the immutable deployment too. A stale CDN response, rollback
+            # or manual change while tests ran must not downgrade the manifest.
+            origin=$(jq -er '.result.canonical_deployment | select(.environment == "production") | .url' <<< "$project")
+            [[ "$origin" =~ ^https://[a-z0-9-]+\.ipgw-meta-production\.pages\.dev$ ]]
+            current=$(curl -fsS --proto '=https' --max-time 30 --retry 2 "$origin/download-versions.json" | sha256sum | cut -d' ' -f1)
+            test "$current" = "$PREVIOUS" || { echo '::error::Production manifest changed since selection'; exit 1; }
+          fi
+          "$RUNNER_TEMP/pages-cli/node_modules/.bin/wrangler" pages deploy public \
+            --project-name "$PROJECT" --branch main --commit-hash "$COMMIT"
+      - name: Verify the published release manifest
+        run: |
+          set -euo pipefail
+          for attempt in {1..12}; do
+            if curl -fsS --proto '=https' --max-time 15 -o "$RUNNER_TEMP/live.json" \
+              "https://$PROJECT.pages.dev/download-versions.json?run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$attempt" &&
+              cmp -s public/download-versions.json "$RUNNER_TEMP/live.json"; then
+              echo "### [Production site](https://$PROJECT.pages.dev) verified" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo '::error::Published manifest did not match the verified artifact'; exit 1
