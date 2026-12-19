@@ -787,6 +787,7 @@ test("the cover keeps the mark clear of the navigation and title across orientat
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     for (const [width, height, stacked] of [
       [320, 568, true], [667, 375, false], [390, 844, true], [820, 640, true], [920, 561, true],
+      [900, 585, true], [768, 741, true], [768, 840, true], [768, 841, true],
       [1326, 1248, true], [1440, 900, false], [1920, 960, false],
     ]) {
       await page.setViewportSize({ width, height });
@@ -801,7 +802,7 @@ test("the cover keeps the mark clear of the navigation and title across orientat
       expect(title.y - brand.y - brand.height).toBeLessThan(title.height * .1);
       if (stacked) {
         expect(mark.y + mark.height * .92).toBeLessThan(brand.y);
-        for (const selector of [".signal-logo", ".hero-brand", "#landing-title", ".intro p", ".intro .actions", ".platform-link", ".scroll-cue"]) {
+        for (const selector of [".signal-logo", ".hero-brand", "#landing-title", ".intro p", ".project-note", ".intro .actions", ".platform-link", ".scroll-cue"]) {
           const box = await page.locator(selector).boundingBox();
           expect(Math.abs(box.x + box.width / 2 - width / 2), `${selector} at ${width}`).toBeLessThan(1);
         }

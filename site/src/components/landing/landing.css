@@ -259,7 +259,7 @@ html:has(.network-art iframe[data-rule-dialog="gutter"]) { scrollbar-gutter: sta
 @media (max-aspect-ratio: 11/10), (max-width: 920px) and (min-height: 561px) {
   .ipgw-landing {
     & .hero { padding-block: max(48svh, 15rem) 5.5rem; }
-    & :is(.signal-logo, .signal-poster) { top: 30%; left: 50%; --size: min(91vw, 46svh, calc((60svh - 8rem) * 1.18)); }
+    & :is(.signal-logo, .signal-poster) { top: 30%; left: 50%; --size: min(91vw, 46svh, calc(60svh - 10rem)); }
     & .intro {
       --headline-size: min(12.1vw, 7.9svh, 6rem);
       width: 100%; max-width: none; margin: 0; align-items: center; text-align: center;
@@ -293,10 +293,10 @@ html:has(.network-art iframe[data-rule-dialog="gutter"]) { scrollbar-gutter: sta
     & .more { margin: 0; }
   }
 }
-@media (max-height: 740px) and (max-aspect-ratio: 11/10), (max-width: 920px) and (561px <= height <= 740px) {
+@media (max-height: 840px) and (max-aspect-ratio: 11/10), (max-width: 920px) and (561px <= height <= 840px) {
   .ipgw-landing {
-    & .hero { padding-block: 48svh 4.5rem; }
-    & :is(.signal-logo, .signal-poster) { top: 29%; --size: min(86vw, 38svh); }
+    & .hero { padding-block: 44svh 4.5rem; }
+    & :is(.signal-logo, .signal-poster) { top: 27%; --size: min(86vw, 35svh); }
     & .intro p, & .platform-link, & .actions { margin-top: min(.6rem, 1.15svh); }
     & .scroll-cue { bottom: .8rem; }
   }
