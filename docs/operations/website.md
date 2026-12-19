@@ -4,7 +4,7 @@
 
 ## 本机预览
 
-在仓库根目录使用与工作流一致的 Node.js 24。首次使用或锁文件变化后安装两套依赖。
+在仓库根目录使用与工作流一致的 Node.js 24。官网使用 Astro 7，要求 Node.js 22.23.4 或更高版本。首次使用或锁文件变化后安装两套依赖。
 
 ```sh
 npm --prefix web ci
@@ -18,6 +18,12 @@ npm --prefix site run preview -- --host 127.0.0.1
 打开预览命令打印的本机地址。完整构建会先生成 `site/public/app-demo/`，再把官网、演示、搜索索引与 CNAME 写入 `site/dist/`。两个目录均不提交。
 
 日常调整首页和文档可用 `npm --prefix site run dev`。首次启动前以及每次修改 `web/` 后运行 `npm --prefix site run build:demo`。站内搜索需要完整构建后预览。
+
+### 官网依赖维护
+
+官网构建时由 Sharp 读取仓库内的图片。新增图片需先审查来源，生产和预览均只上传静态产物。桌面端、独立 WebUI 和 Docker 使用单独的 `web/` 锁文件。
+
+SVGO 4.1.0 及其依赖 css-select 6 仍声明使用 css-what 7。[官网依赖配置](../../site/package.json)仅在该 SVGO 子树中临时指定 css-what 8.1.0。每次构建前，[SVG 兼容性测试](../../site/scripts/svg-compat.test.mjs)都会检查选择器能否把样式应用到正确的图形。上游支持修复版后，移除覆盖并重新生成锁文件，用 `npm --prefix site ls css-what --all` 核对两条路径，再执行官网构建与浏览器回归。
 
 ## 全站导航、搜索与阅读
 
