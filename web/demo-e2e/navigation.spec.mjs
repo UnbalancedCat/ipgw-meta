@@ -13,6 +13,17 @@ test.beforeEach(async ({ page, baseURL }) => {
   });
 });
 
+test("the home tab and share title lead with the brand while guides lead with their topic", async ({ page }) => {
+  const homeTitle = "IPGW-Meta | 东北大学校园网客户端";
+  await page.goto("/");
+  await expect(page.locator("head title")).toHaveCount(1);
+  await expect(page).toHaveTitle(homeTitle);
+  await expect(page.locator('meta[property="og:title"]')).toHaveAttribute("content", homeTitle);
+
+  await page.goto("/getting-started/desktop-gui/");
+  await expect(page).toHaveTitle("桌面 GUI | IPGW-Meta");
+});
+
 test("a search click before hydration opens the palette once the module loads", async ({ page }) => {
   let resume;
   const delayed = new Promise(resolve => { resume = resolve; });
