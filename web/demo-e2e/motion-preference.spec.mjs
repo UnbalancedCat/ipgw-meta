@@ -230,6 +230,8 @@ test("the whole Meta suffix stays visible through the last wheel steps", async (
 });
 
 test("download streams keep their rhythm on narrow screens and their position across resizes", async ({ page }) => {
+  // Install on the empty page before the showcase can create its demo frames.
+  await page.clock.install();
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/#install");
   const install = page.locator("#install");
@@ -256,7 +258,6 @@ test("download streams keep their rhythm on narrow screens and their position ac
   }));
   const samples = () => streams.evaluateAll(elements => elements.map(el => el.sample));
   const toggle = page.locator(".motion-toggle").first();
-  await page.clock.install();
   await page.clock.pauseAt(Date.now() + 2000);
   let previous;
   for (const [width, height] of [[320, 720], [390, 844], [844, 390], [1920, 960], [390, 844]]) {
