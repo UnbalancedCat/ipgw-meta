@@ -19,6 +19,7 @@ const test = base.extend({
   },
 });
 const button = (scope, name) => scope.getByRole("button", { name, exact: true });
+const currentAccount = site => site.getByText("当前账号", { exact: true }).locator("..");
 const phone = page => page.frameLocator('.phone-window iframe[title="IPGW-Meta 手机 WebUI 演示"]');
 
 async function checkPhoneFrame(page) {
@@ -324,9 +325,11 @@ test("live reconnect rules and tray mirror the desktop, reset restores separate 
   await page.locator(".tray-art").scrollIntoViewIfNeeded();
   const tray = page.frameLocator(".tray-art iframe");
   await tray.getByText("lab-nas", { exact: true }).click();
-  await expect(page.locator(".tray-button")).toHaveAttribute("title", /20260002/);
+  await expect(currentAccount(site)).toContainText("20260002");
+  await expect(button(page, "快控面板")).toHaveText("快控面板");
+  await expect(button(page, "快控面板")).toHaveAttribute("title", "快控面板 · 在线");
   await button(page, "重置演示").click();
-  await expect(page.locator(".tray-button")).toHaveAttribute("title", /20260001/);
+  await expect(currentAccount(site)).toContainText("20260001");
 });
 
 test("reload repairs a missing v3 reconnect preset without resetting disabled or custom rules", async ({ page, site }) => {
@@ -429,7 +432,7 @@ test("narrow reconnect editor keeps switching off until granted and confirms bef
   const ethernet = network.locator("#keepalive-rule-1");
   const editor = network.getByRole("dialog", { name: "自动重连规则" });
   const switchAccount = editor.getByRole("switch", { name: /自动注销并切换/ });
-  const tray = page.locator(".tray-button");
+  const account = currentAccount(site);
   await button(ethernet, "编辑").click();
   await expect(editor.locator("input[readonly]")).toBeVisible();
   await editor.getByRole("combobox", { name: "目标账号配置" }).click();
@@ -443,7 +446,7 @@ test("narrow reconnect editor keeps switching off until granted and confirms bef
   await expect(ethernet).toContainText("自动切换账号：关");
   await button(ethernet, "检查并重连").click();
   await expect(ethernet).toContainText("当前出口已登录其他演示账号");
-  await expect(tray).toHaveAttribute("title", /20260001/);
+  await expect(account).toContainText("20260001");
 
   await button(ethernet, "编辑").click();
   await switchAccount.click();
@@ -453,10 +456,10 @@ test("narrow reconnect editor keeps switching off until granted and confirms bef
   const confirm = network.getByRole("dialog", { name: "确认检查并重连？" });
   await button(ethernet, "检查并重连").click();
   await button(confirm, "取消").click();
-  await expect(tray).toHaveAttribute("title", /20260001/);
+  await expect(account).toContainText("20260001");
   await button(ethernet, "检查并重连").click();
   await button(confirm, "检查并重连").click();
-  await expect(tray).toHaveAttribute("title", /20260002/);
+  await expect(account).toContainText("20260002");
   await expect(site.locator("main")).toContainText("在线 2/2");
 });
 
@@ -1230,6 +1233,8 @@ test("desktop, phone, tray and terminal share a synthetic session", async ({ pag
   await button(page, "logout").click();
   const indicator = page.locator(".tray-button span");
   await expect(indicator).toHaveAttribute("data-online", "false");
+  await expect(button(page, "快控面板")).toHaveText("快控面板");
+  await expect(button(page, "快控面板")).toHaveAttribute("title", "快控面板 · 离线");
   await expect(mobile).toContainText("离线");
   await expect(mobile).not.toContainText("已在线");
   await button(page, "快控面板").click();
@@ -1389,7 +1394,7 @@ for (const width of [320, 390, 768, 1024]) {
     await button(page, "桌面").click();
     await button(site, "套餐与账单").click();
     await expect(site.locator(".calendar-cells")).toBeVisible();
-    await expect(button(page, "快控面板")).toContainText("快控面板");
+    await expect(button(page, "快控面板")).toHaveText("快控面板");
     expect(await page.locator(".tray-button").evaluate(fits)).toBe(true);
     await button(page, "快控面板").click();
     await expect(page.locator(".tray-popover")).toBeInViewport({ ratio: 0.98 });

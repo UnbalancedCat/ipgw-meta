@@ -53,7 +53,6 @@ export function SimulatorShowcase({ documentTab, dismiss }: {
   const [hosts, setHosts] = useState<HTMLElement[]>([]);
   const [trayOpen, setTrayOpen] = useState(false);
   const [online, setOnline] = useState(false);
-  const [username, setUsername] = useState("");
   const [homeExpanded, setExpanded] = useState(false);
   const expanded = dismiss ? !!documentTab : homeExpanded;
   const paused = !!dismiss && !expanded;
@@ -218,7 +217,6 @@ export function SimulatorShowcase({ documentTab, dismiss }: {
         if (client === "desktop") { setReady(true); setFailed(false); }
       } else if (type === "ipgw-demo:state" && client === "desktop" && typeof snapshot?.online === "boolean") {
         setOnline(snapshot.online);
-        setUsername(snapshot.username || "");
       } else if (type === "ipgw-demo:open-dashboard") {
         setTrayOpen(false); setActive("desktop");
         desktop.current?.focus({ preventScroll: true });
@@ -339,7 +337,7 @@ export function SimulatorShowcase({ documentTab, dismiss }: {
     }
   }
 
-  const trayStatus = online ? username + " 在线" : "离线";
+  const trayStatus = online ? "在线" : "离线";
   return <div className="simulator" data-expanded={expanded} data-active={active}>
     {expanded && <button type="button" className="close-demo" aria-label="关闭全屏体验"
       title="退出全屏 (Esc)" onClick={toggleFullscreen}><X size={21}/></button>}
@@ -359,7 +357,7 @@ export function SimulatorShowcase({ documentTab, dismiss }: {
               if (!trayOpen) engage(undefined);
               setTrayOpen(value => !value);
             }}>
-            <span data-online={online}></span>快控面板<small>{online ? username : "离线"}</small>
+            <span data-online={online}></span>快控面板
           </button>
           {trayOpen && <div className="tray-popover">
             <iframe ref={tray} src={url + "?view=tray"} title="快控面板" onLoad={() => sendTheme(tray.current)} />

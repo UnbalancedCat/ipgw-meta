@@ -480,8 +480,7 @@ export function installMockBackend() {
   let state = read();
   function parentState() {
     const online = state.status.session === "online";
-    const username = online ? state.status.username : "";
-    window.parent.postMessage({ type: "ipgw-demo:state", snapshot: { online, username } }, location.origin);
+    window.parent.postMessage({ type: "ipgw-demo:state", snapshot: { online } }, location.origin);
   }
   function apply(next: State, events: DemoEvent[], settings: boolean) {
     state = next;

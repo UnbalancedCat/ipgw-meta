@@ -89,7 +89,6 @@
   }
   & .tray-button span[data-online="false"] { background: #94a3b8; box-shadow: none; }
   & .demo-tools .tray-button { gap: .5rem; padding-inline: .7rem; }
-  & .tray-button small { font-size: .78rem; }
   & .tray-popover {
     position: absolute; bottom: calc(100% + .55rem); right: 0; width: min(332px,92vw);
     height: min(360px,60dvh); border-radius: 14px; overflow: hidden; z-index: 2;
@@ -152,7 +151,6 @@ html:has(.ipgw-landing .simulator[data-expanded="true"]) {
 }
 @media (max-width: 1330px) {
   :is(.ipgw-landing, .ipgw-doc-demo) .demo-bar .scenes button { padding-inline: .58rem; }
-  :is(.ipgw-landing, .ipgw-doc-demo) .tray-button small { display: none; }
 }
 @media (max-width: 715px) {
   :is(.ipgw-landing, .ipgw-doc-demo) {
