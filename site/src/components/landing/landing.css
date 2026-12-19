@@ -178,7 +178,11 @@ html:has(.network-art iframe[data-rule-dialog="gutter"]) { scrollbar-gutter: sta
     .simulator[data-expanded="false"] .demo-window {
       view-timeline-name: --demo-entry;
       & > div {
-        animation: demo-arrive auto ease-out backwards;
+        /* Keep view() out of the minified animation shorthand for Chromium. */
+        animation-name: demo-arrive;
+        animation-duration: auto;
+        animation-timing-function: ease-out;
+        animation-fill-mode: backwards;
         animation-timeline: view();
         animation-range: entry 0% entry 65%;
       }

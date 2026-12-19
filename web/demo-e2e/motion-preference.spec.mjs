@@ -245,6 +245,8 @@ test("particles part around a stationary mouse on either margin and flow back on
     await expect.poll(density).toBeGreaterThan(4000);
     const box = await canvas.boundingBox();
     await page.mouse.move(box.x + box.width * u, box.y + box.height * v);
+    // Reproduce a delayed scroll notification with no further viewport movement.
+    await page.evaluate(() => window.dispatchEvent(new Event("scroll")));
     await expect.poll(density).toBeLessThan(3000);
     await page.mouse.move(960, 480);
     await expect.poll(density).toBeGreaterThan(4000);

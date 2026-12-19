@@ -24,7 +24,7 @@
   const stream = document.querySelector<HTMLElement>('.install-stream')!;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const section = stream.parentElement!;
-  let pointer: { x: number; y: number } | undefined;
+  let pointer: { x: number; y: number; scrollX: number; scrollY: number } | undefined;
   const sides = Array.from(stream.querySelectorAll('canvas'), (canvas, index) => {
     const colours = (index ? warmColours : coolColours).map(ink => '#' + ink.toString(16).padStart(6, '0'));
     const ctx = canvas.getContext('2d');
@@ -105,12 +105,15 @@
   function release() { pointer = undefined; }
   section.addEventListener('pointermove', event => {
     if (!frame || event.pointerType === 'touch') return;
-    pointer = { x: event.clientX, y: event.clientY };
+    pointer = { x: event.clientX, y: event.clientY, scrollX: window.scrollX, scrollY: window.scrollY };
   });
   section.addEventListener('pointerleave', release);
   section.addEventListener('pointercancel', release);
   window.addEventListener('blur', release);
-  window.addEventListener('scroll', release, { passive: true });
+  window.addEventListener('scroll', () => {
+    // A queued scroll event can arrive after a pointer move at the new position.
+    if (pointer && (pointer.scrollX !== window.scrollX || pointer.scrollY !== window.scrollY)) release();
+  }, { passive: true });
   function sync() {
     cancelAnimationFrame(frame);
     frame = 0;
