@@ -111,7 +111,8 @@
     & .command-label { font-size: 1rem; }
     & .command-heading p { grid-column: 1 / -1; font-size: .85rem; }
     & .command button { grid-column: 2; grid-row: 1; min-width: 6.5rem; font-size: .85rem; }
-    & .command code { font-size: .87rem; min-height: 6lh; }
+    /* The CLI Bash command wraps to seven lines with wider monospace fonts. */
+    & .command code { font-size: .87rem; line-height: 1.4; min-height: 7lh; }
     & .manual { font-size: .85rem; gap: 0 .9rem; align-content: center; min-height: 5.5rem; }
   }
 }

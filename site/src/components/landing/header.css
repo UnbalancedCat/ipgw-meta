@@ -114,6 +114,10 @@
   @keyframes show-nav { from { opacity: 0; transform: translateY(-.42rem); } }
 }
 
+/* Leave room for wider fallback fonts just above the collapsed menu. */
+@media (960px < width <= 1024px) {
+  .home-nav { gap: 1rem; }
+}
 @media (max-width: 960px) {
   .home-nav {
     gap: .35rem;

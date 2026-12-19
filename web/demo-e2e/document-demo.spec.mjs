@@ -98,15 +98,38 @@ test("a pending simulated scan remains pending while the document is visible", a
   const trigger = open(page, "desktop");
   await trigger.click();
   const frame = desktop(page);
+  const scan = frame.locator(".demo-qr");
+  // Both frames can finish the shared scan. Closing the dialog is synchronous,
+  // but React sends their pause/resume messages after rendering.
+  const dialog = modal(page);
+  await expect(dialog.frameLocator(".phone-window iframe").locator("main")).toBeAttached();
+  await expect(button(frame, "扫码登录")).toBeVisible();
+  const frames = dialog.locator("iframe");
+  await frames.evaluateAll(elements => {
+    for (const { contentWindow: view } of elements) {
+      view.addEventListener("message", ({ data }) => {
+        if (data?.type === "ipgw-demo:pause") view.demoPaused = data.paused;
+      });
+    }
+  });
+  const paused = () => frames.evaluateAll(elements => elements.map(el => el.contentWindow.demoPaused));
+  await page.clock.pauseAt(Date.now() + 2000);
   await button(frame, "扫码登录").click();
-  await expect(frame.locator(".demo-qr")).toBeVisible();
-  await button(modal(page), "关闭全屏体验").click();
-  await expect(modal(page)).toBeHidden();
+  await expect(scan).toBeVisible();
+  await page.clock.fastForward(1000);
+  await button(dialog, "关闭全屏体验").click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(paused).toEqual([true, true]);
   await page.clock.fastForward(30000);
-  await expect(frame.locator(".demo-qr")).toBeAttached();
+  await expect(scan).toBeAttached();
   await trigger.click();
-  await expect(frame.locator(".demo-qr")).toBeVisible();
-  await page.clock.fastForward(3000);
+  await expect.poll(paused).toEqual([false, false]);
+  await expect(scan).toBeVisible();
+  // Of the 2,200 ms scan, about 1,200 ms should remain after reopening.
+  await page.clock.fastForward(1000);
+  await expect(scan).toBeVisible();
+  await page.clock.fastForward(500);
+  await expect(scan).not.toBeAttached();
   await expect(frame.locator("main")).toContainText("模拟扫码登录完成");
 });
 

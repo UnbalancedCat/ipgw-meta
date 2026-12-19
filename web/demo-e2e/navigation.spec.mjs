@@ -135,7 +135,7 @@ test("nested commands preserve selection, match installer assets and stay offlin
 test("responsive navigation keeps reading width, anchors and menus usable", async ({ page }) => {
   await page.goto("/guides/network-and-reconnect/");
   let previous = 0;
-  for (const width of [320,390,768,960,961,1023,1024,1152,1160,1280,1360,1440,2560]) {
+  for (const width of [320,390,768,960,961,1023,1024,1025,1152,1160,1280,1360,1440,2560]) {
     await page.setViewportSize({ width, height:820 });
     const layout = await page.evaluate(() => {
       const nav = document.querySelector(".home-nav");
@@ -143,7 +143,7 @@ test("responsive navigation keeps reading width, anchors and menus usable", asyn
         document.documentElement.scrollWidth - innerWidth, document.querySelectorAll("[data-find]").length];
     });
     expect(layout[0],String(width)).toBeGreaterThanOrEqual(previous);
-    expect(layout.slice(1)).toEqual([0,0,2]);
+    expect(layout.slice(1), "navigation at " + width).toEqual([0,0,2]);
     previous = layout[0];
     await expect(page.locator("[data-find]:visible")).toHaveCount(1);
   }
