@@ -3,6 +3,28 @@ title: 常见问题
 description: 排查 Clash 或 Mihomo TUN 超时、宿舍路由器断网，以及离线安装、凭据存放和客户端更新问题。
 ---
 
+## 在线体验
+
+### 官网演示会连接校园网吗？
+
+不会。首页的[在线体验](/#demo)只使用虚构数据，请勿输入个人信息。在「桌面」左侧可以打开「套餐与账单」「在线设备」和「自动重连」。
+
+「桌面」「命令行」和「移动 WebUI」共用同一份演示数据。宽屏下三个窗口并排显示。中等宽度下，高度足够时分两行展示，空间有限时可用工具栏切换。手机上默认展示移动 WebUI，即通过手机浏览器访问的界面，无需安装 App。
+
+点「快控面板」，选「注销」，再到「命令行」运行 `ipgw-meta status`，就能看到演示账号的离线状态。「全屏体验」可放大演示，「重置演示」可恢复预设数据。
+
+### 如何在演示窗口和网页之间切换滚动？
+
+鼠标移进窗口即可滚动其中的内容，滚到头也会停在窗口内。把鼠标移到窗口外即可继续滚动网页。触屏直接划过时滚动网页，轻点窗口后可在里面滑动，再点「退出交互」或窗口外部即可返回网页。
+
+全屏时可直接操作。点右上角的关闭按钮或底栏的「退出全屏」即可返回。
+
+### 在线终端可以运行哪些命令？
+
+在「命令行」输入 `help` 查看支持的命令。试试 `ipgw-meta profile list` 查看示例配置，或用 `ipgw-meta account bills` 查看模拟账单。按 ↑ 可调回上一条命令。输入 `ipgw-meta logo --style all` 可以查看三种彩色标志。
+
+这里的命令只操作演示数据。需要访问本机文件、保存凭据或连接真实校园网时，请[安装命令行客户端](/getting-started/cli/)。
+
 ## 网络与登录
 
 ### 开启 Clash 或 Mihomo 代理后登录超时怎么办？
@@ -55,7 +77,13 @@ IPGW Key 可用于网关登录和 [CLI 前台保活](/guides/network-and-reconne
 
 ### 无法访问 GitHub 时如何离线安装？
 
-1. 在一台能访问 GitHub 的设备上，从 [v1.9.5 发布页](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.9.5)下载目标系统和架构对应的归档、安装器（Windows 的 `install.ps1`，Linux 或 macOS 的 `install.sh`）及发布页中的 `SHA256SUMS`。
+**桌面端或独立 WebUI** 可在联网设备上打开首页的[下载与安装](/#install)，选择目标平台，下载安装包和同版本的 `SHA256SUMS`。提前准备好系统依赖，转到目标设备后核对校验值。首页的在线安装命令需要目标设备联网。
+
+校验通过后，`.zip` 或 `.tar.gz` 包可解压运行，Debian / Ubuntu 的桌面端 `.deb` 包请用系统包管理器安装。遇到校验失败或安全警告时先停止，保留系统防护，复核来源。[桌面端与 WebUI 安装说明](https://github.com/UnbalancedCat/ipgw-meta/blob/ui-v0.2.0-beta/docs/operations/ui-install.md)
+
+**命令行客户端** 离线安装需要同版本的安装脚本、归档和校验清单。
+
+1. 在一台能访问 GitHub 的设备上，从首页[下载与安装](/#install)选择「命令行 CLI」，下载目标系统和架构对应的归档、安装器（Windows 的 `install.ps1`，Linux 或 macOS 的 `install.sh`）及 `SHA256SUMS`。以下以 [v1.9.5](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.9.5) 为例，版本参数应与下载的文件一致。
 2. 把文件转到目标设备的私有本地目录。核对脚本的 SHA-256，再在安装器所在目录运行对应命令。把示例路径换成归档的本地绝对路径，把校验值换成 `SHA256SUMS` 中对应归档的 64 位十六进制值。
 
    **Windows PowerShell**
@@ -73,8 +101,6 @@ IPGW Key 可用于网关登录和 [CLI 前台保活](/guides/network-and-reconne
    ```
 
 3. 安装器会在本机校验归档并安装。Linux 和 macOS 用户请确认 `~/.local/bin` 已加入 `PATH`。重新打开终端，运行 `ipgw-meta --version` 核对结果。[CLI 离线安装规范](https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/operations/offline-install.md)
-
-如需离线使用桌面端或独立 WebUI，从 [ui-v0.2.0-beta 发布页](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.2.0-beta)下载对应平台的应用归档和 `SHA256SUMS`，在目标设备上核对校验值，再解压运行。离线设备还需提前准备系统依赖。遇到校验失败或安全警告时先停止，保留系统防护，复核来源。[桌面端与 WebUI 安装说明](https://github.com/UnbalancedCat/ipgw-meta/blob/ui-v0.2.0-beta/docs/operations/ui-install.md)
 
 ### ipgw、ipgw-meta、ipgw-legacy 三个命令怎么选？
 

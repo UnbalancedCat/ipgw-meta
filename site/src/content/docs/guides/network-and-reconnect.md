@@ -37,6 +37,8 @@ ipgw-meta --bind-ip 10.10.24.18 network scan --scope bound
 
 ![自动重连页，显示各出口的规则、暂停原因与恢复操作](/screenshots/reconnect.png)
 
+<a href="/#demo" data-demo-scene="reconnect">体验自动重连</a>
+
 :::caution
 建议保留「检测到其他账号在线时自动注销并切换」的默认关闭设置。点「检查并重连」会按规则尝试登录，已授权自动换号时可能中断原有连接。在宿舍共享网络或远程管理服务器时尤其要留意。只想看状态可以用「扫描全部网卡」。
 :::

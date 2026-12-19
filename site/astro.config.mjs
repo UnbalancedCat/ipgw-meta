@@ -20,7 +20,11 @@ export default defineConfig({
       favicon: '/favicon.png',
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/UnbalancedCat/ipgw-meta' }],
       customCss: ['./src/styles/custom.css'],
-      components: { Header: './src/components/landing/Header.astro' },
+      components: {
+        Header: './src/components/landing/Header.astro',
+        PageFrame: './src/components/Frame.astro',
+        TwoColumnContent: './src/components/Content.astro',
+      },
       sidebar: [
         {
           label: '快速开始',

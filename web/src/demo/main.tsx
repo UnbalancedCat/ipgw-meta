@@ -3,36 +3,18 @@ import { createRoot } from "react-dom/client";
 import { AppShell } from "../app/AppShell";
 import { CompactWindow } from "../app/CompactWindow";
 import { useApplication, type AppView } from "../app/useApplication";
-import { api } from "../lib/api";
+import { runDemoCommand } from "./cli";
+import { InvalidInput } from "./errors";
 import "../index.css";
-import { installMockBackend } from "./mockServer";
+import "./preview.css";
+import { DemoFeature, billingView } from "./Features";
+import { installMockBackend, protectedRuleIds } from "./mockServer";
 
-const tray = new URLSearchParams(location.search).get("view") === "tray";
+const view = new URLSearchParams(location.search).get("view");
+const tray = view === "tray";
+if (view === "mobile") document.documentElement.classList.add("phone-preview");
 const send = (message: object) => window.parent.postMessage(message, location.origin);
-const scenes = ["overview", "account", "sessions", "reconnect"] as const;
-
-// No shell or user-supplied command arguments reach the application.
-async function command(msg: Record<string, unknown>, profile: string | undefined) {
-  switch (msg.command) {
-    case "status": return api.status(profile);
-    case "account": return api.accountSummary(profile);
-    case "session list": return api.listSessions(profile);
-    case "login": return api.login({ profile, method: "password" });
-    case "logout": {
-      const status = await api.status(profile);
-      return status.session === "offline" ? { status, outcome: "already_offline" } : api.logout(profile);
-    }
-    case "session kick": {
-      const { sessions } = await api.listSessions(profile);
-      const all = msg.all === true;
-      const ids = sessions.map(s => s.id).filter(id => all || id === msg.sid);
-      if (!ids.length) throw new Error();
-      const result = await api.kickSessions({ profile, ids: all ? undefined : ids, all, confirm: true });
-      return { ...result, items: ids.map(session_id => ({ session_id, outcome: result.failed ? "failed" : "kicked" })) };
-    }
-    default: throw new Error();
-  }
-}
+const scenes = ["overview", "account", "sessions", "reconnect", "network"] as const;
 
 function Demo() {
   const model = useApplication();
@@ -83,13 +65,13 @@ function Demo() {
       if (event.origin !== location.origin || event.source !== window.parent) return;
       const msg = event.data;
       if (msg?.type === "ipgw-demo:theme" && ["light", "dark"].includes(msg.theme)) setTheme(msg.theme);
-      if (tray) return;
+      if (view && view !== "mobile") return;
       if (msg?.type === "ipgw-demo:navigate" && scenes.includes(msg.tab)) {
         billing?.disconnect();
-        if (model.isMainMiniMode) model.setDesktopMode("full");
         selectTab(msg.tab);
         // The shortcut points at the charts. Normal app navigation still starts at the summary.
         if (msg.tab === "account") {
+          model.setHistoryView(current => billingView(current, msg));
           const reveal = () => {
             const scroller = model.mainScrollRef.current;
             const section = scroller?.querySelector(".vault");
@@ -106,10 +88,9 @@ function Demo() {
       const port = event.ports[0];
       if (msg?.type !== "ipgw-demo:cli" || !port) return;
       try {
-        const data = await command(msg, selectedProfile || undefined);
-        port.postMessage({ command: msg.command, data });
-      } catch {
-        port.postMessage({ error: "演示请求未完成，请核对命令和设备编号" });
+        port.postMessage(await runDemoCommand(msg, selectedProfile || undefined));
+      } catch (cause) {
+        port.postMessage({ error: cause instanceof InvalidInput ? cause.message : "演示请求未完成，请核对命令和设备编号" });
       } finally {
         port.close();
       }
@@ -125,10 +106,31 @@ function Demo() {
     if (auth?.authenticated && profileLoad === "ready") send({ type: "ipgw-demo:ready", tab });
   }, [auth?.authenticated, profileLoad, tab]);
 
+  // The website hosts the app in a separate document. Let the app consume
+  // Escape for its own overlays before passing it to the outer full-screen UI.
+  useEffect(() => {
+    if (view && !tray && view !== "mobile") return;
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing ||
+          document.querySelector('dialog[open],[role="listbox"]')) return;
+      if (model.pendingConfirm) model.setPendingConfirm(null);
+      else if (model.pendingPrompt) model.setPendingPrompt(null);
+      else if (model.profileDialog.open) model.setProfileDialog({ open: false, editing: null });
+      else if (model.ruleDialog.open) model.setRuleDialog({ open: false, editing: null });
+      else if (model.oneTimeDialog) model.setOneTimeDialog(null);
+      else if (model.qrOpen) model.setQrOpen(false);
+      else if (!document.querySelector('[role="dialog"], .safe-bottom-sheet')) send({ type: "ipgw-demo:escape" });
+      event.preventDefault();
+    }
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [model]);
+
   if (!auth?.authenticated) return <p role="status">正在加载演示…</p>;
   const app: AppView = {
     ...model, auth: { ...auth, desktop_mode: tray || !model.mobileViewport },
-    isTrayRoute: tray, isMobileLayout: !tray && model.mobileViewport,
+    protectedRuleIds,
+    isTrayRoute: tray, isMainMiniMode: false, isMobileLayout: !tray && model.mobileViewport,
     selectProfile: name => window.dispatchEvent(new CustomEvent("ipgw-demo:select", { detail: name })),
     setOneTimeDialog: choice => {
       if (!choice) return model.setOneTimeDialog(null);
@@ -136,18 +138,19 @@ function Demo() {
       notify("info", "演示不接收个人资料。请使用预设账号的托管登录或模拟扫码。");
     },
   };
+  if (view === "heatmap" || view === "network") return <DemoFeature view={view} app={app} />;
   return <>
-    {tray || app.isMainMiniMode ? <CompactWindow app={app} /> : <AppShell app={app} />}
+    {tray ? <CompactWindow app={app} allowDetach={false} /> : <AppShell app={app} windowControls={false} />}
     {app.qrOpen && app.qrStatus?.state === "waiting_scan" &&
-      <div role="status" className="fixed inset-x-0 top-0 z-[200] bg-emerald-800 text-white text-center text-sm py-2 pointer-events-none">
+      <div role="status" className="demo-qr fixed inset-x-0 top-0 z-[200] bg-emerald-800 text-white text-center text-sm py-2 pointer-events-none">
         仅作演示，无需扫码，稍后自动完成
       </div>}
   </>;
 }
 
 installMockBackend();
-window.addEventListener("pointerdown", () => send({ type: "ipgw-demo:focus" }), true);
-window.addEventListener("keydown", event => {
-  if (event.key === "Escape") send({ type: "ipgw-demo:escape" });
+window.addEventListener("click", () => send({ type: "ipgw-demo:focus" }), true);
+window.addEventListener("focusin", e => {
+  if (e.target instanceof Element && e.target.matches(":focus-visible")) send({ type: "ipgw-demo:focus" });
 });
 createRoot(document.getElementById("root")!).render(<Demo />);

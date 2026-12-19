@@ -3,14 +3,42 @@ import { campusDay, campusTime } from "../lib/history";
 import type { Account, Filter, HistoryRow, Job, Point, Policy, Stats } from "../lib/vault";
 import { InvalidInput } from "./errors";
 
-// The fixture belongs to this demo frame. No browser storage or real account data.
-const now = Date.now();
+// A lazily mounted preview and the CLI must agree on today's partial session.
+// Use the same clock for sibling frames, without storing any history in the browser.
+function sampleTime() {
+  try {
+    if (window.parent.location.origin === location.origin) return Math.floor(window.parent.performance.timeOrigin);
+  } catch { /* An unrelated embedder cannot provide a same-origin clock. */ }
+  return Date.now();
+}
+const now = sampleTime();
 const day = 86_400_000;
 const today = campusDay(new Date(now));
 const [year, month] = today.split("-").map(Number);
 const firstMonth = (months: number) => Date.UTC(year, month - months, 1) - 8 * 3_600_000;
 const stamp = (ms: number) => campusTime(new Date(ms));
 const ips = ["10.10.24.108", "10.10.32.56", "10.10.8.105"];
+
+// Repeatable variation by campus date, independent of the selected year or frame.
+function sessionFor(date: string, n: number) {
+  const sample = (salt: number) => {
+    const x = Math.sin(n * 12.9898 + salt * 78.233) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  const md = date.slice(5);
+  const vacation = (md >= "01-15" && md <= "02-24") || (md >= "07-13" && md <= "08-27");
+  if (vacation) {
+    // A few short visits, separated by long stretches away from campus.
+    return { seconds: sample(1) < 0.09 ? Math.round(240 + 2100 * sample(2)) : 0, rate: 48_000 };
+  }
+  const weekday = new Date(date).getUTCDay();
+  const weekend = weekday === 0 || weekday >= 5;
+  const download = weekend && sample(3) < 0.08;
+  const hours = weekend ? 3 + 8 * sample(1) : 1 + 6 * sample(1);
+  const rate = download ? 1_200_000 + 800_000 * sample(2)
+    : (weekend ? 42_000 : 18_000) + 155_000 * sample(2) ** 2;
+  return { seconds: Math.round(hours * 3600), rate };
+}
 
 function snapshot(observed: number, value: number, source: string): HistoryRow {
   return {
@@ -37,13 +65,14 @@ function sampleHistory() {
         value, number: "PAY-" + date });
     }
     const end = Math.min(now, t + (17 + n % 6) * 3_600_000 + n % 3600 * 1000);
-    const seconds = Math.min(Math.floor((end - t) / 1000), 7200 + (n * 14983) % 25200);
+    const session = sessionFor(date, n);
+    const seconds = Math.min(Math.floor((end - t) / 1000), session.seconds);
     const start = end - seconds * 1000;
-    const vacation = /-(02|08)-/.test(date);
-    const value = Math.round(seconds * (9000 + 162000 * Math.sin(n * 1.74) ** 2) * (vacation ? 0.2 : 1));
-    rows.push({ ...base, kind: "usage", key: date, at: stamp(end), start: stamp(start), value, seconds, ip: ips[n % 3] });
-    // Today's official total is not available yet, so combined view uses the session subtotal.
-    if (date !== today) rows.push({ ...base, kind: "daily", key: date, at: date, value });
+    const value = Math.round(seconds * session.rate);
+    if (seconds) rows.push({ ...base, kind: "usage", key: date, at: stamp(end), start: stamp(start), value, seconds, ip: ips[n % 3] });
+    // A reported zero keeps the monthly running total intact, without inventing
+    // an online session. Today's nonzero reading comes from the session subtotal.
+    if (date !== today || !seconds) rows.push({ ...base, kind: "daily", key: date, at: date, value });
     if (t >= firstMonth(3)) {
       for (const source of ["package", "gateway"]) {
         if (start < end) rows.push(snapshot(start, traffic_bytes, source));

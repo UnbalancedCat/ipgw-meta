@@ -13,15 +13,48 @@ on:
       - "web/**"
       - ".github/workflows/deploy-site.yml"
   workflow_dispatch:
+  # Releases created with github.token do not reliably trigger release:published.
+  workflow_run:
+    workflows: ["Release", "UI Release (GUI & WebUI)", "WebUI Docker Release"]
+    types: [completed]
+  schedule:
+    - cron: "23 3 * * *"
 
 permissions:
   contents: read
 
+# Serialize selection through deployment. A queued run always reads current main.
+# Non-publishing events must not replace a pending deployment.
+concurrency:
+  group: >-
+    ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+        (github.event_name != 'workflow_run' ||
+          (github.event.workflow_run.conclusion == 'success' &&
+           github.event.workflow_run.head_repository.full_name == github.repository &&
+           contains(fromJSON('["push","workflow_dispatch"]'), github.event.workflow_run.event))) &&
+        'github-pages' || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   build:
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.ref == 'refs/heads/main' &&
+       (github.event_name != 'workflow_run' ||
+        (github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.head_repository.full_name == github.repository &&
+         contains(fromJSON('["push","workflow_dispatch"]'), github.event.workflow_run.event))))
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: read
+    outputs:
+      publish: ${{ steps.sync.outputs.publish }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.sha || 'refs/heads/main' }}
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: "24"
@@ -29,36 +62,74 @@ jobs:
           cache-dependency-path: |
             web/package-lock.json
             site/package-lock.json
-      - name: Install web demo dependencies
-        working-directory: web
-        run: npm ci
-      - name: Build 1:1 web app demo bundle
-        working-directory: web
-        run: npm run build:demo
-      - name: Install site dependencies
-        working-directory: site
-        run: npm ci
-      - name: Typecheck site
-        working-directory: site
-        run: npm run typecheck
-      - name: Build site
-        working-directory: site
-        run: npx astro build
-      - uses: actions/upload-pages-artifact@v3
+      - name: Test download selection offline
+        run: node --test site/scripts/sync-downloads.test.mjs
+      - name: Recover last deployed download versions
         if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The manifest travels in the Pages artifact. Reading a separate
+          # workflow artifact could roll back a successful deployment if its
+          # subsequent bookkeeping step failed.
+          dest="$RUNNER_TEMP/download-versions.json"
+          status=$(curl -sSL --proto '=https' --max-time 30 --retry 2 -o "$dest" -w '%{http_code}' \
+            "https://unbalancedcat.github.io/ipgw-meta/download-versions.json?run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")
+          case "$status" in
+            200) ;;
+            404)
+              # Only bootstrap from the committed baseline on first deployment.
+              ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/deployments?environment=github-pages&per_page=100" --jq '.[].id')
+              for id in $ids; do
+                published=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" --jq 'any(.[]; .state == "success")')
+                if [[ "$published" == true ]]; then
+                  echo "::error::Previously deployed site is missing its download manifest"
+                  exit 1
+                fi
+              done
+              cp site/src/download-versions.json "$dest"
+              ;;
+            *) echo "::error::Cannot recover published versions (HTTP $status)"; exit 1 ;;
+          esac
+      - name: Check public releases and both Docker Hub platforms
+        if: github.event_name != 'pull_request'
+        id: sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          previous="$RUNNER_TEMP/download-versions.json"
+          node site/scripts/sync-downloads.mjs "$previous"
+          revision=$(git ls-tree HEAD site web .github/workflows/deploy-site.yml | git hash-object --stdin)
+          state=$(jq -c --arg revision "$revision" '. + {revision: $revision}' site/src/download-versions.json)
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$state" != "$(jq -c . "$previous")" ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            printf '%s\n' "$state" > "$RUNNER_TEMP/publish.json"
+          fi
+      - name: Build demo, typecheck and build site
+        if: github.event_name == 'pull_request' || steps.sync.outputs.publish == 'true'
+        run: |
+          npm --prefix web ci
+          npm --prefix site ci
+          npm --prefix site run typecheck
+          npm --prefix site run build
+          test -s site/dist/download-versions.json
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            cp "$RUNNER_TEMP/publish.json" site/dist/download-versions.json
+          fi
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.sync.outputs.publish == 'true'
         with:
           path: site/dist
 
   deploy:
-    if: github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.build.outputs.publish == 'true'
     needs: build
     runs-on: ubuntu-latest
     permissions:
       pages: write
       id-token: write
-    concurrency:
-      group: github-pages
-      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

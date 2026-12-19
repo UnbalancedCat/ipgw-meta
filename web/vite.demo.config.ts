@@ -1,7 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import webConfig from "./vite.config";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -11,8 +10,9 @@ export default defineConfig({
     outDir: "../site/public/app-demo",
     emptyOutDir: true,
     rollupOptions: {
+      // The landing page imports the heatmap eagerly. Let Rollup split its
+      // shared dependencies instead of forcing them into the app's lazy chunks.
       input: "demo.html",
-      output: webConfig.build?.rollupOptions?.output,
     },
   },
 });

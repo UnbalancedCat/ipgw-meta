@@ -8,7 +8,7 @@ export default defineConfig({
     baseURL: "http://127.0.0.1:4387",
     channel: process.env.IPGW_TEST_BROWSER || undefined,
     serviceWorkers: "block",
-    reducedMotion: "reduce",
+    contextOptions: { reducedMotion: "reduce" },
     viewport: { width: 1360, height: 900 },
   },
   webServer: {

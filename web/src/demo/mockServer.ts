@@ -3,8 +3,10 @@ import type {
   AccountSummary, ActivityEntry, GatewayStatus, KeepAliveRuleStatus,
   KeepAliveSnapshot, LogEntry, LogLevel, OnlineSession, Preferences, ProfileItem, QRProvider,
 } from "../lib/api";
-import { uiVersion as version, cliVersion as core_version, storeKey } from "./releases";
+import { uiVersion as version, bundledCoreVersion as core_version, storeKey } from "./releases";
+import { ruleNeedsGrant } from "../lib/keepalive";
 import { archiveHistory, demoUsage, historyRoute } from "./history";
+import type { DemoCliContext } from "./cli";
 import { InvalidInput } from "./errors";
 
 const isDesktop = () => location.pathname === "/tray" ||
@@ -14,6 +16,10 @@ const interfaces = [
   { name: "WLAN", index: 2, ip: "10.10.32.56" },
   { name: "WLAN 2", index: 3, ip: "10.10.8.105" },
 ];
+const presetRules = interfaces.slice(0, 2).map(i => ({
+  id: "rule-" + i.index, name: i.name, enabled: true, profile: i.index === 1 ? "campus" : "lab-nas", bind_ip: i.ip,
+}));
+export const protectedRuleIds: ReadonlySet<string> = new Set(presetRules.map(preset => preset.id));
 const locations = ["本机有线", "本机无线", "本机备用网卡"];
 const now = () => new Date().toISOString();
 const balance = { currency: "CNY", minor_units: 12000 };
@@ -51,7 +57,7 @@ function level(value: unknown): LogLevel {
 function preferences(b: Fields): Preferences {
   return { silent_start: b.silent_start === true, close_to_tray: b.close_to_tray !== false,
     default_qr_provider: qrProvider(b.default_qr_provider), auto_check_update: b.auto_check_update !== false,
-    confirm_before_logout: b.confirm_before_logout !== false, window_mode: b.window_mode === "mini" ? "mini" : "full",
+    confirm_before_logout: b.confirm_before_logout !== false, window_mode: "full",
     mini_always_on_top: b.mini_always_on_top === true,
     log_level: level(b.log_level) };
 }
@@ -103,16 +109,15 @@ function qrPrompt(qr: NonNullable<State["qr"]>) {
 }
 function initial(): State {
   const username = "20260001";
-  const rules = interfaces.slice(0, 2).map(i => rule({ id: "rule-" + i.index, name: i.name,
-    enabled: true, profile: "campus", bind_ip: i.ip }));
-  const campus = profile({ name: "campus", username, provider: isDesktop() ? "keyring" : "file", purpose: "password" });
+  const rules = presetRules.map(rule);
+  const campus = profile({ name: "campus", username, provider: "keyring", purpose: "password" });
   campus.is_default = true;
   const state: State = { scope: crypto.randomUUID(), revision: 1, status: online({ username, ip: interfaces[0].ip }),
     profiles: [campus, profile({ name: "lab-nas", username: "20260002", provider: "file",
-      purpose: "password", bind_ip: interfaces[2].ip })],
+      purpose: "password", bind_ip: interfaces[1].ip })],
     // The phone belongs to the account, but "本机全部注销" must leave it online.
     sessions: [interfaces[0].ip, interfaces[1].ip, "10.10.8.106"].map((ip, n) => ({
-      id: String([9001, 9002, 9004][n]), username, ip,
+      id: String([9001, 9002, 9004][n]), username: n === 1 ? "20260002" : username, ip,
       started_at: new Date(Date.now() - (83 + n * 14) * 60000).toISOString(),
       location: n === 2 ? "手机" : locations[n] })),
     rules, prefs: preferences({}), autostart: false, recording: false,
@@ -170,6 +175,7 @@ function observeRules(s: State, events: DemoEvent[]) {
     delete item.lock_reason;
     delete item.conflict_rule_id;
     delete item.last_message;
+    delete item.last_error_code;
     if (!item.rule.enabled) {
       item.state = "stopped";
       continue;
@@ -185,7 +191,10 @@ function observeRules(s: State, events: DemoEvent[]) {
     } else {
       occupied.set(ip, item.rule.id);
       item.state = !device ? "reconnecting" : device.username === source.username ? "online" : "paused_conflict";
-      if (item.state === "paused_conflict") item.last_message = "当前出口已登录其他演示账号";
+      if (item.state === "paused_conflict") {
+        item.last_error_code = "session_conflict";
+        item.last_message = "当前出口已登录其他演示账号";
+      }
     }
   }
   const snap = keepAlive(s);
@@ -217,15 +226,7 @@ function connect(s: State, target: Target, events: DemoEvent[]) {
   updateGateway(s, events);
 }
 
-function route(s: State, method: string, path: string, query: URLSearchParams, b: Fields, events: DemoEvent[]): unknown {
-  if (path.startsWith("/account/history/")) return historyRoute(method, path, query, b, s.profiles);
-  const requested = b.profile || query.get("profile");
-  const selected = sourceFor(s, requested ? label(requested) : undefined);
-  const username = selected?.username || selectedUser(s);
-  const target = (): Target => ({
-    username: b.expected_username ? demoUser(b.expected_username) : username,
-    ip: demoIP(b.bind_ip || selected?.bind_ip) || interfaces[0].ip,
-  });
+function mutations(s: State, events: DemoEvent[]) {
   const priorDefault = sourceFor(s)?.name;
   const setDefault = (name: string) => {
     if (s.profiles.length && !sourceFor(s, name)) throw new InvalidInput("请选择接替的演示账号");
@@ -251,6 +252,21 @@ function route(s: State, method: string, path: string, query: URLSearchParams, b
     updateGateway(s, events);
     return count - s.sessions.length;
   };
+  return { setDefault, profilesChanged, removeSessions };
+}
+
+export let cliTransaction: <T>(action: (ctx: DemoCliContext) => T) => T;
+
+function route(s: State, method: string, path: string, query: URLSearchParams, b: Fields, events: DemoEvent[]): unknown {
+  if (path.startsWith("/account/history/")) return historyRoute(method, path, query, b, s.profiles);
+  const requested = b.profile || query.get("profile");
+  const selected = sourceFor(s, requested ? label(requested) : undefined);
+  const username = selected?.username || selectedUser(s);
+  const target = (): Target => ({
+    username: b.expected_username ? demoUser(b.expected_username) : username,
+    ip: demoIP(b.bind_ip || selected?.bind_ip) || interfaces[0].ip,
+  });
+  const { setDefault, profilesChanged, removeSessions } = mutations(s, events);
   switch (method + " " + path) {
     case "GET /auth/status": return {
       auth_required: false, authenticated: true, secure_credential_transport: true, desktop_mode: isDesktop(),
@@ -345,11 +361,13 @@ function route(s: State, method: string, path: string, query: URLSearchParams, b
       const item = rule(b);
       const index = s.rules.findIndex(r => r.rule.id === item.rule.id);
       if (b.id && index < 0) throw new InvalidInput("请重新选择演示规则");
-      if (b.authorize) {
+      if (b.authorize === true) {
         if (!selected || selected.binding !== b.binding || selected.purpose !== "password" ||
             selected.credential.provider === "prompt") throw new InvalidInput("请使用预设演示账号授权");
       } else {
         if (index < 0) throw new InvalidInput("请授权后再添加演示规则");
+        // Another preview may have changed the rule while this editor was open.
+        if (ruleNeedsGrant(s.rules[index].rule, item.rule)) throw new InvalidInput("规则已变化，请重新编辑并授权");
         item.pause_reason = s.rules[index].pause_reason;
       }
       if (index < 0) s.rules.push(item);
@@ -380,15 +398,7 @@ function route(s: State, method: string, path: string, query: URLSearchParams, b
       return { handled: true };
     case "POST /desktop/window":
       if (b.action === "tray_expand") {
-        s.prefs.window_mode = "full";
-        events.push(["preferences", s.prefs]);
         window.parent.postMessage({ type: "ipgw-demo:open-dashboard" }, location.origin);
-      } else if (b.action === "minimize" || b.action === "maximize" || b.action === "close") {
-        window.parent.postMessage({ type: "ipgw-demo:window", action: b.action }, location.origin);
-      } else if (b.action === "set_mode" || b.action === "set_always_on_top") {
-        if (b.action === "set_mode") s.prefs.window_mode = b.mode === "mini" ? "mini" : "full";
-        else s.prefs.mini_always_on_top = b.enabled === true;
-        events.push(["preferences", s.prefs]);
       }
       return { ok: true };
     case "POST /desktop/open-path": case "POST /desktop/open-help":
@@ -431,6 +441,7 @@ function route(s: State, method: string, path: string, query: URLSearchParams, b
   if (dynamic) {
     const name = decodeURIComponent(dynamic[2]);
     if (method === "DELETE" && dynamic[1] === "keepalive/rules" && !dynamic[3]) {
+      if (protectedRuleIds.has(name)) throw new InvalidInput("演示中的预置规则不能删除");
       s.rules = s.rules.filter(r => r.rule.id !== name);
       return observeRules(s, events);
     }
@@ -454,6 +465,8 @@ export function installMockBackend() {
   const streams = new Set<MockEventSource>();
   const channel = new BroadcastChannel("ipgw-demo-sync");
   let timer: number;
+  let suspended = false;
+  let pausedScan: { due: number; remaining: number } | undefined;
 
   function read(): State {
     const stored = sessionStorage.getItem(storeKey);
@@ -467,7 +480,8 @@ export function installMockBackend() {
   let state = read();
   function parentState() {
     const online = state.status.session === "online";
-    window.parent.postMessage({ type: "ipgw-demo:state", snapshot: { online } }, location.origin);
+    const username = online ? state.status.username : "";
+    window.parent.postMessage({ type: "ipgw-demo:state", snapshot: { online, username } }, location.origin);
   }
   function apply(next: State, events: DemoEvent[], settings: boolean) {
     state = next;
@@ -476,9 +490,29 @@ export function installMockBackend() {
     }
     if (settings) notifySettings();
     parentState();
-    window.clearTimeout(timer);
-    if (next.qr) timer = window.setTimeout(finishQR, Math.max(0, next.qr.due - Date.now()));
+    scheduleScan(next);
   }
+  function scheduleScan(next: State) {
+    window.clearTimeout(timer);
+    if (!next.qr) return;
+    const due = next.qr.due;
+    const remaining = Math.max(0, due - Date.now());
+    if (!suspended) timer = window.setTimeout(finishQR, remaining);
+    else if (!pausedScan) pausedScan = { due, remaining };
+  }
+  window.addEventListener("message", event => {
+    if (event.origin !== location.origin || event.source !== window.parent) return;
+    const message = event.data;
+    if (message?.type !== "ipgw-demo:pause" || typeof message.paused !== "boolean" || message.paused === suspended) return;
+    suspended = message.paused;
+    const next = read();
+    // Only the first frame to resume moves the shared deadline.
+    if (!suspended && pausedScan && next.qr?.due === pausedScan.due) {
+      next.qr.due = Date.now() + pausedScan.remaining;
+      commit(next, []);
+    } else scheduleScan(next);
+    if (!suspended) pausedScan = undefined;
+  });
   function notifySettings() {
     window.dispatchEvent(new CustomEvent("ipgw-demo:settings", { detail: {
       profiles: state.profiles, selected: state.selectedProfile || state.profiles.find(p => p.is_default)?.name || "",
@@ -491,10 +525,50 @@ export function installMockBackend() {
     channel.postMessage({ scope: next.scope, events, settings });
     apply(next, events, settings);
   }
+  // The CLI operates on the same sample data as the rendered clients. Commit once,
+  // only after a synchronous command has validated all of its changes.
+  cliTransaction = action => {
+    const next = read();
+    const events: DemoEvent[] = [];
+    const { removeSessions, profilesChanged } = mutations(next, events);
+    let settings = false;
+    const result = action({
+      profiles: next.profiles, interfaces,
+      status: ip => statusAt(next, demoIP(ip) || interfaces[0].ip),
+      dashboard: username => dashboard(next, demoUser(username)),
+      occupied: ip => next.rules.some(({ rule }) =>
+        rule.enabled && (!rule.bind_ip || !ip || rule.bind_ip === ip)),
+      connect(username, ip) {
+        connect(next, { username: demoUser(username), ip: demoIP(ip) || interfaces[0].ip }, events);
+        audit(next, events, "命令行已连接演示网卡");
+      },
+      removeSessions(ids) {
+        removeSessions(ids);
+        audit(next, events, "命令行已断开演示连接");
+      },
+      saveProfiles(profiles, changed) {
+        const previous = next.profiles;
+        for (const p of profiles) {
+          label(p.name);
+          demoUser(p.username);
+          demoIP(p.bind_ip);
+        }
+        next.profiles = profiles;
+        profilesChanged(changed);
+        for (const { username } of previous) {
+          if (!profiles.some(p => p.username === username)) archiveHistory(username, profiles);
+        }
+        settings = true;
+      },
+    });
+    if (events.length || settings) commit(next, events, settings);
+    return result;
+  };
   function finishQR() {
     const next = read();
     const qr = next.qr;
-    if (!qr || qr.due > Date.now()) return;
+    if (!qr || suspended) return;
+    if (qr.due > Date.now()) return scheduleScan(next);
     delete next.qr;
     const events: DemoEvent[] = [["qr_status", { state: "succeeded", provider: qr.provider }]];
     if (qr.dashboard) events.push(["dashboard_data", dashboard(next, qr.target.username)]);
@@ -624,5 +698,18 @@ export function installMockBackend() {
   }
   window.addEventListener("click", download, true);
   window.addEventListener("auxclick", download, true);
-  apply(state, [], false);
+  // Older tabs may have deleted a preset. Keep edits and give active replacements priority.
+  const previousCount = state.rules.length;
+  for (const [index, preset] of presetRules.entries()) {
+    if (state.rules.some(item => item.rule.id === preset.id)) continue;
+    const inUse = state.rules.some(({ rule }) => rule.enabled && (rule.bind_ip || interfaces[0].ip) === preset.bind_ip);
+    state.rules.splice(index, 0, rule({ ...preset, enabled: !inUse }));
+  }
+  if (state.rules.length !== previousCount) {
+    const events: DemoEvent[] = [];
+    observeRules(state, events);
+    commit(state, events);
+  } else {
+    apply(state, [], false);
+  }
 }

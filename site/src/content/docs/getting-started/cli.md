@@ -1,13 +1,21 @@
 ---
 title: 命令行客户端
-description: 安装 v1.9.5 命令行客户端，完成首次登录、网络诊断、前台保活和更新。
+description: 安装命令行客户端，完成首次登录、网络诊断、前台保活和更新。
 ---
 
 命令行客户端使用 `v1.x` 稳定版本线。它适合在终端或 SSH 中登录校园网、查看账号状态，也可供脚本调用。
 
+想先试用，可以打开[首页演示](/#demo)，点「命令行」，输入 `help` 查看可用命令。依次运行 `ipgw-meta logout` 和 `ipgw-meta login`，观察桌面端和快控面板的状态变化。演示只使用虚构账号，请勿输入个人信息。命令在浏览器内解析，拼写错误可直接修改。部分参数只接受演示预设，出现 `•` 时可按 Ctrl+U 清除光标前的输入，再用 `help profile` 等命令查看示例。下方安装和配置步骤请在自己的设备上执行。
+
+在终端下方点「保活演示」，会用备用网卡 WLAN 2 每隔 15 秒检查一次连接。点「模拟断线」后等到下轮检查，就能看到重新登录的结果。点「停止保活」或按 Ctrl+C 可结束检查，保留连接。用 `help profile` 查看配置命令，演示中的导出文件、迁移和服务模板只在当前页面模拟。
+
+<a href="/#demo" data-demo-scene="cli">体验命令行</a>
+
 ## 安装
 
-Windows、Linux、macOS 都有 x64 和 arm64 版本。在 [v1.9.5 发布页](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.9.5) 下载对应平台的脚本和 `SHA256SUMS`。在下载目录按系统核对脚本的 SHA-256，匹配后再执行安装命令，安装器会联网下载并校验归档。
+Windows、Linux、macOS 都有 x64 和 ARM64 版本。在首页[下载与安装](/#install)选择「命令行 CLI」和目标平台。复制在线安装命令到目标设备的 PowerShell 或 Bash，确认来源后执行。命令会下载并运行所示版本的脚本，脚本按本机架构下载并校验归档。
+
+如需先检查脚本，请下载对应平台的安装脚本和同一版本的 `SHA256SUMS`。以下以 [v1.9.5](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.9.5) 为例，核对脚本后在下载目录运行，版本参数要与脚本一致。目标设备无法联网时，请同时下载归档并按[离线安装步骤](/faq/#无法访问-github-时如何离线安装)操作。
 
 ### Windows PowerShell
 
@@ -26,7 +34,13 @@ bash ./install.sh --version v1.9.5 \
   --install-root "$HOME/.local/share/ipgw-meta" --bin-dir "$HOME/.local/bin"
 ```
 
-安装完成后，重新打开终端，运行 `ipgw-meta --version` 确认版本。目标机器连不上 GitHub 时，见[离线安装步骤](/faq/#无法访问-github-时如何离线安装)。已有原版 `neucn/ipgw` 配置时，见[旧版迁移](/getting-started/migration/)。
+安装完成后，重新打开终端，运行 `ipgw-meta --version` 确认版本。已有原版 `neucn/ipgw` 配置时，见[旧版迁移](/getting-started/migration/)。
+
+## 试试彩色 Logo
+
+在终端或[首页演示](/#demo)的「命令行」中运行 `ipgw-meta logo`，随机显示一种字符画，无需登录。用 `ipgw-meta logo -s pixel` 指定风格，也可换成 `shade` 或 `ascii`。想一次看完三种，运行 `ipgw-meta logo --style all`。
+
+终端宽度达到 94 列时，三种风格都能完整显示图标和文字。窄窗口会简化为大字或彩色版本名。`ipgw-meta --json logo` 只返回风格名称和可选项。
 
 ## 选哪个命令
 

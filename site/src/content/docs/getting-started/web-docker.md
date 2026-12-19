@@ -5,10 +5,14 @@ description: 用 Docker Compose 在 NAS 或软路由部署 WebUI，或在本机�
 
 `ipgw-web` 在接入校园网的 NAS、软路由或服务器上运行，用电脑或手机浏览器管理**服务所在机器**的校园网连接、[自动重连](/guides/network-and-reconnect/)和[账单历史](/guides/devices-and-billing/)。Docker 镜像支持 Linux amd64 和 arm64。也可单独安装内嵌网页的纯 Go 程序。
 
+<a href="/#demo" data-demo-scene="mobile">体验移动 WebUI</a>
+
 ## 用 Docker Compose 部署
 
+首页[下载与安装](/#install)中的「Docker」命令只拉取镜像。启动服务时请在 `.env` 中使用同一镜像标签。以下以 `0.2.0-beta` 为例，其他版本请选对应的 Compose 模板和标签。
+
 1. 将仓库的 [docker-compose.yml](https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/ui-v0.2.0-beta/docker-compose.yml) 和 [.env.example](https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/ui-v0.2.0-beta/.env.example) 下载到 NAS 上的独立目录。
-2. 将 `.env.example` 复制为 `.env`，限制为部署者可读写。与首页下载版本保持一致时，设置 `IPGW_IMAGE_TAG=0.2.0-beta`。保留 `beta` 会在拉取时跟随最新测试版。用密码管理器生成至少 12 个字符的强随机令牌，在 `.env` 中设置为 `IPGW_WEB_TOKEN`。这是 WebUI 管理令牌，请勿填写学校密码或 IPGW Key。
+2. 将 `.env.example` 复制为 `.env`，限制为部署者可读写。要固定到 `ui-v0.2.0-beta` 对应的镜像，设置 `IPGW_IMAGE_TAG=0.2.0-beta`。保留 `beta` 会在拉取时跟随最新测试版。用密码管理器生成至少 12 个字符的强随机令牌，在 `.env` 中设置为 `IPGW_WEB_TOKEN`。这是 WebUI 管理令牌，请勿填写学校密码或 IPGW Key。
 3. 模板使用 `network_mode: host`，容器可枚举宿主机网卡，默认在所有接口监听 `19234`。启动前限制端口访问范围，按下文配置 HTTPS 反向代理。模板显式开启 `--keepalive`，已有重连规则优先，升级时请先核对规则。
 4. 启动服务，再用配置好的 HTTPS 地址打开 WebUI，输入管理员令牌登录控制台。
 
@@ -34,7 +38,11 @@ description: 用 Docker Compose 在 NAS 或软路由部署 WebUI，或在本机�
 
 ## 直接安装纯 Go WebUI
 
-独立 WebUI 支持 Windows x64、macOS Apple Silicon、Linux x64 和 Linux arm64。在 [ui-v0.2.0-beta 发布页](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.2.0-beta) 下载对应系统的安装脚本和 `SHA256SUMS`，按[安装说明](/getting-started/desktop-gui/#安装)核对脚本的 SHA-256。以下命令只安装 WebUI。
+在首页[下载与安装](/#install)选择「独立 WebUI」和运行服务的平台。支持 Windows x64、macOS Apple Silicon、Linux x64 和 Linux ARM64。复制在线安装命令到目标设备的 PowerShell 或 Bash，确认来源后执行。命令会下载并运行所示版本的安装脚本，已指定只安装 WebUI。
+
+[离线安装](/faq/#无法访问-github-时如何离线安装)可直接下载对应压缩包和同版本的 `SHA256SUMS`，核对压缩包的 SHA-256，匹配后解压。Windows 运行 `ipgw-web.exe`，Linux 和 macOS 运行 `ipgw-web`。
+
+如需先检查脚本，再由脚本联网下载并校验压缩包，请下载对应系统的安装脚本和同版本的 `SHA256SUMS`，按[安装说明](/getting-started/desktop-gui/#使用安装脚本)核对脚本的 SHA-256。以下以 [ui-v0.2.0-beta](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.2.0-beta) 为例，使用其他版本时同步替换版本参数。
 
 **Windows PowerShell**
 
@@ -48,7 +56,7 @@ description: 用 Docker Compose 在 NAS 或软路由部署 WebUI，或在本机�
 bash ./install-ui.sh --version ui-v0.2.0-beta --component web
 ```
 
-Windows 安装后重新打开终端。运行下方命令启动服务。Linux 或 macOS 上如果 `~/.local/bin` 还没加入 `PATH`，可用 `~/.local/bin/ipgw-web` 启动。
+通过脚本安装后，运行下方命令启动服务。Windows 用户请先重新打开终端。Linux 或 macOS 上如果 `~/.local/bin` 还没加入 `PATH`，可用 `~/.local/bin/ipgw-web` 启动。
 
 ```bash
 ipgw-web
