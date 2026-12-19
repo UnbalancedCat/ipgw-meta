@@ -141,6 +141,34 @@ test("dismissals discard the draft, confirmation orders a reversed range", async
   await expect(date).toHaveText(/^\d\d\/16 – \d\d\/18$/);
 });
 
+test("keyboard presets remain reachable and scroll into view in a short window", async ({ app, page }) => {
+  const date = await openHistory(app, page, "结算账单");
+  await page.setViewportSize({ width: 760, height: 340 });
+  await date.press("Space");
+  const calendar = page.locator(".ip-calendar");
+  const choice = name => calendar.getByRole("button", { name, exact: true });
+  await expect(choice("今天")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(choice("近 7 天")).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(choice("近 7 天")).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Shift+Tab");
+  await expect(choice("今天")).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(choice("今天")).toHaveAttribute("aria-pressed", "true");
+  const days = calendar.locator('button[aria-label^="20"]');
+  await days.last().focus();
+  await expect(days.last()).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => calendar.locator(".ip-calendar-body").evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press("Tab");
+  await expect(choice("取消")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(choice("确定")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(calendar).toHaveCount(0);
+  await expect(date).toHaveText(/^\d{4}\/\d{2}\/\d{2}$/);
+});
+
 test("Escape dismisses the readings calendar before its parent dialog", async ({ app, page }) => {
   await app.start({ accounts: ["demo"] });
   await app.navigate("设置与安全", "账单与历史");
