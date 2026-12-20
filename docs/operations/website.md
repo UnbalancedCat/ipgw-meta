@@ -69,6 +69,8 @@ SVGO 4.1.0 及其依赖 css-select 6 仍声明使用 css-what 7。[官网依赖�
 
 终端启动时随机选取 `pixel`、`shade` 或 `ascii` 彩色标志，再执行 `ipgw-meta status`。更新 CLI 版本或标志后，从仓库根目录运行 `go run ./site/scripts/refresh-cli-banner.go`，将各终端宽度下的彩色输出同步到 `cliBanner.generated.json`。站点构建直接读取该文件，无需 Go。
 
+核对切换视图和重置后的命令历史时，先让终端屏幕进入浏览器视口。只看到「命令行」按钮时，xterm.js 可能仍在视口外，暂停刷新屏幕和无障碍文本。[演示回归](../../web/demo-e2e/site.spec.mjs)在每次进入命令行时检查 `.xterm-screen` 可见，再按 ↑ 并校验回显。切回原会话应找回上一条命令，重置后应找回启动时执行的 `ipgw-meta status`。
+
 窗口大小改变、切回命令行或重开文档演示时，[模拟终端](../../site/src/components/simulator/XtermCli.tsx)按实际列数选择布局。标志可在名称与版本、字标、图文并排三种布局间切换，风格保持原样。跨过布局阈值时，用已提交的显示文本及标志重绘，保留输入和光标，不重发命令。清屏后旧标志不会随缩放恢复。
 
 [首屏画布](../../site/src/components/landing/Signal.astro)通过[粒子绘制脚本](../../site/src/components/landing/signal.ts)在浏览器本地采样 `site/public/logo.png`。彩色外缘、白色中心和背景粒子在同一张画布中持续流动。指针停留时，附近的粒子会持续响应。离开首屏、隐藏标签页或打开全屏模拟器时暂停。系统开启「减少动态效果」后，粒子与下方的图标波浪静止。标题保持为可选择的 HTML 文字。[预制粒子图](../../site/src/pages/signal-poster.webp.ts)在构建时生成，和实时画布共用采样规则。浏览器优先显示静帧，后台线程准备好数据并画出首帧后，用约 600 毫秒淡入实时画布。

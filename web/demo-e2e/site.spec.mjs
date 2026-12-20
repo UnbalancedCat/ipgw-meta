@@ -1298,12 +1298,19 @@ for (const width of [1360, 320]) {
       const output = terminal.locator(".xterm-accessibility-tree");
       const json = button(terminal, "--json");
       const input = terminal.locator("textarea.xterm-helper-textarea");
+      const openTerminal = async () => {
+        await button(page, "命令行").click();
+        await expect(simulator).toHaveAttribute("data-active", "cli");
+        // The toolbar can be visible while xterm pauses rendering below the fold.
+        const screen = terminal.locator(".xterm-screen");
+        await screen.scrollIntoViewIfNeeded();
+        await expect(screen).toBeInViewport();
+      };
       if (width === 320) {
         await expect(page.locator(".phone-window")).toBeVisible();
         await expect(terminal).toBeHidden();
       }
-      await button(page, "命令行").click();
-      await expect(simulator).toHaveAttribute("data-active", "cli");
+      await openTerminal();
       if (width === 320) await expect(page.locator(".desktop-window")).toBeHidden();
       await button(terminal, "account").click();
       await expect(output).toContainText("Online Sessions");
@@ -1316,8 +1323,7 @@ for (const width of [1360, 320]) {
       await expect(site.locator("main")).toContainText("手机");
       if (width === 320) await expect(terminal).toBeHidden();
       await expect(output).toBeAttached();
-      await button(page, "命令行").click();
-      await expect(simulator).toHaveAttribute("data-active", "cli");
+      await openTerminal();
       await expect(json).toHaveAttribute("aria-pressed", "true");
       await expect(output).toContainText("Online Sessions");
       // Recall the prior command and execute it again, this time in JSON mode.
@@ -1328,7 +1334,7 @@ for (const width of [1360, 320]) {
 
       await button(page, "重置演示").click();
       await expect(simulator).toHaveAttribute("data-active", width === 320 ? "mobile" : "desktop");
-      await button(page, "命令行").click();
+      await openTerminal();
       await expect(json).toHaveAttribute("aria-pressed", "false");
       await expect(output).toContainText("Username");
       await expect(output).not.toContainText("online_session_count");
