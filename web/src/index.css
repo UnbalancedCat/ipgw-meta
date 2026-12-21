@@ -151,47 +151,92 @@ input[type="number"] {
   );
 }
 
-/* Cohesive Frosted Glass Floating Dock (harmonized with zinc dark/slate light card palette) */
+/* Only the decoration moves. The track and its three hit targets stay fixed. */
 .apple-liquid-dock {
-  background: rgba(255, 255, 255, 0.78);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
-  backdrop-filter: blur(16px) saturate(160%);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  box-shadow: 0 8px 24px -6px rgba(15, 23, 42, 0.1);
+  --dock-tint: 255 255 255;
+  --dock-rim: rgb(255 255 255 / .95);
+  --dock-shadow: rgb(23 46 82 / .22);
+  --dock-pill: rgb(207 225 247 / .62);
+  --dock-ink: #00499f;
+  position: relative;
+  padding: 5px;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 1px 3px var(--dock-shadow), 0 8px 24px -5px var(--dock-shadow);
 }
 
 .dark .apple-liquid-dock {
-  background: rgba(24, 24, 27, 0.72);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
-  backdrop-filter: blur(16px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: 0 10px 28px -6px rgba(0, 0, 0, 0.55);
+  --dock-tint: 22 23 28;
+  --dock-rim: rgb(255 255 255 / .46);
+  --dock-shadow: rgb(0 0 0 / .54);
+  --dock-pill: rgb(63 86 113 / .54);
+  --dock-ink: #bce5ff;
 }
 
-/* Subtle borderless active indicator capsule */
+.apple-liquid-dock::before,
+.apple-liquid-dock::after,
+.dock-refraction {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.apple-liquid-dock::before {
+  content: "";
+  background: rgb(var(--dock-tint));
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .apple-liquid-dock::before {
+    background: rgb(var(--dock-tint) / .56);
+    -webkit-backdrop-filter: blur(9px) saturate(155%);
+    backdrop-filter: blur(9px) saturate(155%);
+  }
+}
+
+.apple-liquid-dock::after {
+  content: "";
+  box-shadow: inset 0 1.5px 1px var(--dock-rim), inset 0 -1px 1px var(--dock-rim),
+    inset 1.5px 0 3px #fff4, inset -1.5px 0 3px #fff3, inset 0 -3px 7px -5px var(--dock-shadow);
+}
+
 .apple-liquid-pill {
-  background: rgba(15, 23, 42, 0.065);
-  border: none;
-  box-shadow: none;
+  background: var(--dock-pill);
+  box-shadow: inset 0 1px 1px var(--dock-rim), inset 0 -1px 1px #fff5,
+    0 1px 3px var(--dock-shadow);
 }
 
-.dark .apple-liquid-pill {
-  background: rgba(255, 255, 255, 0.09);
-  border: none;
-  box-shadow: none;
+.apple-liquid-pill::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity 140ms ease-out;
+  background: radial-gradient(ellipse 65% 42% at 40% 0, var(--dock-rim), transparent),
+    linear-gradient(130deg, #fff2, transparent 42%, #74c6ff26);
+  box-shadow: inset 0 0 0 1px var(--dock-rim), inset 0 -3px 6px #5281ad26,
+    inset 2px 1px 4px #fff5, 0 4px 12px -1px var(--dock-shadow);
 }
 
-/* Softly magnified capsule while pressing & scrubbing */
-.apple-liquid-pill-dragging {
-  background: rgba(15, 23, 42, 0.1);
-  border: none;
-  box-shadow: none;
+.apple-liquid-pill[data-pressed]::before { opacity: 1; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .apple-liquid-pill { transition: scale 230ms cubic-bezier(.22, 1.55, .48, 1); }
+  .apple-liquid-pill[data-pressed] { scale: 1.12; }
 }
 
-.dark .apple-liquid-pill-dragging {
-  background: rgba(255, 255, 255, 0.14);
-  border: none;
-  box-shadow: none;
+.apple-liquid-dock .dock-active { color: var(--dock-ink); }
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .apple-liquid-dock::before {
+    background: var(--card);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .dock-refraction, .apple-liquid-dock::after, .apple-liquid-pill::before { display: none; }
+  .apple-liquid-dock .dock-active { outline: 2px solid currentColor; outline-offset: -2px; }
 }
 
 .safe-top-bar {
