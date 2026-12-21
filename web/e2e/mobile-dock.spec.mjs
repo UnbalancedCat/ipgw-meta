@@ -57,8 +57,8 @@ test("light frost stays on the dock and text tabs animate in one row on narrow s
   await expect.poll(frost).toContain("blur(2px)");
   const tabs = page.locator(".safe-top-bar button");
   await expect(page.locator(".safe-top-bar .title-lens, .safe-top-bar filter")).toHaveCount(0);
-  await expect(tabs.first()).toHaveCSS("font-size", "26px");
-  await expect(tabs.last()).toHaveCSS("font-size", "20px");
+  await expect(tabs.first()).toHaveCSS("font-size", "28px");
+  await expect(tabs.last()).toHaveCSS("font-size", "22px");
   await expect(tabs.last()).toHaveCSS("height", "44px");
   await tabs.last().evaluate(el => el.addEventListener("transitionrun", e => {
     if (e.propertyName === "font-size") el.dataset.resizing = "yes";
@@ -66,17 +66,33 @@ test("light frost stays on the dock and text tabs animate in one row on narrow s
   await tabs.last().tap();
   await expect(tabs.last()).toHaveAttribute("aria-current", "page");
   await expect(tabs.last()).toHaveAttribute("data-resizing", "yes");
-  await expect(tabs.last()).toHaveCSS("font-size", "26px");
-  await expect(tabs.first()).toHaveCSS("font-size", "20px");
+  await expect(tabs.last()).toHaveCSS("font-size", "28px");
+  await expect(tabs.first()).toHaveCSS("font-size", "22px");
   await expect(tabs.last()).toBeInViewport({ ratio: 1 });
   expect((await tabs.first().boundingBox()).y).toBe((await tabs.last().boundingBox()).y);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(tabs.first()).toHaveCSS("transition-duration", "0s");
   await tabs.first().tap();
-  await expect(tabs.first()).toHaveCSS("font-size", "26px");
+  await expect(tabs.first()).toHaveCSS("font-size", "28px");
   await dock.getByRole("button", { name: "配置" }).tap();
   await expect(tabs.first()).toHaveText("账号配置");
-  expect(await page.locator(".mobile-titles").evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  const row = page.locator(".mobile-titles");
+  expect(await row.evaluate(el => el.scrollWidth - el.clientWidth)).toBeGreaterThan(0);
+  const touch = await page.context().newCDPSession(page);
+  const { y, height } = await row.boundingBox();
+  const drag = (type, x) => touch.send("Input.dispatchTouchEvent", {
+    type, touchPoints: x ? [{ x, y: y + height / 2 }] : [],
+  });
+  await drag("touchStart", 240);
+  for (const x of [210, 160, 100]) await drag("touchMove", x);
+  await drag("touchEnd");
+  await expect.poll(() => row.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  await expect(tabs.first()).toHaveAttribute("aria-current", "page");
+  await tabs.last().tap();
+  await expect(tabs.last()).toHaveAttribute("aria-current", "page");
+  await expect(tabs.last()).toBeInViewport({ ratio: 1 });
+  await tabs.first().tap();
+  await expect.poll(() => row.evaluate(el => el.scrollLeft)).toBe(0);
 });
 
 test("a quick tap lifts the lens past the rim without delaying selection", async ({ app, page }) => {

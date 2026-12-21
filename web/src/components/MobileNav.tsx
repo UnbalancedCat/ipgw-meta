@@ -43,6 +43,15 @@ function useMobileBottomAvoidance(): boolean {
   return needsGestureAvoidance;
 }
 
+// Only scroll the title strip. Keep the selected label out of its faded edges.
+function revealTitle(button: HTMLButtonElement) {
+  const row = button.parentElement!;
+  const left = button.offsetLeft - 16;
+  const right = button.offsetLeft + button.offsetWidth + 16 - row.clientWidth;
+  if (row.scrollLeft > left) row.scrollLeft = left;
+  else if (row.scrollLeft < right) row.scrollLeft = right;
+}
+
 export function MobileTopBar({
   activeTab,
   onSelectTab,
@@ -55,25 +64,16 @@ export function MobileTopBar({
   const activeGroupKey = groupForTab(activeTab);
   const activeGroup = MOBILE_NAV_GROUPS.find((g) => g.key === activeGroupKey) ?? MOBILE_NAV_GROUPS[0];
 
-  const rowRef = useRef<HTMLDivElement>(null);
   const activeButtonRef = useRef<HTMLButtonElement>(null);
 
   useLayoutEffect(() => {
-    const row = rowRef.current;
     const button = activeButtonRef.current;
-    if (!row || !button) return;
+    if (!button) return;
 
-    const reveal = () => {
-      const viewport = row.getBoundingClientRect();
-      const selected = button.getBoundingClientRect();
-      if (selected.left < viewport.left) row.scrollLeft += selected.left - viewport.left;
-      else if (selected.right > viewport.right) row.scrollLeft += selected.right - viewport.right;
-    };
-
-    reveal();
+    revealTitle(button);
     if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(reveal);
-    observer.observe(row);
+    const observer = new ResizeObserver(() => revealTitle(button));
+    observer.observe(button.parentElement!);
     observer.observe(button);
     return () => observer.disconnect();
   }, [activeTab]);
@@ -82,7 +82,7 @@ export function MobileTopBar({
     <header className="safe-top-bar fixed top-0 left-0 right-0 z-30 pointer-events-none">
       <div className="harmony-topbar-bg absolute inset-0 -bottom-9 pointer-events-none" />
 
-      <div ref={rowRef} className="mobile-titles relative z-10 pointer-events-auto flex h-[56px] items-center px-4 pt-2 overflow-x-auto">
+      <div className="mobile-titles relative z-10 pointer-events-auto flex h-[56px] items-center px-4 pt-2 overflow-x-auto">
         {activeGroup.tabs.map((item) => {
           const active = item.key === activeTab;
           return (
@@ -91,7 +91,10 @@ export function MobileTopBar({
               ref={active ? activeButtonRef : undefined}
               type="button"
               aria-current={active ? "page" : undefined}
-              onClick={() => onSelectTab(item.key)}
+              onClick={(event) => {
+                if (active) revealTitle(event.currentTarget);
+                onSelectTab(item.key);
+              }}
               className="relative inline-flex h-11 items-center shrink-0 whitespace-nowrap leading-none cursor-pointer select-none"
             >
               <span>{item.label}</span>

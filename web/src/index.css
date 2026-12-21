@@ -114,53 +114,43 @@ input[type="number"] {
   border-radius: 9999px;
 }
 
-/* Fade each blur to zero before its sampling edge. Anchor the stops to
-   the bottom so the safe area only extends the uniform part at the top. */
+/* Hide the filter edge under the opaque peak of the tint. Below the
+   titles only the tint fades, so scrolling text stays sharp as it appears. */
 .safe-top-bar::before {
   content: "";
   position: absolute;
-  inset: 0 0 -24px;
-  -webkit-backdrop-filter: blur(7px);
-  backdrop-filter: blur(7px);
-  mask-image: linear-gradient(
-    #000 calc(100% - 68px), #000e calc(100% - 54px),
-    #0006 calc(100% - 34px), #0001 calc(100% - 21px),
-    transparent calc(100% - 14px)
-  );
+  inset: 0 0 10px;
+  -webkit-backdrop-filter: blur(6px) saturate(135%);
+  backdrop-filter: blur(6px) saturate(135%);
 }
-
 .harmony-topbar-bg {
-  background: color-mix(in srgb, var(--background) 36%, transparent);
-  -webkit-backdrop-filter: blur(2.5px) saturate(135%);
-  backdrop-filter: blur(2.5px) saturate(135%);
-  mask-image: linear-gradient(
-    #000 calc(100% - 56px), #000e calc(100% - 47px),
-    #000a calc(100% - 38px), #0004 calc(100% - 26px),
-    #0001 calc(100% - 17px), transparent calc(100% - 10px)
+  background: linear-gradient(
+    color-mix(in srgb, var(--background) 42%, transparent) calc(100% - 90px),
+    color-mix(in srgb, var(--background) 56%, transparent) calc(100% - 74px),
+    color-mix(in srgb, var(--background) 82%, transparent) calc(100% - 60px),
+    var(--background) calc(100% - 46px),
+    color-mix(in srgb, var(--background) 92%, transparent) calc(100% - 38px),
+    color-mix(in srgb, var(--background) 50%, transparent) calc(100% - 23px),
+    color-mix(in srgb, var(--background) 8%, transparent) calc(100% - 8px),
+    transparent
   );
 }
 
-/* The widest group is 4 × (26 + 20 + 20) = 264px. Tighten the two
-   gaps first, then step both font sizes down together on narrower rows. */
 .mobile-titles {
-  container-type: inline-size;
-  gap: clamp(8px, (100% - 264px) / 2, 16px);
+  gap: 16px;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
-}
-@container (width < 280px) {
-  .mobile-titles button { --label-size: 19px; }
-}
-@container (width < 268px) {
-  .mobile-titles button { --label-size: 18px; }
+  scroll-padding-inline: 16px;
+  mask-image: linear-gradient(to right, transparent, #000 14px, #000 calc(100% - 14px), transparent);
 }
 .mobile-titles button {
-  font-size: var(--label-size, 20px);
+  font-size: 22px;
   font-weight: 500;
   padding-top: 4px;
   color: var(--muted-foreground);
 }
 .mobile-titles button[aria-current] {
-  font-size: calc(var(--label-size, 20px) + 6px);
+  font-size: 28px;
   font-weight: 700;
   padding-top: 0;
   color: var(--foreground);
