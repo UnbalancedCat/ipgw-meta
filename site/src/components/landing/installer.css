@@ -50,22 +50,15 @@
   & .install-info a { color: var(--accent); }
   & :is(.install-info,.manual) a:hover { color: var(--accent); text-decoration: underline; }
   & .command {
-    max-width: 61rem; margin: clamp(1.45rem, 4svh, 3.2rem) auto 0; padding: 1rem 1.45rem 1.2rem;
-    text-align: left; background: var(--surface); border-radius: 1rem;
+    max-width: 61rem; margin: clamp(1.45rem, 4svh, 3.2rem) auto 0;
+    text-align: left; background: var(--surface); border-radius: .875rem; border: 1px solid var(--line);
   }
-  & .command-heading { display: flex; align-items: center; gap: 1rem; margin-bottom: .6rem; }
-  & .command-label { font-size: 1.1rem; font-weight: 600; letter-spacing: normal; }
-  & .command-heading p { font-size: .93rem; }
-  & .command button {
-    margin-left: auto; min-width: 8rem; min-height: 2.75rem; color: var(--ink);
-    font-size: .96rem; background: var(--soft); border-radius: 99px;
-  }
-  & .command button:hover, & .command button[data-copied="true"] { color: var(--accent); }
-  /* Reserve three lines for the longest Bash command so the actions stay in place. */
   & .command code {
-    display: grid; align-content: center; min-height: 3lh;
-    font-size: clamp(.95rem, 1.2vw, 1.05rem); line-height: 1.6; overflow-wrap: anywhere; user-select: all;
+    display: grid; align-content: start; min-height: calc(3lh + 1.5rem); padding: .75rem .875rem;
+    font-size: .9rem; line-height: 1.6; overflow-wrap: anywhere; user-select: all; white-space: pre-wrap;
   }
+  & .command code > span { min-width: 0; }
+  & .docker-hint { color: var(--copy); font-size: .85rem; }
   & .manual {
     gap: 0 clamp(1rem, 2vw, 1.75rem); margin-top: .65rem; color: var(--copy); font-size: .93rem;
   }
@@ -90,7 +83,7 @@
     & .downloads { margin-top: 1rem; }
     & .install-info { min-height: 2lh; max-width: 36em; margin-inline: auto; }
     & .command { margin-top: 1.4rem; }
-    & .command code { min-height: 4lh; }
+    & .command code { min-height: calc(4lh + 1.5rem); }
   }
 }
 
@@ -107,15 +100,8 @@
     & .downloads .primary { min-height: 3.2rem; font-size: 1rem; padding: .7rem 1.1rem; gap: .45rem; }
     & .downloads .primary:not(:only-child) .target { display: none; }
     & .install-info { font-size: .92rem; margin-top: .75rem; }
-    & .command { padding: .75rem .95rem 1rem; margin-top: 1.25rem; }
-    & .command-heading {
-      display: grid; grid-template-columns: 1fr auto; gap: .25rem; margin-bottom: .7rem;
-    }
-    & .command-label { font-size: 1rem; }
-    & .command-heading p { grid-column: 1 / -1; font-size: .85rem; }
-    & .command button { grid-column: 2; grid-row: 1; min-width: 6.5rem; font-size: .85rem; }
-    /* The CLI Bash command wraps to seven lines with wider monospace fonts. */
-    & .command code { font-size: .87rem; line-height: 1.4; min-height: 7lh; }
+    & .command { margin-top: 1.25rem; }
+    & .command code { font-size: .82rem; line-height: 1.45; min-height: calc(8lh + 1.5rem); }
     & .manual { font-size: .85rem; gap: 0 .9rem; align-content: center; min-height: 5.5rem; }
   }
 }
@@ -124,7 +110,5 @@
   .ipgw-landing .installer {
     & .platforms button span { font-size: .79rem; }
     & .downloads .primary { font-size: .9rem; padding-inline: .8rem; }
-    & .command-label { font-size: .87rem; }
-    & .command-heading p { font-size: .8rem; }
   }
 }

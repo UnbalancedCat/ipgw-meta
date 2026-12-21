@@ -65,7 +65,7 @@ test("article find counts only reading text, spans code tokens, and keeps copyin
   await expect(page.locator(body)).toHaveText(original);
 });
 
-test("FAQ retains deep links, independent answers, same-anchor navigation and mobile code scrolling", async ({ page }) => {
+test("FAQ retains deep links, independent answers, same-anchor navigation and mobile code wrapping", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   const offline = "无法访问-github-时如何离线安装";
   const shared = "宿舍路由器或多设备环境下如何避免误踢或断网";
@@ -90,7 +90,7 @@ test("FAQ retains deep links, independent answers, same-anchor navigation and mo
   await expect(install).toHaveAttribute("aria-expanded", "true");
   const active = page.locator("pre mark[data-current]").first();
   await expect(active).toBeInViewport();
-  expect(await active.evaluate(el => el.closest("pre").scrollLeft)).toBeGreaterThan(0);
+  expect(await active.evaluate(el => el.closest("pre").scrollLeft)).toBe(0);
   expect(await active.evaluate(el => {
     const copy = el.closest("figure").querySelector(".copy button");
     return copy.getBoundingClientRect().bottom <= el.getBoundingClientRect().top;
@@ -226,4 +226,21 @@ test("both changelog timelines preserve their section links and release history"
   await expect(content.locator("#命令行-cli-与-go-sdk")).toBeInViewport();
   await expect(content.locator("#v100")).toBeVisible();
   await noOverflow(page);
+});
+
+test("wrapped commands keep one heading row and expose copy failures", async ({page}) => {
+  await page.setViewportSize({width:320,height:700});
+  await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", {value:{
+    writeText: async () => {throw new Error("denied");}
+  }}));
+  for (const [url, panel, heading] of [
+    ["/#install", ".command", ".command-heading"], ["/getting-started/cli/", ".expressive-code", "figcaption"]
+  ]) {
+    await page.goto(url);
+    const block = page.locator(panel).first();
+    await expect(block.locator(heading)).toHaveCSS("height","44px");
+    await block.locator("button").first().click();
+    await expect(block).toContainText("请手动复制");
+    await noOverflow(page);
+  }
 });

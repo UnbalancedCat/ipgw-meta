@@ -6,6 +6,7 @@ import Article from './reading/Article.astro';
 import DocumentDemo from './simulator/DocumentDemo.astro';
 import Palette from './search/Palette';
 import './frame.css';
+import './code.css';
 
 const { hasSidebar, sidebar, toc } = Astro.locals.starlightRoute;
 const headings = toc ? toc.items.flatMap(item => [item, ...item.children]) : [];

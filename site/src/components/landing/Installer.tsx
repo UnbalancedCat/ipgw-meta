@@ -35,7 +35,20 @@ export function QuickDownload() {
   </a>;
 }
 
-function Command({ value, title, hint }: { value: string; title: string; hint: string }) {
+// Keep the original text for copying. Let the browser wrap at token/path boundaries.
+function commandTokens(value: string) {
+  return value.split(/(https:\/\/[^'\s]+|Invoke-RestMethod|scriptblock|docker|pull|curl|bash|--?[a-zA-Z][\w-]*|ui-v[\w.-]+)/g)
+    .map((part, i) => {
+      if (!(i % 2)) return part;
+      if (part.startsWith('https://')) return <span className="cmd-url" key={i}>
+        {part.match(/https:\/\/[^/]+\/|[^/]+\/?/g)?.map((segment, j) =>
+          <span key={j}>{segment}</span>)}
+      </span>;
+      return <span key={i} className={part.startsWith('-') ? 'cmd-arg' : part.startsWith('ui-') ? 'cmd-url' : 'cmd-name'}>{part}</span>;
+    });
+}
+
+function Command({ value, title }: { value: string; title: string }) {
   const [feedback, setFeedback] = useState('');
   async function copy() {
     try {
@@ -47,18 +60,17 @@ function Command({ value, title, hint }: { value: string; title: string; hint: s
   }
   useEffect(() => {
     if (!feedback) return;
-    const timer = window.setTimeout(() => setFeedback(''), 2200);
+    const timer = window.setTimeout(() => setFeedback(''), 2000);
     return () => window.clearTimeout(timer);
   }, [feedback]);
   return <div className="command">
     <div className="command-heading">
       <h3 className="command-label">{title}</h3>
-      <p>{hint}</p>
-      <button type="button" onClick={copy} aria-live="polite" data-copied={feedback === '已复制'}>
-        {feedback === '已复制' ? <Check size={17}/> : <Copy size={17}/>}{feedback || '复制命令'}
+      <button type="button" onClick={copy} aria-label="复制命令" aria-live="polite" data-copied={feedback === '已复制'}>
+        {feedback === '已复制' ? <Check size={17}/> : <Copy size={17}/>}{feedback || '复制'}
       </button>
     </div>
-    <code>{value}</code>
+    <code><span>{commandTokens(value)}</span></code>
   </div>;
 }
 
@@ -101,10 +113,10 @@ export default function Installer() {
       </p>
       {docker
         ? <Command key="docker" value={command}
-            title="Docker 拉取镜像" hint="仅拉取镜像，不启动容器"/>
-        : <Command key={command} value={command} title={(windows ? 'PowerShell' : 'Bash') + ' 在线安装'}
-            hint="下载并运行同版脚本，按本机架构安装"/>}
+            title="Docker 拉取镜像"/>
+        : <Command key={command} value={command} title={(windows ? 'PowerShell' : 'Bash') + ' 在线安装'}/>}
       <div className="manual">
+        {docker && <span className="docker-hint">仅拉取镜像，不启动容器</span>}
         <a className="install-version" href={docker ? 'https://hub.docker.com/r/unbalancedcat/ipgw-meta/tags' : repository + '/releases/tag/' + version}>
           {docker ? 'Docker Hub · ' + downloadVersions.docker : product.binary + ' · ' + version}<ArrowUpRight size={14}/>
         </a>
