@@ -42,6 +42,10 @@ export default defineConfig({
           items: ['guides/auth-methods', 'guides/network-and-reconnect', 'guides/devices-and-billing',
             'guides/verify', 'guides/proxy', 'guides/security', 'guides/web-service', 'guides/upgrade-020'],
         },
+        {
+          label: '命令行 CLI',
+          items: ['cli/overview', 'cli/start', 'cli/commands', 'cli/login', 'cli/profiles', 'cli/sessions', 'cli/account', 'cli/network', 'cli/keepalive', 'cli/update', 'cli/legacy'],
+        },
         'faq',
         'changelog',
       ],
