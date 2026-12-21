@@ -116,8 +116,6 @@ input[type="number"] {
 
 /* Immersive Progressive-Blur Top Bar (sheer translucent top -> smooth invisible fade below title) */
 .harmony-topbar-bg {
-  position: absolute;
-  inset: 0 0 -2.25rem;
   background: linear-gradient(
     to bottom,
     rgba(248, 250, 252, 0.58) 0%,
@@ -125,8 +123,8 @@ input[type="number"] {
     rgba(248, 250, 252, 0.14) 84%,
     rgba(248, 250, 252, 0) 100%
   );
-  -webkit-backdrop-filter: blur(4px) saturate(150%);
-  backdrop-filter: blur(4px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(190%);
+  backdrop-filter: blur(18px) saturate(190%);
   -webkit-mask-image: linear-gradient(
     to bottom,
     #000 0%,
@@ -160,82 +158,6 @@ input[type="number"] {
 .dark .apple-liquid-dock {
   --selected: #9bd1ff;
   --selection: rgb(104 185 255 / .17);
-}
-
-/* Keep the original large-title hierarchy and shared text baseline. */
-.mobile-tabs {
-  position: relative;
-  display: flex;
-  align-items: center;
-  height: 56px;
-  overflow-x: auto;
-  pointer-events: auto;
-  padding-inline: 6px;
-  scrollbar-width: none;
-  -webkit-tap-highlight-color: transparent;
-}
-.mobile-tabs button {
-  position: relative;
-  white-space: nowrap;
-  cursor: pointer;
-  user-select: none;
-  display: inline-flex;
-  align-items: flex-end;
-  justify-content: center;
-  flex: none;
-  min-width: 44px;
-  height: 44px;
-  padding: 0 10px 8px;
-  font-size: 18px;
-  font-weight: 500;
-  line-height: 1;
-  color: color-mix(in srgb, var(--muted-foreground) 85%, var(--foreground));
-  border-radius: 999px;
-}
-.mobile-tabs button > span { position: relative; transform-origin: left bottom; }
-.title-update {
-  position: absolute;
-  top: -2px;
-  right: -8px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-amber-500);
-}
-.mobile-tabs button[aria-current] {
-  font-size: 26px;
-  font-weight: 700;
-  letter-spacing: -.025em;
-  color: var(--foreground);
-}
-.mobile-tabs button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
-.title-lens {
-  transform-origin: left center;
-  position: absolute;
-  pointer-events: none;
-  top: 7px;
-  left: 0;
-  width: 0;
-  height: 44px;
-  border-radius: 999px;
-  box-shadow: 0 3px 9px -3px #182c4b30;
-}
-.title-lens::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: linear-gradient(150deg, #ffffff65, transparent 48%, #92b6e720);
-  box-shadow: inset 0 1px 1px #fffe, inset 0 -1px 1px #fff8, inset 0 0 0 1px #6585ab24;
-}
-.dark .title-lens::after {
-  background: linear-gradient(150deg, #ffffff24, #ffffff09 54%, #92b6e715);
-  box-shadow: inset 0 1px 1px #ffffff70, inset 0 -1px 1px #ffffff26;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .mobile-tabs button { transition: color 160ms; }
-  .title-lens { transition: scale 170ms ease-out; }
-  .mobile-tabs:active .title-lens { scale: 1.05 1.12; }
 }
 
 /* Two separate lenses. Only the moving one grows beyond the outer rim. */
@@ -394,17 +316,12 @@ input[type="number"] {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  .mobile-tabs button[aria-current] { outline: 2px solid currentColor; outline-offset: -2px; }
-  .title-lens, .dock-refraction, .apple-liquid-dock::after, .apple-liquid-pill::before,
+  .dock-refraction, .apple-liquid-dock::after, .apple-liquid-pill::before,
   .apple-liquid-pill::after, .dock-track::before { display: none; }
   .dock-track .dock-active { outline: 2px solid currentColor; outline-offset: -2px; }
 }
 
 .safe-top-bar {
-  position: fixed;
-  inset: 0 0 auto;
-  z-index: 30;
-  pointer-events: none;
   padding-top: env(safe-area-inset-top, 0px);
 }
 
