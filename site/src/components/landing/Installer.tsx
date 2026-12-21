@@ -79,7 +79,9 @@ function Command({ value, title }: { value: string; title: string }) {
         {expanded ? '收起命令' : '查看命令'}<ChevronDown size={15} aria-hidden="true"/>
       </button>
     </div>
-    <code id={id} hidden={!expanded}><span>{commandTokens(value)}</span></code>
+    <div className="command-reveal" id={id} aria-hidden={!expanded}>
+      <div><code><span>{commandTokens(value)}</span></code></div>
+    </div>
   </div>;
 }
 
@@ -93,12 +95,14 @@ export default function Installer() {
     return () => window.removeEventListener('ipgw:desktop-download', desktop);
   }, []);
   const { version, os, arch, script, command, formats, base, pkg, docker, windows, guide } = installation(product, platform);
+  const selection = product.binary + platform;
   const archives = formats.map(ext =>
     <a key={ext} className="primary" href={base + pkg + ext} aria-label={`下载 ${os} ${arch} .${ext}`}>
       <Download size={20}/><span>下载 <span className="target">{os} {arch} · </span>.{ext}</span>
     </a>);
   return <div className="installer">
     <div className="products" role="group" aria-label="安装目标">
+      <span className="product-indicator" aria-hidden="true" style={{ transform: `translateX(${products.indexOf(product) * 100}%)` }}/>
       {products.map(item =>
         <button type="button" key={item.name} aria-pressed={item === product} onClick={() => {
           choose(item);
@@ -109,20 +113,20 @@ export default function Installer() {
     </div>
     <div className="install-body">
       {docker ? <p className="platforms">支持 Linux x64 和 ARM64</p> :
-        <div className="platforms" role="group" aria-label="系统与架构">
+        <div key={product.binary} className="platforms" role="group" aria-label="系统与架构">
           {product.platforms.map(i => <button type="button" key={i} aria-pressed={i === platform}
             onClick={() => setPlatform(i)}>{platforms[i][0]} <span>{platforms[i][1]}</span></button>)}
         </div>}
-      <div className="downloads">
+      <div key={selection + "-downloads"} className="downloads">
         {docker ? <a className="primary" href={guide}>Docker 部署指南<ArrowUpRight size={20}/></a> : archives}
       </div>
-      <p key={product.binary + platform} className="install-info">
+      <p key={selection} className="install-info">
         {product.note ?? desktopNotes[os]}
         {!docker && <a href={guide}>安装指南<ArrowUpRight size={15}/></a>}
       </p>
-      <Command key={command} value={command}
-        title={docker ? '复制拉取命令' : windows ? '复制 PowerShell 命令' : '复制 Bash 命令'}/>
-      <div className="manual">
+      <Command key={selection + "-command"} value={command}
+        title={docker ? '复制拉取命令' : windows ? '复制 PowerShell 安装命令' : '复制 Bash 安装命令'}/>
+      <div key={selection + "-links"} className="manual">
         {docker && <span className="docker-hint">仅拉取镜像，不启动容器</span>}
         <a className="install-version" href={docker ? 'https://hub.docker.com/r/unbalancedcat/ipgw-meta/tags' : repository + '/releases/tag/' + version}>
           {docker ? 'Docker Hub · ' + downloadVersions.docker : product.binary + ' · ' + version}<ArrowUpRight size={14}/>

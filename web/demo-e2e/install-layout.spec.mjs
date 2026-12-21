@@ -76,7 +76,7 @@ test("installation actions copy the full command, reveal it on request and reset
   await install.getByRole("button",{name:"Windows x64"}).click();
   const code = install.locator(".command code");
   await expect(code).toBeHidden();
-  await install.getByRole("button",{name:"复制 PowerShell 命令"}).click();
+  await install.getByRole("button",{name:"复制 PowerShell 安装命令"}).click();
   await expect(install.locator(".command-copy")).toHaveText("已复制");
   await expect(code).toBeHidden();
   await install.getByRole("button",{name:"查看命令"}).click();
@@ -93,7 +93,7 @@ test("installation actions copy the full command, reveal it on request and reset
   await expect(code).toHaveCSS("text-align","left");
   await install.getByRole("button",{name:"Linux x64"}).click();
   await expect(code).toBeHidden();
-  await expect(install.locator(".command-copy")).toHaveText("复制 Bash 命令");
+  await expect(install.locator(".command-copy")).toHaveText("复制 Bash 安装命令");
   await install.getByRole("button",{name:"Docker",exact:true}).click();
   await expect(install.locator(".docker-hint")).toBeVisible();
   await expect(install.locator(".command-copy")).toHaveText("复制拉取命令");
@@ -101,4 +101,51 @@ test("installation actions copy the full command, reveal it on request and reset
   await expect(code).toContainText("docker pull");
   await install.getByRole("button",{name:"收起命令"}).click();
   await expect(code).toBeHidden();
+});
+
+test("product and platform changes animate and command height transitions both ways", async ({page,baseURL}) => {
+  const install = await openInstaller(page,baseURL,390,844);
+  await page.emulateMedia({ reducedMotion:"no-preference" });
+  const reveal = install.locator(".command-reveal");
+  const toggle = install.locator(".command-actions [aria-expanded]");
+  await expect(reveal).toHaveCSS("height","0px");
+  await install.getByRole("button",{name:"命令行 CLI"}).click();
+  await expect(install.locator(".product-indicator")).toHaveCSS("transition-property","transform");
+  await expect(install.locator(".downloads")).toHaveCSS("animation-name","install-switch");
+  await install.getByRole("button",{name:"Linux ARM64"}).click();
+  await expect(install.locator(".install-info")).toHaveCSS("animation-name","install-switch");
+  const heights = await reveal.evaluate(async el => {
+    const button = el.parentElement.querySelector("[aria-expanded]");
+    const state = [];
+    for (const opening of [true,false]) {
+      el.getBoundingClientRect();
+      button.click();
+      await new Promise(requestAnimationFrame); // React commits the expanded state after the click.
+      // Sample actual layout midway through the transition without depending on frame rate.
+      const anim = el.getAnimations().find(a=>a.transitionProperty === "grid-template-rows");
+      if (!anim) throw Error("missing height transition, opening="+opening);
+      anim.pause();
+      anim.currentTime = anim.effect.getTiming().duration / 2;
+      state.push(el.getBoundingClientRect().height);
+      anim.finish();
+      await anim.finished;
+      await new Promise(requestAnimationFrame);
+      state.push(el.getBoundingClientRect().height);
+    }
+    return state;
+  });
+  const [opening,full,closing,closed] = heights;
+  expect(opening).toBeGreaterThan(0);
+  expect(opening).toBeLessThan(full);
+  expect(closing).toBeGreaterThan(0);
+  expect(closing).toBeLessThan(full);
+  expect(closed).toBe(0);
+  await page.locator("#menu").click();
+  await page.getByRole("button",{name:"关闭动画",exact:true}).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("html")).toHaveAttribute("data-motion-off","");
+  await expect(reveal).toHaveCSS("transition-duration","0s");
+  await expect(install.locator(".downloads")).toHaveCSS("animation-name","none");
+  await toggle.click();
+  await expect(install.locator("code")).toBeVisible();
 });
