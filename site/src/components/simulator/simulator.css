@@ -145,7 +145,8 @@ html:has(.ipgw-landing .simulator[data-expanded="true"]) {
 
 /* Use the real viewport and safe area in place of the model and its 440px screen. */
 :is(.ipgw-landing, .ipgw-doc-demo) .simulator[data-flat] {
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  --safe-top: env(safe-area-inset-top, 0px);
+  padding: var(--safe-top) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   & .phone-window {
     inset: 0; width: auto; aspect-ratio: auto; transform: none;
     border: 0; border-radius: 0; box-shadow: none;
@@ -182,11 +183,14 @@ html:has(.ipgw-landing .simulator[data-expanded="true"]) {
     background: var(--ink); color: var(--paper); border-radius: .75rem; font-size: .85rem;
     pointer-events: none;
   }
-  /* Leave the whole screen to the WebUI apart from the exit in its header. */
   &[data-immersive] {
+    --safe-top: max(env(safe-area-inset-top, 0px), env(safe-area-max-inset-top, 0px));
     & .demo-bar {
-      position: absolute; top: calc(env(safe-area-inset-top) + 6px); right: calc(env(safe-area-inset-right) + 6px);
+      position: absolute; top: calc(var(--safe-top) + 6px); right: calc(env(safe-area-inset-right, 0px) + 6px);
       width: 44px; padding: 0; border-radius: 50%; box-shadow: none; background: var(--soft);
+    }
+    &[data-separate-exit] .demo-bar {
+      position: relative; inset: auto; flex: none; margin: 6px; align-self: flex-end;
     }
     & .scenes, & .demo-tools::before, & .demo-tools > :not(.immersive-toggle) { display: none; }
     & .demo-bar .demo-tools .immersive-toggle { flex: 1; color: var(--ink); }

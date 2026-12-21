@@ -38,7 +38,10 @@ async function checkPhoneFrame(page) {
   expect(screen.y).toBeLessThan(camera.y);
   expect(screen.y + screen.height).toBeCloseTo(gesture.y + gesture.height, 0);
   const title = await phone(page).locator(".safe-top-bar button").first().boundingBox();
-  const dock = await phone(page).locator(".apple-liquid-dock").boundingBox();
+  const glass = phone(page).locator(".apple-liquid-dock");
+  await expect(glass).toHaveCSS("width", "312px");
+  await expect(glass).toHaveCSS("height", "70px");
+  const dock = await glass.boundingBox();
   expect(title.y).toBeGreaterThan(camera.y + camera.height);
   expect(dock.y + dock.height).toBeLessThan(gesture.y + gesture.height / 2);
   expect(dock.width).toBeGreaterThan(screen.width * .53);
@@ -52,13 +55,18 @@ test.describe("handset fullscreen", () => {
 
   test("uses the actual viewport, keeps the same WebUI through rotation and restores the case", async ({ page, site }) => {
     const frame = phone(page);
+    const viewport = page.locator('meta[name="viewport"]');
+    const original = await viewport.getAttribute("content");
     await checkPhoneFrame(page);
     await button(page, "全屏体验").tap();
+    await expect(viewport).toHaveAttribute("content", /viewport-fit=cover/);
     await expect(page.locator(".phone-camera")).toBeHidden();
     await expect(page.locator(".phone-gesture")).toBeHidden();
     await expect(frame.locator("html")).not.toHaveClass(/phone-preview/);
     await expect(frame.locator(".safe-top-bar")).toHaveCSS("padding-top", "0px");
-    await expect(frame.locator(".apple-liquid-dock")).toHaveCSS("width", "264px");
+    await expect(frame.locator(".apple-liquid-dock")).toHaveCSS("width", "214px");
+    await expect(frame.locator(".apple-liquid-dock")).toHaveCSS("height", "56px");
+    await expect(frame.locator(".dock-track button").first()).toHaveCSS("height", "44px");
     await expect(page.locator(".phone-window iframe")).toHaveCSS("transform", "none");
     await button(frame, "系统").tap();
     await button(frame, "关于").tap();
@@ -70,19 +78,71 @@ test.describe("handset fullscreen", () => {
       await expect(button(page, "沉浸全屏")).toBeInViewport({ ratio: 1 });
     }
     await button(page, "退出全屏").tap();
+    await expect(viewport).toHaveAttribute("content", original);
     await checkPhoneFrame(page);
     await expect(button(frame, "关于")).toHaveAttribute("aria-current", "page");
   });
 
-  test("immersive mode fills the viewport and returns to the expanded simulator", async ({ page, site }) => {
+  test("the host accounts for the notch and gesture area exactly once", async ({ page, site }) => {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", {
+      insets: { top: 47, bottom: 34, left: 0, right: 0 },
+    });
+    const frame = phone(page);
+    const header = frame.locator(".safe-top-bar");
+    const dock = frame.locator(".apple-liquid-dock");
+    const checkInsets = async () => {
+      await expect(header).toHaveCSS("padding-top", "0px");
+      await expect(frame.locator("main")).toHaveCSS("padding-top", "68px");
+      await expect(frame.locator("main")).toHaveCSS("scroll-padding-bottom", "88px");
+      const box = await dock.boundingBox();
+      expect(page.viewportSize().height - box.y - box.height).toBeCloseTo(34 + 16, 0);
+    };
+    await button(page, "全屏体验").tap();
+    await expect(page.locator(".simulator[data-flat]")).toBeVisible();
+    await checkInsets();
+    await button(page, "沉浸全屏").tap();
+    const exit = button(page, "退出沉浸全屏");
+    await expect(exit).toBeVisible();
+    await checkInsets();
+    expect((await header.boundingBox()).y).toBe(47);
+    expect((await exit.boundingBox()).y).toBe(53);
+    await page.setViewportSize({ width: 320, height: 650 });
+    await button(frame, "套餐与账单").tap();
+    const title = button(frame, "套餐与账单");
+    await expect(title).toHaveCSS("font-size", "26px");
+    const selected = await title.boundingBox();
+    expect(selected.x + selected.width).toBeLessThan((await exit.boundingBox()).x);
+    await expect(button(frame, "首页")).toBeInViewport({ ratio: 1 });
+    await checkInsets();
+    await exit.tap();
+    await expect(button(page, "沉浸全屏")).toBeVisible();
+    await checkInsets();
+  });
+
+  test("immersive mode keeps titles below the exit row when the top inset is unknown", async ({ page, site }) => {
+    await page.setViewportSize({ width: 364, height: 818 });
     await button(page, "全屏体验").tap();
     await button(page, "沉浸全屏").tap();
     await expect.poll(() => page.evaluate(() => document.fullscreenElement?.className)).toBe("simulator");
     const exit = button(page, "退出沉浸全屏");
     await expect(exit).toBeVisible();
     await expect(button(page, "重置演示")).toBeHidden();
-    await expect(page.locator(".phone-window iframe")).toHaveCSS("height", "844px");
+    await expect(page.locator(".simulator")).toHaveAttribute("data-separate-exit", "true");
+    const exitBox = await exit.boundingBox();
+    const header = await phone(page).locator(".safe-top-bar").boundingBox();
+    expect(header.y).toBeGreaterThanOrEqual(exitBox.y + exitBox.height);
+    const dock = await phone(page).locator(".apple-liquid-dock").boundingBox();
+    const wlan = await phone(page).getByRole("switch").nth(1).boundingBox();
+    expect(dock.x + dock.width).toBeLessThan(wlan.x);
+    await phone(page).locator("main").evaluate(el => el.scrollTop = el.scrollHeight);
+    const scrolled = await phone(page).getByRole("switch").nth(1).boundingBox();
+    expect(scrolled.y + scrolled.height).toBeLessThan(dock.y);
+    // Display-cutout information can arrive after entering fullscreen.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 35 } });
     await expect(phone(page).locator("html")).toHaveClass(/phone-immersive/);
+    expect((await phone(page).locator(".safe-top-bar").boundingBox()).y).toBe(35);
     await button(phone(page), "套餐与账单").tap();
     await exit.tap();
     await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);

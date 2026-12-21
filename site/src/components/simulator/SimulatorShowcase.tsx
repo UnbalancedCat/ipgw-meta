@@ -39,8 +39,34 @@ function usePhoneFullscreen(mobile: boolean) {
   const [compact, setCompact] = useState(false);
   const [available, setAvailable] = useState(false);
   const [immersive, setImmersive] = useState(false);
+  const [separateExit, setSeparateExit] = useState(false);
   const [failed, setFailed] = useState(false);
   const flat = mobile && compact;
+
+  // The top-level viewport controls display-cutout reporting, not the WebUI iframe.
+  useLayoutEffect(() => {
+    if (!flat) return;
+    const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+    if (!viewport) return;
+    const original = viewport.content;
+    viewport.content = /viewport-fit\s*=/i.test(original)
+      ? original.replace(/viewport-fit\s*=\s*[^,;\s]+/i, "viewport-fit=cover")
+      : original + ", viewport-fit=cover";
+    return () => { viewport.content = original; };
+  }, [flat]);
+
+  // Some fullscreen browsers report zero even under a centered front camera.
+  // In that case let the exit control occupy its own row, using its actual height.
+  useLayoutEffect(() => {
+    const host = stage.current;
+    if (!host || !flat || !immersive) return;
+    const update = () => setSeparateExit(host.clientHeight > host.clientWidth &&
+      parseFloat(getComputedStyle(host).paddingTop) === 0);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, [flat, immersive]);
 
   useEffect(() => {
     const screen = matchMedia(handset);
@@ -81,7 +107,7 @@ function usePhoneFullscreen(mobile: boolean) {
       setFailed(true);
     }
   }
-  return { stage, flat, available, immersive, failed, toggle };
+  return { stage, flat, available, immersive, separateExit, failed, toggle };
 }
 
 export function SimulatorShowcase({ documentTab, dismiss }: {
@@ -107,14 +133,15 @@ export function SimulatorShowcase({ documentTab, dismiss }: {
   const [homeExpanded, setExpanded] = useState(false);
   const expanded = dismiss ? !!documentTab : homeExpanded;
   const fullscreen = usePhoneFullscreen(expanded && active === "mobile");
-  const { flat, immersive } = fullscreen;
+  const { flat, immersive, separateExit } = fullscreen;
 
   // Keep the same document and navigation state when the case disappears.
   const syncPhone = useCallback(() => {
     const classes = phone.current?.contentDocument?.documentElement.classList;
     classes?.toggle("phone-preview", !flat);
-    classes?.toggle("phone-immersive", flat && immersive);
-  }, [flat, immersive]);
+    classes?.toggle("phone-flat", flat);
+    classes?.toggle("phone-immersive", flat && immersive && !separateExit);
+  }, [flat, immersive, separateExit]);
   useLayoutEffect(syncPhone, [syncPhone]);
   const paused = !!dismiss && !expanded;
   const [pendingScene, setPendingScene] = useState<string>();
@@ -404,7 +431,8 @@ export function SimulatorShowcase({ documentTab, dismiss }: {
 
   const trayStatus = online ? "在线" : "离线";
   return <div ref={fullscreen.stage} className="simulator" data-expanded={expanded} data-active={active}
-    data-flat={flat || undefined} data-immersive={immersive || undefined}>
+    data-flat={flat || undefined} data-immersive={immersive || undefined}
+    data-separate-exit={immersive && separateExit || undefined}>
     {expanded && !flat && <button type="button" className="close-demo" aria-label="关闭全屏体验"
       title="退出全屏 (Esc)" onClick={toggleFullscreen}><X size={21}/></button>}
     <div className="demo-bar">
