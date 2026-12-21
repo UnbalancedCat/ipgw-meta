@@ -116,11 +116,16 @@ test.describe("handset fullscreen", () => {
     await expect(button(frame, "首页")).toBeInViewport({ ratio: 1 });
     await button(frame, "配置").tap();
     await button(frame, "自动重连").tap();
-    await expect(button(frame, "自动重连")).toHaveCSS("font-size", "24px");
     const row = frame.locator(".mobile-titles");
-    expect(await row.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
-    const last = await button(frame, "自动重连").boundingBox();
-    expect(last.x + last.width).toBeLessThan((await exit.boundingBox()).x);
+    for (const [width, size] of [[320, 24], [344, 25], [364, 26], [390, 26]]) {
+      await page.setViewportSize({ width, height: 650 });
+      await expect(frame.locator("html")).toHaveCSS("width", width + "px");
+      await expect(button(frame, "自动重连")).toHaveCSS("font-size", size + "px");
+      await expect(button(frame, "账号配置")).toHaveCSS("font-size", (size - 6) + "px");
+      expect(await row.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+      const last = await button(frame, "自动重连").boundingBox();
+      expect(last.x + last.width).toBeLessThan((await exit.boundingBox()).x);
+    }
     await checkInsets(47);
     await exit.tap();
     await expect(button(page, "沉浸全屏")).toBeVisible();
