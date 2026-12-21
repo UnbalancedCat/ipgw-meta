@@ -9,8 +9,10 @@ const docs = Astro.locals.starlightRoute.hasSidebar;
   <div>
     <a class="wordmark" href="/"><img src="/logo.png" alt="" width="32" height="32"/>IPGW-Meta</a>
     <p>东北大学校园网非官方开源客户端</p>
-    <a href={website.href}>官网 {website.version}</a>
-    <a href={repository + '/blob/main/LICENSE'}>MIT License</a>
+    <div class="site-meta">
+      <a href={website.href}>官网 {website.version}</a>
+      <a href={repository + '/blob/main/LICENSE'}>MIT License</a>
+    </div>
   </div>
   <nav aria-label="产品">
     <strong>产品</strong>
@@ -46,7 +48,7 @@ const docs = Astro.locals.starlightRoute.hasSidebar;
   }
   p { margin: .65rem 0; text-wrap: balance; }
   .related a { display: inline-flex; align-items: center; gap: .18rem; }
-  nav { display: flex; flex-direction: column; align-items: flex-start; gap: .55rem; }
+  nav, .site-meta { display: flex; flex-direction: column; align-items: flex-start; gap: .55rem; }
   strong { color: var(--ink); font-weight: 600; }
   a:hover { text-decoration: underline; text-underline-offset: .2em; }
   @media (max-width: 940px) {
