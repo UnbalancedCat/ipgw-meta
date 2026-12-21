@@ -51,11 +51,26 @@ SVGO 4.1.0 及其依赖 css-select 6 仍声明使用 css-what 7。[官网依赖�
 
 首页多网卡区域只按规则列表实际高度占位。打开编辑器时，透明 iframe 扩展到顶栏下的可见区域，列表仍在原处，模糊限制在卡片内。验收需记录打开和取消前后的卡片高度、后续区块位置及网页滚动位置，并核对矮屏能滚至提交按钮。
 
+## 同步发行版手册
+
+[版本快照](../../site/src/contracts.json)只收录已发布版本的命令、选项、退出码、公开签名、结构字段、接口、事件和来源标识。安装与排障指南由官网编写，可单独修订。保持[页首原文](../../site/src/components/Sources.astro)和[提取脚本](../../site/scripts/contracts.mjs)的来源映射一致。保留历史升级说明和当时的标签。
+
+1. 获取目标发行标签，核对下载清单、演示版本和对应产品的首条日志。CLI 与 SDK 使用 CLI 标签，桌面端和 WebUI 使用 UI 标签，镜像版本去掉 UI 前缀。未发布的软件改动仅在仓库文档中维护。
+2. 在包含发布标签的检出目录运行 `npm --prefix site run contracts:update`，审阅差异。检查 CLI 参数、公开方法、JSON 成败示例、HTTP 请求和响应、SSE 事件名及作用域。自动检查不能替代对参数必填条件、授权范围和变更语义的核对。
+3. 运行 `npm --prefix site run contracts:verify`，再做类型检查和构建。CI 用实际标签重建快照。主线来源差异只提示待同步，快照与目标版本不一致会阻止发布。CLI 若有更新但手册尚未对齐，也须先同步再发布。
+4. 构建会检查三条日志、命令覆盖、接口目录、示例结构、站内页面和锚点，另行核对[迁移入口](../../site/scripts/reading-links.mjs)。部署前运行 `npm --prefix web run test:demo`。复查两种主题、窄屏首击、复制原文、搜索直达、旧版书签和四类下载目标。
+
+## 官网周版本
+
+[官网日志](../../site/src/content/docs/changelog/site.md)的最新三级标题是页脚和概览的唯一版本来源。按北京时间上线日期计算 ISO 周年后两位和两位周次，周一换周，同周从 a 递增，例如 `26w52a`。标题后空一行写 `YYYY-MM-DD`，再空一行列出变化。首次上线前按实际日期复核候选编号，不为早期记录补号。
+
+同批功能、修复、样式和实质性文档变更共用一条。仅刷新下载清单、重试、重新部署及开发预览不占编号。官网无需 Git 标签或 GitHub Release。产品日志分别维护 [UI](../../site/src/content/docs/changelog/ui.md) 和 [CLI](../../site/src/content/docs/changelog/cli.md)，旧版单页链接由[更新概览](../../site/src/components/ReleaseOverview.astro)保留跳转。
+
 ## 更新发布版本
 
 1. 首页从[下载清单](../../site/src/download-versions.json)读取 CLI、GUI / WebUI 和 Docker 三个版本。生产构建使用[同步脚本](../../site/scripts/sync-downloads.mjs)的 `--production` 模式。CLI 可独立升级，查询失败时保留已发布版本。UI 以演示代码的 `uiVersion` 为目标，须与更新日志首个 UI 标题一致，Docker 标签取掉 `ui-v` 前缀。首次上线或切换 UI 时，核对 GitHub 公开安装包、脚本、文件大小、上传状态、摘要与同版 `SHA256SUMS`，以及 Docker Hub 的 Linux amd64 和 arm64 镜像。UI 和 Docker 两条发布工作流必须在同一标签对应的提交上成功。任一条件未满足时整站暂缓更新，避免新演示、文章或搜索结果提前上线。首次部署也须验证 CLI。浏览器无需访问版本 API。
 2. [下载与安装](../../site/src/components/landing/Installer.tsx)中的在线命令将脚本和安装目标锁在显示的版本上，同时提供手动下载、校验和离线安装入口。Docker 命令只拉取镜像。首屏的下载入口按系统注明架构，不能可靠识别处理器时由用户在下载区选择。调整发布格式时同步核对各平台的文件名、架构和安装参数，运行 `node --test site/scripts/sync-downloads.test.mjs`。
-3. [演示版本](../../web/src/demo/releases.ts)单独记录实现过的 UI、内置核心和命令行版本。发布新版本时，核对命令和界面变化，同步[快速开始](../../site/src/content/docs/getting-started/)、[使用指南](../../site/src/content/docs/guides/)、[常见问题](../../site/src/content/docs/faq.md)及[更新日志](../../site/src/content/docs/changelog.md)。指南里的版本示例固定，浅色截图使用 `<名称>.png`，配套深色图使用 `<名称>-dark.png`。保留 [原图归档](../assets/screenshots/)。演示状态格式不兼容时递增 `storeKey`。
+3. [演示版本](../../web/src/demo/releases.ts)单独记录实现过的 UI、内置核心和命令行版本。发布新版本时，核对命令和界面变化，同步[快速开始](../../site/src/content/docs/getting-started/)、[使用指南](../../site/src/content/docs/guides/)、[常见问题](../../site/src/content/docs/faq.md)及[更新日志](../../site/src/content/docs/changelog.mdx)。指南里的版本示例固定，浅色截图使用 `<名称>.png`，配套深色图使用 `<名称>-dark.png`。保留 [原图归档](../assets/screenshots/)。演示状态格式不兼容时递增 `storeKey`。
 
 ## 交互演示边界
 

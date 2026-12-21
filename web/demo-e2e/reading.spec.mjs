@@ -265,3 +265,24 @@ test("FAQ categories follow the current set of questions", async ({page}) => {
   await expect(links.first()).toHaveAttribute("data-group","网络与登录");
   await expect(page.locator("#library")).toContainText("返回文档");
 });
+
+test("manual pages reveal the active sidebar link and wrap example code", async ({ page }) => {
+  await page.setViewportSize({width:1366,height:700});
+  await page.goto("/developer/http/");
+  const current = page.locator("#library [aria-current=page]");
+  await expect(current).toHaveText("WebUI HTTP API");
+  await expect(current).toBeInViewport();
+  await expect(page.locator("h1")).toBeInViewport();
+  await page.setViewportSize({width:320,height:740});
+  for (const [path,language,label] of [
+    ["/developer/json/","json","JSON"], ["/developer/sdk/","go","Go"], ["/cli/start/","text","文本"]
+  ]) {
+    await page.goto(path);
+    const block = page.locator('figure:has(pre[data-language="'+language+'"])').first();
+    await expect(block.locator(".title")).toHaveText(label);
+    await expect(block.locator("figcaption")).toHaveCSS("height","44px");
+    await expect(block.getByRole("button",{name:"复制代码"})).toBeVisible();
+    expect(await block.locator("pre").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await noOverflow(page);
+  }
+});

@@ -30,12 +30,20 @@ for (const [width, height] of [[390, 844], [1366, 768], [1920, 1080]]) {
     ]) {
       await select(product);
       if (platform) await select(platform);
+      const log = product === "命令行 CLI" ? "cli" : "ui";
+      const version = (await install.locator(".install-version").innerText()).split("·").pop().trim();
+      const tag = product === "Docker" ? "ui-v" + version : version;
+      await expect(install.locator('.manual a[href^="/changelog/"]')).toHaveAttribute("href",
+        "/changelog/" + log + "/#" + tag.replaceAll(".", ""));
       const layout = await install.evaluate(section => {
         const box = section.getBoundingClientRect();
         const header = document.querySelector(".page > header").getBoundingClientRect();
         const positions = [".products", ".downloads .primary", ".command button"].map(selector =>
           section.querySelector(selector).getBoundingClientRect().top);
         return {
+          left: section.querySelector(".command code > span").getBoundingClientRect().left -
+            section.querySelector(".command").getBoundingClientRect().left,
+          align: getComputedStyle(section.querySelector(".command code")).textAlign,
           codeInset: section.querySelector(".command code > span").getBoundingClientRect().top -
             section.querySelector(".command-heading").getBoundingClientRect().bottom,
           topGap: box.top - header.bottom, bottomGap: innerHeight - box.bottom, positions,
@@ -47,6 +55,9 @@ for (const [width, height] of [[390, 844], [1366, 768], [1920, 1080]]) {
       expect(layout.overflow, product).toBeLessThanOrEqual(1);
       expect(layout.codeInset, product).toBeGreaterThanOrEqual(8);
       expect(layout.codeInset, product).toBeLessThanOrEqual(16);
+      expect(layout.left, product).toBeGreaterThanOrEqual(10);
+      expect(layout.left, product).toBeLessThanOrEqual(18);
+      expect(layout.align, product).toBe("left");
       first ??= layout.positions;
       layout.positions.forEach((y, i) => expect(Math.abs(y - first[i]), product).toBeLessThanOrEqual(1));
     }

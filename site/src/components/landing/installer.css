@@ -54,7 +54,7 @@
     text-align: left; background: var(--surface); border-radius: .875rem; border: 1px solid var(--line);
   }
   & .command code {
-    display: grid; align-content: start; min-height: calc(3lh + 1.5rem); padding: .75rem .875rem;
+    display: grid; align-content: start; text-align: left; min-height: calc(3lh + 1.5rem); padding: .75rem .875rem;
     font-size: .9rem; line-height: 1.6; overflow-wrap: anywhere; user-select: all; white-space: pre-wrap;
   }
   & .command code > span { min-width: 0; }

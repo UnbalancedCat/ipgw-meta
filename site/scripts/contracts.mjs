@@ -38,8 +38,8 @@ function extract() {
   const tree = manual.split('## CLI-TREE-001')[1].split('```text')[1].split('\n\n')[0].trim().split('\n').slice(0,-1);
   const globals = all(manual.split('现代入口接受以下全局参数')[1].split('\n##')[0], /^\| ([^|]+) \|/gm).slice(1);
   const exits = Object.fromEntries(Array.from(manual.split('## CLI-EXIT-001')[1].matchAll(/^\| (\d+) \| (.*?) \|$/gm), m=>[m[1],m[2]]));
-  const sdk = git('grep','-h','-E','^func (\\([a-z]+ \\*[A-Z][A-Za-z]+\\) )?[A-Z]', 'refs/tags/'+cli,'--',':(top,glob)*.go',':!**/*_test.go',':!*_test.go')
-    .split('\n').map(line=>line.split(' {')[0]);
+  const sdk = git('grep','-h','-E','^func (\\(([a-z]+ )?\\*?[A-Z][A-Za-z0-9_]*\\) )?[A-Z]', 'refs/tags/'+cli,'--',':(top,glob)*.go',':!**/*_test.go',':!*_test.go')
+    .split('\n').map(line=>line.split(' {')[0].trimEnd());
   const sample = name => JSON.parse(show(cli,'internal/cli/testdata/'+name+'.golden.json'));
   const status = sample('status-success');
   const json = {schema: status.schema_version, top:Object.keys(status), status:Object.keys(status.data),

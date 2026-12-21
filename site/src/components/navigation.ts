@@ -10,6 +10,18 @@ export function bindReadingNavigation() {
     }
     for (const {link} of sections) link.hidden = link.dataset.group !== id;
   }
+  // Keep the selected page visible without moving the document or stealing focus.
+  const library = document.getElementById('library')!;
+  function revealPage() {
+    const page = library.querySelector<HTMLElement>('a[aria-current="page"]');
+    if (!page || !library.clientHeight) return;
+    const item = page.getBoundingClientRect();
+    const viewport = library.getBoundingClientRect();
+    if (item.bottom > viewport.bottom || item.top < viewport.top)
+      library.scrollTop += item.top - viewport.top - (viewport.height - item.height) / 2;
+  }
+  new ResizeObserver(revealPage).observe(library);
+  revealPage();
   let opened: HTMLButtonElement | undefined;
   let panel: HTMLElement | null = null;
   function dismiss(restore = false) {
@@ -29,8 +41,8 @@ export function bindReadingNavigation() {
       button.setAttribute('aria-expanded', 'true');
       panel = document.getElementById(button.getAttribute('aria-controls')!);
       panel?.setAttribute('data-visible', '');
-      panel?.querySelector<HTMLElement>('a[aria-current],a')?.focus({ preventScroll: true });
       const current = panel?.querySelector<HTMLElement>('a[aria-current]');
+      (current ?? panel?.querySelector('a'))?.focus({ preventScroll: true });
       if (panel && current) panel.scrollTop = current.offsetTop - panel.clientHeight / 2;
     });
   });
