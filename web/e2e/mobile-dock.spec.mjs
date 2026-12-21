@@ -23,6 +23,10 @@ test("touch drag previews a group, cancel restores it, release commits once", as
   expect(initial.every(([, , w, h]) => w >= 44 && h >= 44)).toBe(true);
   await send("touchStart", box.width / 6);
   await expect.poll(pressure).toBeGreaterThan(0.9);
+  const raised = await pill.boundingBox();
+  expect(raised.x).toBeLessThan(box.x - 4);
+  expect(raised.y).toBeLessThan(box.y - 4);
+  expect(raised.y + raised.height).toBeGreaterThan(box.y + box.height + 4);
   await send("touchMove", box.width * 5 / 6);
   await expect(nav.locator(".dock-active")).toHaveText("系统");
   await expect(current).toHaveText("状态");
@@ -42,6 +46,36 @@ test("touch drag previews a group, cancel restores it, release commits once", as
   await expect(page.locator("main")).toContainText("多网卡枚举");
   await buttons.nth(1).tap();
   await expect(page.locator("main")).toContainText("已保存的账号配置");
+});
+
+test("a quick tap lifts the clear lens past the rim without delaying selection", async ({ app, page }) => {
+  await app.start();
+  const dock = page.locator(".apple-liquid-dock");
+  await expect(dock.locator("filter")).toHaveCount(2);
+  const base = () => dock.evaluate(el => getComputedStyle(el, "::before").content);
+  await expect.poll(base).toBe("none");
+  const pill = dock.locator(".apple-liquid-pill");
+  const { height } = await dock.boundingBox();
+  // Sample the short animation in the page, independent of Playwright's polling interval.
+  await pill.evaluate(el => {
+    window.peakHeight = 0;
+    el.addEventListener("transitionrun", function sample(e) {
+      if (e.propertyName !== "scale") return;
+      el.removeEventListener("transitionrun", sample);
+      function measure() {
+        window.peakHeight = Math.max(window.peakHeight, el.getBoundingClientRect().height);
+        if (el.hasAttribute("data-pressed")) requestAnimationFrame(measure);
+      }
+      measure();
+    });
+  });
+  await dock.getByRole("button", { name: "配置" }).tap();
+  await expect(dock.locator('[aria-current="page"]')).toHaveText("配置");
+  await expect.poll(() => page.evaluate(() => window.peakHeight)).toBeGreaterThan(height + 6);
+  await expect(pill).toHaveCSS("scale", "none");
+  await page.emulateMedia({ contrast: "more" });
+  await expect.poll(base).not.toBe("none");
+  await expect(dock.locator(".dock-refraction").first()).toBeHidden();
 });
 
 test("refraction follows the actual frame and reduced motion keeps the lens still", async ({ app, page }) => {
@@ -106,8 +140,33 @@ test("the rim and pressed lens each displace live pixels independently", async (
     const sheet = await page.addStyleTag({ content: selector + " { backdrop-filter: none !important; }" });
     const without = await dock.screenshot();
     await sheet.evaluate(node => node.remove());
-    expect(image.equals(without)).toBe(false);
-    expect(image.equals(await dock.screenshot())).toBe(true);
+    const restored = await dock.screenshot();
+    // The compositor can round an 8-bit channel by one level between
+    // identical frames. Count actual displaced pixels, not PNG byte changes.
+    const frames = [image, without, restored].map(png => png.toString("base64"));
+    const { displaced, drift } = await page.evaluate(async frames => {
+      const [on, off, again] = await Promise.all(frames.map(async data => {
+        const img = new Image();
+        img.src = "data:image/png;base64," + data;
+        await img.decode();
+        const ctx = new OffscreenCanvas(img.width, img.height).getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        return ctx.getImageData(0, 0, img.width, img.height).data;
+      }));
+      if (on.length !== off.length || on.length !== again.length) throw new Error("Dock size changed");
+      let displaced = 0, drift = 0;
+      for (let i = 0; i < on.length; i += 4) {
+        let delta = 0;
+        for (let c = i; c < i + 3; c++) {
+          delta = Math.max(delta, Math.abs(on[c] - off[c]));
+          drift = Math.max(drift, Math.abs(on[c] - again[c]));
+        }
+        if (delta > 8) displaced++;
+      }
+      return { displaced, drift };
+    }, frames);
+    expect(displaced).toBeGreaterThan(100);
+    expect(drift).toBeLessThanOrEqual(1);
   };
   await compare(".apple-liquid-dock > .dock-refraction");
   const { x, y } = await dock.boundingBox();

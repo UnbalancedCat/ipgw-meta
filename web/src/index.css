@@ -151,13 +151,12 @@ input[type="number"] {
   );
 }
 
-/* Floating navigation. Composite the live rim before the diffused centre.
-   Keeping both outside the track lets the pressed lens sample the icons. */
+/* Two separate lenses. Only the moving one grows beyond the outer rim. */
 .apple-liquid-dock {
   --tint: 255 255 255;
   --edge: rgb(255 255 255 / .96);
   --shade: rgb(17 32 56 / .19);
-  --selection: rgb(40 58 84 / .09);
+  --selection: rgb(40 58 84 / .055);
   --selected: #0054bd;
   position: relative;
   padding: 6px;
@@ -171,13 +170,12 @@ input[type="number"] {
   --tint: 25 26 30;
   --edge: rgb(255 255 255 / .56);
   --shade: rgb(0 0 0 / .52);
-  --selection: rgb(255 255 255 / .115);
+  --selection: rgb(255 255 255 / .075);
   --selected: #85c5ff;
   color: #fafafa;
 }
 
 .apple-liquid-dock::before,
-.apple-liquid-dock::after,
 .dock-refraction,
 .apple-liquid-pill::before,
 .apple-liquid-pill::after {
@@ -200,25 +198,10 @@ input[type="number"] {
     backdrop-filter: blur(14px) saturate(160%);
   }
 
+  /* Let the live page show through the SVG displacement map without
+     tinting or diffusing the centre of the glass. */
   .apple-liquid-dock:where(:has(> svg))::before {
-    background: rgb(var(--tint) / .18);
-    -webkit-backdrop-filter: blur(1.4px) saturate(135%);
-    backdrop-filter: blur(1.4px) saturate(135%);
-  }
-
-  /* Fade the blur over the curved shoulders instead of blurring away
-     the refraction. The three masks meet along the two end-cap diameters. */
-  .apple-liquid-dock:where(:has(> svg))::after {
-    content: "";
-    background: rgb(var(--tint) / .47);
-    -webkit-backdrop-filter: blur(8px) saturate(120%);
-    backdrop-filter: blur(8px) saturate(120%);
-    mask:
-      radial-gradient(circle at right, black 21px, transparent 31px) left / 32px 100%,
-      radial-gradient(circle at left, black 21px, transparent 31px) right / 32px 100%,
-      linear-gradient(transparent 1px, black 11px calc(100% - 11px), transparent calc(100% - 1px))
-        center / calc(100% - 64px) 100%;
-    mask-repeat: no-repeat;
+    content: none;
   }
 }
 
@@ -270,9 +253,8 @@ input[type="number"] {
   transition: opacity 160ms ease-out;
 }
 .apple-liquid-pill::before {
-  background: radial-gradient(ellipse 72% 36% at 35% 0, var(--edge), transparent),
-    linear-gradient(125deg, #fff2, transparent 45%, #7fbaff12);
-  box-shadow: 0 6px 18px -3px var(--shade), inset 0 -3px 6px #2753861f;
+  background: radial-gradient(ellipse 68% 20% at 35% 0, var(--edge), transparent);
+  box-shadow: 0 7px 19px -3px var(--shade), inset 0 -3px 6px #2753861f;
 }
 .apple-liquid-pill::after {
   padding: 1.5px;
@@ -284,19 +266,24 @@ input[type="number"] {
 .apple-liquid-pill[data-pressed]::after { opacity: 1; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .apple-liquid-pill { transition: scale 260ms cubic-bezier(.2, 1.5, .46, 1), background-color 140ms; }
-  .apple-liquid-pill[data-pressed] { scale: 1.19; }
+  .apple-liquid-pill { transition: scale 240ms cubic-bezier(.22, 1.25, .46, 1), background-color 140ms; }
+  /* 84 × 52 → 109 × 76. The 64px dock and the button hit areas stay fixed. */
+  .apple-liquid-pill[data-pressed] {
+    scale: 1.3 1.46;
+    transition-duration: 155ms, 80ms;
+  }
   .dock-track button > span:first-child { transition: scale 160ms ease-out; }
   .apple-liquid-pill[data-pressed] ~ .dock-active > span:first-child { scale: 1.1; }
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   .apple-liquid-dock::before {
+    content: "";
     background: var(--card);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  .dock-refraction, .apple-liquid-dock::after, .apple-liquid-pill::before,
+  .dock-refraction, .apple-liquid-pill::before,
   .apple-liquid-pill::after, .dock-track::before { display: none; }
   .dock-track .dock-active { outline: 2px solid currentColor; outline-offset: -2px; }
 }

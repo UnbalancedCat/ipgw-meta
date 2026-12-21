@@ -100,7 +100,7 @@ body:has(.demo-rule-dialog) .ip-sheet,
   position: fixed;
   z-index: 20;
   inset: auto 0 0;
-  height: calc(var(--home-height) + 3.5rem);
+  height: var(--home-height);
   pointer-events: none;
   background: linear-gradient(transparent 40%, color-mix(in srgb, var(--background) 88%, transparent));
 }

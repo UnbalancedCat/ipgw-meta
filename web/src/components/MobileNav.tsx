@@ -148,6 +148,10 @@ export function MobileBottomDock({
     preview: number;
   } | null>(null);
   const [preview, setPreview] = useState<number | null>(null);
+  // A tap can end before the first frame. Keep only the optical effect
+  // alive for the rise, without delaying navigation or pointer release.
+  const [lifting, setLifting] = useState(false);
+  const liftTimer = useRef<number>(undefined);
   const highlightedIdx = preview ?? activeIdx;
 
   useLayoutEffect(() => {
@@ -157,12 +161,15 @@ export function MobileBottomDock({
   useEffect(() => {
     const cancel = () => {
       clearTimeout(gesture.current?.timer);
+      clearTimeout(liftTimer.current);
+      setLifting(false);
       gesture.current = null;
       setPreview(null);
     };
     window.addEventListener("blur", cancel);
     return () => {
       window.removeEventListener("blur", cancel);
+      clearTimeout(liftTimer.current);
       clearTimeout(gesture.current?.timer);
     };
   }, []);
@@ -191,6 +198,9 @@ export function MobileBottomDock({
     const slot = width / count;
     const idx = clamp(Math.floor((start - left) / slot));
     track.setPointerCapture(e.pointerId);
+    clearTimeout(liftTimer.current);
+    setLifting(true);
+    liftTimer.current = window.setTimeout(() => setLifting(false), 170);
     gesture.current = {
       id: e.pointerId, start, left, slot, dragging: false, preview: idx,
       timer: window.setTimeout(() => {
@@ -216,7 +226,10 @@ export function MobileBottomDock({
     clearTimeout(g.timer);
     gesture.current = null;
     setPreview(null);
-    if (!cancelled) {
+    if (cancelled) {
+      clearTimeout(liftTimer.current);
+      setLifting(false);
+    } else {
       const index = clamp(Math.floor((e.clientX - g.left) / g.slot));
       onSelectGroup(MOBILE_NAV_GROUPS[index].key);
     }
@@ -248,7 +261,7 @@ export function MobileBottomDock({
           <div
             ref={pill}
             aria-hidden="true"
-            data-pressed={preview !== null || undefined}
+            data-pressed={preview !== null || lifting || undefined}
             className="apple-liquid-pill pointer-events-none absolute inset-y-0 left-0 w-1/3 rounded-full"
           >
             {/* A shallow bevel avoids duplicating the label under the moving rim. */}
