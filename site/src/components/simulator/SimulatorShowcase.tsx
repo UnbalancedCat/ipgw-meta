@@ -138,7 +138,20 @@ export function SimulatorShowcase({ documentTab, dismiss }: {
     // Safe-area changes also resize the host's content box without a rotation.
     const observer = new ResizeObserver(syncPhone);
     observer.observe(stage.current);
-    return () => observer.disconnect();
+    // The exit button overlays the app, which can use a different theme.
+    const host = stage.current;
+    const root = phone.current?.contentDocument?.documentElement;
+    const syncScheme = () => {
+      if (root) host.style.setProperty("--phone-scheme", getComputedStyle(root).colorScheme);
+    };
+    const themeObserver = new MutationObserver(syncScheme);
+    if (root) themeObserver.observe(root, { attributes: true, attributeFilter: ["class"] });
+    syncScheme();
+    return () => {
+      observer.disconnect();
+      themeObserver.disconnect();
+      host.style.removeProperty("--phone-scheme");
+    };
   }, [flat, immersive, syncPhone, stage]);
   const paused = !!dismiss && !expanded;
   const [pendingScene, setPendingScene] = useState<string>();

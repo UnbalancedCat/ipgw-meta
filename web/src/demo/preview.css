@@ -96,6 +96,24 @@ body:has(.demo-rule-dialog) .ip-sheet,
   --home-height: 8.75vw;
 }
 .phone-preview .safe-top-bar { padding-top: var(--status-height); }
+/* A transformed iframe can drop the backdrop mask. End the filtered
+   area near the top of the glyphs and fade through the rest of the row. */
+.phone-preview .safe-top-bar::before {
+  bottom: 36px;
+  mask-image: none;
+}
+.phone-preview .harmony-topbar-bg {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  mask-image: none;
+  background: linear-gradient(to top,
+    transparent 22px,
+    color-mix(in srgb, var(--background) 18%, transparent) 35px,
+    color-mix(in srgb, var(--background) 82%, transparent) 54px,
+    var(--background) 72px,
+    color-mix(in srgb, var(--background) 48%, transparent)
+  );
+}
 .phone-preview main {
   padding-top: calc(var(--status-height) + 4.25rem);
   padding-bottom: calc(var(--home-height) + 5.5rem);

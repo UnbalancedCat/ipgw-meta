@@ -203,12 +203,14 @@ html:has(.ipgw-landing .simulator[data-expanded="true"]) {
     }
     & .scenes, & .demo-tools::before, & .demo-tools > :not(.immersive-toggle) { display: none; }
     & .demo-bar .demo-tools .immersive-toggle {
-      position: relative; flex: 1; color: var(--ink); background: none;
+      position: relative; flex: 1; background: none;
+      color-scheme: var(--phone-scheme, normal);
+      color: CanvasText;
       /* Keep the 44px target stationary around the 40px glass face. */
       &::before {
         content: ""; position: absolute; inset: 2px; border-radius: 50%;
         background: linear-gradient(145deg, #fff2, #ffffff04 58%, #ffffff12),
-          color-mix(in srgb, var(--ink) 6%, transparent);
+          color-mix(in srgb, currentColor 6%, transparent);
         backdrop-filter: blur(4px) saturate(155%);
         box-shadow: inset 0 1px 1px #ffffff59, inset 0 0 0 1px #ffffff24,
           inset 0 -1px 2px #09153320, 0 1px 5px #09153314;
@@ -219,7 +221,7 @@ html:has(.ipgw-landing .simulator[data-expanded="true"]) {
         &:active::before, &:active svg { scale: .9; transition-duration: .08s; }
       }
       @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-        &::before { background: var(--paper); border: 1px solid currentColor; }
+        &::before { background: Canvas; border: 1px solid currentColor; }
       }
     }
   }

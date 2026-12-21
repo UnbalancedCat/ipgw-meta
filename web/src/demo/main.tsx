@@ -18,7 +18,7 @@ const scenes = ["overview", "account", "sessions", "reconnect", "network"] as co
 
 function Demo() {
   const model = useApplication();
-  const { auth, notify, setTheme, selectTab, tab, selectedProfile, profileLoad } = model;
+  const { auth, notify, setTheme, selectTab, selectedProfile, profileLoad } = model;
 
   useLayoutEffect(() => {
     // The published app uses native dialogs and portals. Only allow free text in
@@ -103,8 +103,9 @@ function Demo() {
   }, [selectedProfile, selectTab, setTheme, model.isMainMiniMode]);
 
   useEffect(() => {
-    if (auth?.authenticated && profileLoad === "ready") send({ type: "ipgw-demo:ready", tab });
-  }, [auth?.authenticated, profileLoad, tab]);
+    // The host replies with its theme. Navigation must not reset a local choice.
+    if (auth?.authenticated && profileLoad === "ready") send({ type: "ipgw-demo:ready" });
+  }, [auth?.authenticated, profileLoad]);
 
   // The website hosts the app in a separate document. Let the app consume
   // Escape for its own overlays before passing it to the outer full-screen UI.

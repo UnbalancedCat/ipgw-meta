@@ -83,6 +83,44 @@ test.describe("handset fullscreen", () => {
     await expect(button(frame, "关于")).toHaveAttribute("aria-current", "page");
   });
 
+  test("manual light mode survives auto dark rendering and navigation in a dark host", async ({ page, site }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.evaluate(() => document.documentElement.dataset.theme = "dark");
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setAutoDarkModeOverride", { enabled: true });
+    const frame = phone(page);
+    const root = frame.locator("html");
+    await button(page, "全屏体验").tap();
+    await button(page, "沉浸全屏").tap();
+    const exit = button(page, "退出沉浸全屏");
+    await button(frame, "系统").tap();
+    await expect(root).toHaveClass(/dark/);
+    await button(frame, "浅色").tap();
+    await expect(root).toHaveCSS("color-scheme", /only.*light|light.*only/);
+    await expect(exit).toHaveCSS("color", "rgb(0, 0, 0)");
+    // Automatic darkening operates after style resolution. Sample the actual
+    // app background in the empty area above the titles.
+    const image = await page.screenshot({ clip: { x: 80, y: 8, width: 4, height: 4 }, scale: "css" });
+    const brightness = await page.evaluate(async data => {
+      const img = new Image();
+      img.src = "data:image/png;base64," + data;
+      await img.decode();
+      const ctx = new OffscreenCanvas(4, 4).getContext("2d");
+      ctx.drawImage(img, 0, 0);
+      return ctx.getImageData(2, 2, 1, 1).data[1];
+    }, image.toString("base64"));
+    expect(brightness).toBeGreaterThan(235);
+    await button(frame, "状态").tap();
+    await expect(frame.locator("main")).toContainText("校园网连接状态");
+    await button(frame, "系统").tap();
+    await expect(button(frame, "浅色")).toHaveClass(/bg-card/);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await button(frame, "跟随系统").tap();
+    await expect(root).toHaveClass(/dark/);
+    await expect(exit).toHaveCSS("color", "rgb(255, 255, 255)");
+    await exit.tap();
+  });
+
   test("the host accounts for the notch and gesture area exactly once", async ({ page, site }) => {
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Emulation.setSafeAreaInsetsOverride", {
