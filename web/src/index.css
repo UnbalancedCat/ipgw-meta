@@ -116,6 +116,8 @@ input[type="number"] {
 
 /* Immersive Progressive-Blur Top Bar (sheer translucent top -> smooth invisible fade below title) */
 .harmony-topbar-bg {
+  position: absolute;
+  inset: 0 0 -2.25rem;
   background: linear-gradient(
     to bottom,
     rgba(248, 250, 252, 0.58) 0%,
@@ -123,8 +125,8 @@ input[type="number"] {
     rgba(248, 250, 252, 0.14) 84%,
     rgba(248, 250, 252, 0) 100%
   );
-  -webkit-backdrop-filter: blur(18px) saturate(190%);
-  backdrop-filter: blur(18px) saturate(190%);
+  -webkit-backdrop-filter: blur(4px) saturate(150%);
+  backdrop-filter: blur(4px) saturate(150%);
   -webkit-mask-image: linear-gradient(
     to bottom,
     #000 0%,
@@ -151,49 +153,89 @@ input[type="number"] {
   );
 }
 
-.safe-top-bar, .apple-liquid-dock {
+.apple-liquid-dock {
   --selected: #004da9;
   --selection: rgb(0 92 189 / .105);
 }
-.dark :is(.safe-top-bar, .apple-liquid-dock) {
+.dark .apple-liquid-dock {
   --selected: #9bd1ff;
   --selection: rgb(104 185 255 / .17);
 }
 
-/* Size the tabs by their labels. Selection changes only paint, never width. */
+/* Keep the original large-title hierarchy and shared text baseline. */
 .mobile-tabs {
-  margin-inline: auto;
-  max-width: 32rem;
-  padding-inline: .75rem;
-  gap: .25rem;
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 56px;
+  overflow-x: auto;
+  pointer-events: auto;
+  padding-inline: 6px;
   scrollbar-width: none;
-}
-.mobile-tabs button {
-  flex: 1 0 auto;
-  min-width: 44px;
-  height: 44px;
-  padding-inline: .65rem;
-  font-weight: 600;
-  color: color-mix(in srgb, var(--foreground) 75%, var(--background));
-  border-radius: 999px;
   -webkit-tap-highlight-color: transparent;
 }
-.mobile-tabs button::before {
+.mobile-tabs button {
+  position: relative;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  flex: none;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 10px 8px;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1;
+  color: color-mix(in srgb, var(--muted-foreground) 85%, var(--foreground));
+  border-radius: 999px;
+}
+.mobile-tabs button > span { position: relative; transform-origin: left bottom; }
+.title-update {
+  position: absolute;
+  top: -2px;
+  right: -8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-amber-500);
+}
+.mobile-tabs button[aria-current] {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -.025em;
+  color: var(--foreground);
+}
+.mobile-tabs button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.title-lens {
+  transform-origin: left center;
+  position: absolute;
+  pointer-events: none;
+  top: 7px;
+  left: 0;
+  width: 0;
+  height: 44px;
+  border-radius: 999px;
+  box-shadow: 0 3px 9px -3px #182c4b30;
+}
+.title-lens::after {
   content: "";
   position: absolute;
-  inset: 2px 0;
+  inset: 0;
   border-radius: inherit;
+  background: linear-gradient(150deg, #ffffff65, transparent 48%, #92b6e720);
+  box-shadow: inset 0 1px 1px #fffe, inset 0 -1px 1px #fff8, inset 0 0 0 1px #6585ab24;
 }
-.mobile-tabs button[aria-current] { color: var(--selected); }
-.mobile-tabs button[aria-current]::before {
-  background: linear-gradient(var(--selection), var(--selection)), color-mix(in srgb, var(--card) 80%, transparent);
-  box-shadow: inset 0 1px 1px #fff6, inset 0 0 0 1px var(--selection), 0 2px 6px #0f244610;
+.dark .title-lens::after {
+  background: linear-gradient(150deg, #ffffff24, #ffffff09 54%, #92b6e715);
+  box-shadow: inset 0 1px 1px #ffffff70, inset 0 -1px 1px #ffffff26;
 }
-.mobile-tabs button:active::before { background: var(--selection); }
-.mobile-tabs button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 @media (prefers-reduced-motion: no-preference) {
-  .mobile-tabs button, .mobile-tabs button::before { transition: color 160ms, box-shadow 160ms, scale 160ms; }
-  .mobile-tabs button:active::before { scale: .95; }
+  .mobile-tabs button { transition: color 160ms; }
+  .title-lens { transition: scale 170ms ease-out; }
+  .mobile-tabs:active .title-lens { scale: 1.05 1.12; }
 }
 
 /* Two separate lenses. Only the moving one grows beyond the outer rim. */
@@ -202,6 +244,7 @@ input[type="number"] {
   --edge: rgb(255 255 255 / .96);
   --shade: rgb(17 32 56 / .19);
   position: relative;
+  border-radius: 999px;
   padding: 6px;
   color: #17202c;
   -webkit-touch-callout: none;
@@ -234,9 +277,9 @@ input[type="number"] {
 
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .apple-liquid-dock::before {
-    background: rgb(var(--tint) / .62);
-    -webkit-backdrop-filter: blur(14px) saturate(160%);
-    backdrop-filter: blur(14px) saturate(160%);
+    background: rgb(var(--tint) / .44);
+    -webkit-backdrop-filter: blur(3px) saturate(145%);
+    backdrop-filter: blur(3px) saturate(145%);
   }
 
   /* Frost the symbols' backdrop after refraction. Leave the outer bevel
@@ -250,14 +293,21 @@ input[type="number"] {
     inset: 0;
     border-radius: inherit;
     pointer-events: none;
-    background: rgb(var(--tint) / .72);
-    -webkit-backdrop-filter: blur(7px) saturate(145%);
-    backdrop-filter: blur(7px) saturate(145%);
-    mask-image: linear-gradient(transparent, #000 17%, #000 84%, transparent);
+    background: rgb(var(--tint) / .36);
+    -webkit-backdrop-filter: blur(2px) saturate(145%);
+    backdrop-filter: blur(2px) saturate(145%);
+    mask-image: linear-gradient(transparent 4%, #000 24%, #000 79%, transparent 96%);
   }
 }
 
-.dock-track { z-index: 1; }
+.dock-track {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  touch-action: none;
+  user-select: none;
+}
 .dock-track::before {
   content: "";
   position: absolute;
@@ -284,11 +334,20 @@ input[type="number"] {
 .dock-track .dock-active { color: var(--selected); font-weight: 650; }
 .dock-active svg { stroke-width: 2.35; }
 /* Keep labels readable even when the lens straddles two icons. */
-.dock-track .text-meta { z-index: 3; }
+.dock-track .text-meta {
+  z-index: 3;
+  text-shadow: 0 0 3px rgb(var(--tint)), 0 1px 2px rgb(var(--tint) / .85);
+}
+.dock-track button svg { filter: drop-shadow(0 0 2px rgb(var(--tint) / .8)); }
 
 /* A quiet selection at rest. During a press the lens rises above the
    symbols, so the rim bends them only as it passes over them. */
 .apple-liquid-pill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(100% / 3);
+  pointer-events: none;
+  border-radius: 999px;
   background: var(--selection);
   transition: background-color 140ms ease-out;
 }
@@ -336,18 +395,29 @@ input[type="number"] {
     backdrop-filter: none;
   }
   .mobile-tabs button[aria-current] { outline: 2px solid currentColor; outline-offset: -2px; }
-  .dock-refraction, .apple-liquid-dock::after, .apple-liquid-pill::before,
+  .title-lens, .dock-refraction, .apple-liquid-dock::after, .apple-liquid-pill::before,
   .apple-liquid-pill::after, .dock-track::before { display: none; }
   .dock-track .dock-active { outline: 2px solid currentColor; outline-offset: -2px; }
 }
 
 .safe-top-bar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 30;
+  pointer-events: none;
   padding-top: env(safe-area-inset-top, 0px);
 }
 
 .safe-bottom-dock {
-  bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  position: fixed;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 40;
+  width: min(100% - 2rem, 264px);
+  transition: bottom 200ms;
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
 }
+.safe-bottom-dock[data-raised] { bottom: max(28px, env(safe-area-inset-bottom, 0px)); }
 
 .safe-bottom-sheet {
   padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
