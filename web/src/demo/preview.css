@@ -67,14 +67,13 @@ body:has(.demo-rule-dialog) .ip-sheet,
 /* In immersive mode the frame paints under the camera. The host passes the
    clearance to the title and initial content, keeping the backdrop continuous. */
 .phone-flat .safe-top-bar { padding-top: var(--phone-top, 0px); }
-/* Match the host's gutter. The title row sizes the text and gaps from
-   the space left after reserving the exit control. */
+/* Stop the scrollable strip at the left edge of the host's 44px target.
+   The title strip supplies its own padding and fades at both ends. */
 .phone-immersive {
-  --title-gutter: clamp(8px, (100vw - 288px) / 4, 16px);
-  --exit-space: calc(48px + var(--title-gutter));
+  --exit-space: calc(42px + clamp(8px, (100vw - 288px) / 4, 16px));
 }
 .phone-immersive .safe-top-bar { padding-right: var(--exit-space); }
-.phone-immersive .mobile-titles { padding-inline: var(--title-gutter) 0; }
+.phone-immersive .mobile-titles { gap: 12px; }
 .phone-immersive .demo-qr { top: var(--phone-top); padding-inline: var(--exit-space); }
 .phone-flat .safe-bottom-dock {
   /* Leave the centers of both reconnect switches outside the hit area. */
@@ -97,26 +96,6 @@ body:has(.demo-rule-dialog) .ip-sheet,
   --home-height: 8.75vw;
 }
 .phone-preview .safe-top-bar { padding-top: var(--status-height); }
-/* Scaled iframes can lose backdrop masks. End the blur 6px inside the
-   title row, under the opaque stop of the extended gradient. */
-.phone-preview .safe-top-bar::before {
-  bottom: 6px;
-  mask-image: none;
-  -webkit-backdrop-filter: blur(7px) saturate(135%);
-  backdrop-filter: blur(7px) saturate(135%);
-}
-.phone-preview .safe-top-bar .harmony-topbar-bg {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  mask-image: none;
-  background: linear-gradient(
-    color-mix(in srgb, var(--background) 46%, transparent) calc(100% - 78px),
-    var(--background) calc(100% - 42px),
-    color-mix(in srgb, var(--background) 84%, transparent) calc(100% - 34px),
-    color-mix(in srgb, var(--background) 18%, transparent) calc(100% - 16px),
-    transparent calc(100% - 6px)
-  );
-}
 .phone-preview main {
   padding-top: calc(var(--status-height) + 4.25rem);
   padding-bottom: calc(var(--home-height) + 5.5rem);
