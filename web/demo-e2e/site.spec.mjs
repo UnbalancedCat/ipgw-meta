@@ -129,12 +129,17 @@ test.describe("handset fullscreen", () => {
     const frame = phone(page);
     const header = frame.locator(".safe-top-bar");
     const dock = frame.locator(".apple-liquid-dock");
+    // Chromium on Linux rejects native window resizes in fullscreen.
+    // Change the emulated phone viewport while keeping fullscreen active.
+    const resizePhone = width => cdp.send("Emulation.setDeviceMetricsOverride", {
+      width, height: 650, deviceScaleFactor: 1, mobile: true,
+    });
     const checkInsets = async (top = 0) => {
       await expect(header).toHaveCSS("padding-top", top + "px");
       await expect(frame.locator("main")).toHaveCSS("padding-top", (top + 68) + "px");
       await expect(frame.locator("main")).toHaveCSS("scroll-padding-bottom", "92px");
       const box = await dock.boundingBox();
-      expect(page.viewportSize().height - box.y - box.height).toBeCloseTo(34 + 16, 0);
+      expect(await page.evaluate(() => innerHeight) - box.y - box.height).toBeCloseTo(34 + 16, 0);
     };
     await button(page, "全屏体验").tap();
     await expect(page.locator(".simulator[data-flat]")).toBeVisible();
@@ -145,7 +150,7 @@ test.describe("handset fullscreen", () => {
     await checkInsets(47);
     expect((await header.boundingBox()).y).toBe(0);
     expect((await exit.boundingBox()).y).toBe(57);
-    await page.setViewportSize({ width: 320, height: 650 });
+    await resizePhone(320);
     await button(frame, "套餐与账单").tap();
     const title = button(frame, "套餐与账单");
     await expect(title).toHaveCSS("font-size", "28px");
@@ -156,7 +161,7 @@ test.describe("handset fullscreen", () => {
     await button(frame, "自动重连").tap();
     const row = frame.locator(".mobile-titles");
     for (const width of [320, 344, 364, 390]) {
-      await page.setViewportSize({ width, height: 650 });
+      await resizePhone(width);
       await expect(frame.locator("html")).toHaveCSS("width", width + "px");
       await expect(button(frame, "自动重连")).toHaveCSS("font-size", "28px");
       await expect(button(frame, "账号配置")).toHaveCSS("font-size", "22px");

@@ -68,6 +68,35 @@ test("a short viewport can scroll through the entire installation command and li
   expect(await install.evaluate(section => section.scrollWidth - section.clientWidth)).toBeLessThanOrEqual(1);
 });
 
+test("installer waits for platform detection before accepting a command", async ({ page, baseURL }) => {
+  let release;
+  const waiting = new Promise(resolve => { release = resolve; });
+  await page.route("**/*", async route => {
+    const request = route.request();
+    if (new URL(request.url()).origin !== baseURL) return route.abort();
+    if (request.resourceType() === "script") await waiting;
+    return route.continue();
+  });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", { value: "X11 Linux x86_64" });
+    Object.defineProperty(navigator, "clipboard", { value: {
+      writeText: async () => { throw new Error("denied"); },
+    } });
+  });
+  const install = page.locator("#install");
+  const copy = install.locator(".command-copy");
+  try {
+    await page.goto("/#install", { waitUntil: "commit" });
+    await expect(copy).toBeDisabled();
+    await expect(install.locator(".products button:enabled, .platforms button:enabled")).toHaveCount(0);
+  } finally { release(); }
+  await copy.click();
+  await expect(install.locator('.platforms [aria-pressed="true"]')).toHaveText("Linux x64");
+  await expect(copy).toHaveText("请手动复制");
+  await expect(install.locator(".command code")).toBeVisible();
+  await expect(install.locator(".command code")).toContainText("install-ui.sh");
+});
+
 test("installation actions copy the full command, reveal it on request and reset on a platform change", async ({page,baseURL}) => {
   await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{
     writeText:async value=>{ window.copied=value; }

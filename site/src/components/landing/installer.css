@@ -10,6 +10,7 @@
 
 .ipgw-landing .installer {
   text-align: center;
+  & button:disabled { cursor: progress; opacity: .6; }
   & button {
     display: inline-flex; justify-content: center; align-items: center; gap: .35rem;
     font: inherit; padding: 0; color: var(--copy); background: transparent; border: 0;

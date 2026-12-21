@@ -51,7 +51,7 @@ function commandTokens(value: string) {
   });
 }
 
-function Command({ value, title }: { value: string; title: string }) {
+function Command({ value, title, ready }: { value: string; title: string; ready: boolean }) {
   const id = useId();
   const [expanded, setExpanded] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -71,11 +71,11 @@ function Command({ value, title }: { value: string; title: string }) {
   }, [feedback]);
   return <div className="command">
     <div className="command-actions">
-      <button type="button" className="command-copy" onClick={copy} data-copied={feedback === '已复制'}>
+      <button type="button" disabled={!ready} className="command-copy" onClick={copy} data-copied={feedback === '已复制'}>
         {feedback === '已复制' ? <Check size={16}/> : <Copy size={16}/>}
         <span aria-live="polite">{feedback || title}</span>
       </button>
-      <button type="button" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}>
+      <button type="button" disabled={!ready} aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}>
         {expanded ? '收起命令' : '查看命令'}<ChevronDown size={15} aria-hidden="true"/>
       </button>
     </div>
@@ -87,7 +87,11 @@ function Command({ value, title }: { value: string; title: string }) {
 
 export default function Installer() {
   const [product, choose] = useState(products[0]);
-  const [platform, setPlatform] = useState(0);
+  // The static fallback can paint before the browser's platform is known.
+  // Do not accept a click that the first platform selection would undo.
+  const [selected, setPlatform] = useState<number>();
+  const ready = selected !== undefined;
+  const platform = selected ?? 0;
   useEffect(() => {
     const desktop = () => { choose(products[0]); setPlatform(desktopPlatform() ?? 0); };
     desktop();
@@ -104,7 +108,7 @@ export default function Installer() {
     <div className="products" role="group" aria-label="安装目标">
       <span className="product-indicator" aria-hidden="true" style={{ transform: `translateX(${products.indexOf(product) * 100}%)` }}/>
       {products.map(item =>
-        <button type="button" key={item.name} aria-pressed={item === product} onClick={() => {
+        <button type="button" disabled={!ready} key={item.name} aria-pressed={item === product} onClick={() => {
           choose(item);
           if (item.platforms.length && !item.platforms.includes(platform)) {
             setPlatform(item.platforms.find(i => platforms[i][0] === os) ?? item.platforms[0]);
@@ -114,7 +118,7 @@ export default function Installer() {
     <div className="install-body">
       {docker ? <p className="platforms">支持 Linux x64 和 ARM64</p> :
         <div key={product.binary} className="platforms" role="group" aria-label="系统与架构">
-          {product.platforms.map(i => <button type="button" key={i} aria-pressed={i === platform}
+          {product.platforms.map(i => <button type="button" disabled={!ready} key={i} aria-pressed={i === platform}
             onClick={() => setPlatform(i)}>{platforms[i][0]} <span>{platforms[i][1]}</span></button>)}
         </div>}
       <div key={selection + "-downloads"} className="downloads">
@@ -124,7 +128,7 @@ export default function Installer() {
         {product.note ?? desktopNotes[os]}
         {!docker && <a href={guide}>安装指南<ArrowUpRight size={15}/></a>}
       </p>
-      <Command key={selection + "-command"} value={command}
+      <Command key={selection + "-command"} value={command} ready={ready}
         title={docker ? '复制拉取命令' : windows ? '复制 PowerShell 安装命令' : '复制 Bash 安装命令'}/>
       <div key={selection + "-links"} className="manual">
         {docker && <span className="docker-hint">仅拉取镜像，不启动容器</span>}
