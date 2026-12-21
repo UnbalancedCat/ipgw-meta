@@ -80,10 +80,9 @@ export function MobileTopBar({
 
   return (
     <header className="safe-top-bar fixed top-0 left-0 right-0 z-30 pointer-events-none">
-      {/* Extended progressive-blur immersive backdrop: stays solid behind title text, fades smoothly lower down */}
       <div className="harmony-topbar-bg absolute inset-0 -bottom-9 pointer-events-none" />
 
-      <div ref={rowRef} className="relative z-10 pointer-events-auto flex h-[56px] items-end gap-5 px-4 pb-3 overflow-x-auto">
+      <div ref={rowRef} className="mobile-titles relative z-10 pointer-events-auto flex h-[56px] items-center gap-4 px-4 pt-2 overflow-x-auto">
         {activeGroup.tabs.map((item) => {
           const active = item.key === activeTab;
           return (
@@ -93,15 +92,11 @@ export function MobileTopBar({
               type="button"
               aria-current={active ? "page" : undefined}
               onClick={() => onSelectTab(item.key)}
-              className={`relative inline-flex items-end shrink-0 whitespace-nowrap leading-none transition-all duration-200 cursor-pointer select-none ${
-                active
-                  ? "text-[26px] font-bold tracking-tight text-foreground"
-                  : "text-[18px] font-medium text-muted-foreground/80 hover:text-foreground"
-              }`}
+              className="relative inline-flex h-11 items-center shrink-0 whitespace-nowrap leading-none cursor-pointer select-none"
             >
               <span>{item.label}</span>
               {item.key === "about" && hasUpdate && (
-                <span className="pointer-events-none absolute -top-0.5 -right-2 h-1.5 w-1.5 rounded-full bg-amber-500" />
+                <span className="pointer-events-none absolute top-2 -right-2 h-1.5 w-1.5 rounded-full bg-amber-500" />
               )}
             </button>
           );
