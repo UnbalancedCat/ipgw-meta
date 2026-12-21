@@ -24,8 +24,8 @@
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/ui-v0.2.1-beta/overview-dark.png">
-  <img src="docs/assets/screenshots/ui-v0.2.1-beta/overview.png" width="100%" alt="IPGW-Meta 桌面首页，查看校园网在线状态、流量、余额和两张网卡的自动重连规则">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/ui-v0.2.2-beta/overview-dark.png">
+  <img src="docs/assets/screenshots/ui-v0.2.2-beta/overview.png" width="100%" alt="IPGW-Meta 桌面首页，查看校园网在线状态、流量、余额和两张网卡的自动重连规则">
 </picture>
 
 <p align="center"><sub>桌面客户端 · 所有截图均使用虚构的账号、网络和账单数据</sub></p>
@@ -39,7 +39,7 @@
 | 在终端、SSH 或脚本里登录和保活 | CLI `ipgw-meta` | [命令参考](docs/reference/cli.md) · [离线安装](docs/operations/offline-install.md) |
 | 在自己的 Go 程序里查询状态或接入认证 | Go SDK | [接口与示例](docs/reference/go-sdk.md) |
 
-本文和截图对应 **CLI / SDK v1.9.5** 和 **GUI / WebUI ui-v0.2.1-beta**。安装前请在[发布列表](https://github.com/UnbalancedCat/ipgw-meta/releases)核对已发布的版本与平台。桌面端和 WebUI 使用 `ui-v*` 标签，CLI 和 SDK 使用 `v*` 标签。
+本文和截图对应 **CLI / SDK v1.9.5** 和 **GUI / WebUI ui-v0.2.2-beta**。安装前请在[发布列表](https://github.com/UnbalancedCat/ipgw-meta/releases)核对已发布的版本与平台。桌面端和 WebUI 使用 `ui-v*` 标签，CLI 和 SDK 使用 `v*` 标签。
 
 ## 快速安装
 
@@ -73,7 +73,7 @@ curl -fsSL https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/instal
 curl -fsSL https://github.com/UnbalancedCat/ipgw-meta/releases/latest/download/install.sh | bash -s -- --install-root "$HOME/.local/share/ipgw-meta" --bin-dir "$HOME/.local/bin"
 ```
 
-若终端找不到 `ipgw-meta`，确认 `$HOME/.local/bin` 已加入 `PATH`。升级、卸载和旧版恢复见 [CLI 安装手册](docs/operations/offline-install.md) 与 [GUI / WebUI 安装手册](docs/operations/ui-install.md)。
+若终端找不到 `ipgw-meta`，确认 `$HOME/.local/bin` 已加入 `PATH`。从旧版升级后，请重新打开终端，核对 `ipgw -V` 和 `ipgw-meta -V`。如果版本不同，先[检查终端找到的程序](docs/operations/offline-install.md#从-v01x-升级后仍显示旧版本)。卸载和旧版恢复见 [CLI 安装手册](docs/operations/offline-install.md) 与 [GUI / WebUI 安装手册](docs/operations/ui-install.md)。
 
 ### Docker Compose
 
@@ -101,14 +101,14 @@ Compose 示例显式传入 `--keepalive`，独立运行 `ipgw-web` 默认不启�
 
 | 全年流量 | 结算趋势 |
 |---|---|
-| ![全年流量热力图](docs/assets/screenshots/ui-v0.2.1-beta/heatmap.png) | ![每笔结算流量](docs/assets/screenshots/ui-v0.2.1-beta/bills.png) |
+| ![全年流量热力图](docs/assets/screenshots/ui-v0.2.2-beta/heatmap.png) | ![每笔结算流量](docs/assets/screenshots/ui-v0.2.2-beta/bills.png) |
 | **自动重连与恢复** | **账单与历史设置** |
-| ![自动重连规则与暂停提示](docs/assets/screenshots/ui-v0.2.1-beta/reconnect.png) | ![按账号管理历史与同步](docs/assets/screenshots/ui-v0.2.1-beta/history-settings.png) |
+| ![自动重连规则与暂停提示](docs/assets/screenshots/ui-v0.2.2-beta/reconnect.png) | ![按账号管理历史与同步](docs/assets/screenshots/ui-v0.2.2-beta/history-settings.png) |
 
 <p align="center">
-  <img src="docs/assets/screenshots/ui-v0.2.1-beta/mobile-overview.png" width="28%" alt="手机端首页">
-  <img src="docs/assets/screenshots/ui-v0.2.1-beta/mobile-billing.png" width="28%" alt="手机端结算账单与日期选择器">
-  <img src="docs/assets/screenshots/ui-v0.2.1-beta/mobile-about.png" width="28%" alt="手机端关于页的官网入口、界面与内核版本">
+  <img src="docs/assets/screenshots/ui-v0.2.2-beta/mobile-overview.png" width="28%" alt="手机端首页">
+  <img src="docs/assets/screenshots/ui-v0.2.2-beta/mobile-billing.png" width="28%" alt="手机端结算账单与日期选择器">
+  <img src="docs/assets/screenshots/ui-v0.2.2-beta/mobile-about.png" width="28%" alt="手机端关于页的官网入口、界面与内核版本">
 </p>
 
 [查看完整画廊，包括托盘、网络网卡、运行日志与设置](docs/reference/webui.md#界面一览)
@@ -117,7 +117,9 @@ Compose 示例显式传入 `--keepalive`，独立运行 `ipgw-web` 默认不启�
 
 ## CLI 常用命令
 
-全新安装的 `ipgw` 默认调用 `ipgw-meta`，`ipgw-legacy` 用于兼容旧命令。将 `YOUR_USERNAME` 换为自己的学号或工号。下例按需执行，扫码登录前先添加账号配置。
+全新安装的 `ipgw` 默认调用 `ipgw-meta`，`ipgw-legacy` 用于兼容旧命令。运行 `ipgw mode` 查看当前模式和来源，`ipgw mode --help` 查看优先级。用 `ipgw mode set meta` 或 `ipgw mode set legacy` 保存默认入口。
+
+将 `YOUR_USERNAME` 换为自己的学号或工号。下例按需执行，扫码登录前先添加账号配置。
 
 ```bash
 ipgw-meta status

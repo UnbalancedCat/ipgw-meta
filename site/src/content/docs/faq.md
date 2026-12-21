@@ -79,7 +79,7 @@ IPGW Key 可用于网关登录和 [CLI 前台保活](/guides/network-and-reconne
 
 **桌面端或独立 WebUI** 可在联网设备上打开首页的[下载与安装](/#install)，选择目标平台，下载安装包和同版本的 `SHA256SUMS`。提前准备好系统依赖，转到目标设备后核对校验值。首页的在线安装命令需要目标设备联网。
 
-校验通过后，`.zip` 或 `.tar.gz` 包可解压运行，Debian / Ubuntu 的桌面端 `.deb` 包请用系统包管理器安装。遇到校验失败或安全警告时先停止，保留系统防护，复核来源。[桌面端与 WebUI 安装说明](https://github.com/UnbalancedCat/ipgw-meta/blob/ui-v0.2.1-beta/docs/operations/ui-install.md)
+校验通过后，`.zip` 或 `.tar.gz` 包可解压运行，Debian / Ubuntu 的桌面端 `.deb` 包请用系统包管理器安装。遇到校验失败或安全警告时先停止，保留系统防护，复核来源。[桌面端与 WebUI 安装说明](https://github.com/UnbalancedCat/ipgw-meta/blob/ui-v0.2.2-beta/docs/operations/ui-install.md)
 
 **命令行客户端** 离线安装需要同版本的安装脚本、归档和校验清单。
 
@@ -102,9 +102,13 @@ IPGW Key 可用于网关登录和 [CLI 前台保活](/guides/network-and-reconne
 
 3. 安装器会在本机校验归档并安装。Linux 和 macOS 用户请确认 `~/.local/bin` 已加入 `PATH`。重新打开终端，运行 `ipgw-meta --version` 核对结果。[CLI 离线安装规范](https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/operations/offline-install.md)
 
+### 升级后为什么 `ipgw -V` 仍显示旧版本？
+
+重新打开终端，对比 `ipgw -V` 和 `ipgw-meta -V`。如果只有前者仍是旧版，Windows 用 `Get-Command ipgw -All`，Linux 或 macOS 用 `command -v ipgw` 检查实际运行的程序。按[升级后仍显示旧版本](/getting-started/cli/#升级后仍显示旧版本)调整 `PATH`，保留旧配置。`ipgw mode set` 只能选择启动模式，无法改变终端查找程序的顺序。
+
 ### ipgw、ipgw-meta、ipgw-legacy 三个命令怎么选？
 
-日常操作和新脚本优先用 `ipgw-meta`，直接运行会进行只读状态查询或显示帮助。要延续旧版 `info`、`kick` 等用法可选 `ipgw-legacy`，它在无参数时会尝试登录。想用短命令时用 `ipgw`，运行 `ipgw mode` 可确认它指向哪个入口。查看[三个 CLI 入口](/getting-started/cli/#选哪个命令)。
+日常操作和新脚本优先用 `ipgw-meta`，直接运行会进行只读状态查询或显示帮助。要延续旧版 `info`、`kick` 等用法可选 `ipgw-legacy`，它在无参数时会尝试登录。想用短命令时用 `ipgw`，运行 `ipgw mode` 可确认它指向哪个入口，`ipgw mode --help` 可查看模式优先级。查看[三个 CLI 入口](/getting-started/cli/#选哪个命令)。
 
 ### CLI 与桌面端、WebUI 怎么分别更新？
 
@@ -114,7 +118,9 @@ IPGW Key 可用于网关登录和 [CLI 前台保活](/guides/network-and-reconne
 | 桌面客户端、独立运行的 WebUI | `ui-v*` | 在「设置与安全」检查更新，手机端从「系统 → 关于」进入。支持原地更新且有新版本时可点「立即更新并重启」，其他安装方式请按原渠道升级。 |
 | Docker WebUI | `ui-v*` 对应的镜像标签 | 在 Compose 目录拉取新镜像并重建容器，见 [Docker 镜像升级步骤](/getting-started/web-docker/#更新-docker-镜像)。 |
 
-桌面端与 WebUI 只检查自身版本线。设置页同时显示界面版本和内置协议内核版本，例如 `ui-v0.2.1-beta` 对应内核 `v1.9.5`。应用内更新会一起替换当前程序及其内核。查看[双版本线更新日志](/changelog/)和 [CLI 自更新规范（ADR-0030）](https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/architecture/decisions/ADR-0030-self-update-trust-and-atomic-apply.md)。
+桌面端与 WebUI 只检查自身版本线。设置页同时显示界面版本和内置协议内核版本，例如 `ui-v0.2.2-beta` 对应内核 `v1.9.5`。应用内更新会一起替换当前程序及其内核。查看[双版本线更新日志](/changelog/)和 [CLI 自更新规范（ADR-0030）](https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/architecture/decisions/ADR-0030-self-update-trust-and-atomic-apply.md)。
+
+仍在使用 `ui-v0.2.1-beta` 时，点击「IPGW-Meta 官网」会自动跳转到 [ipgw-meta.unbalancedcat.cn](https://ipgw-meta.unbalancedcat.cn/)。从 `ui-v0.2.2-beta` 起，客户端直接打开新地址。
 
 ## 凭据安全
 

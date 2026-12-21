@@ -15,7 +15,9 @@ npm --prefix site run build
 npm --prefix site run preview -- --host 127.0.0.1
 ```
 
-打开预览命令打印的本机地址。完整构建会先生成 `site/public/app-demo/`，再把官网、演示、搜索索引与 CNAME 写入 `site/dist/`。两个目录均不提交。
+打开预览命令打印的本机地址。完整构建会先生成 `site/public/app-demo/`，再把官网、演示与搜索索引写入 `site/dist/`。两个目录均不提交。生产和预览的自定义域名由 Cloudflare Pages 管理，部署包中不放 `CNAME` 文件。
+
+[官网地址](../../internal/webui/website.txt)只写一行，包含 HTTPS 和末尾的 `/`。Go 桌面端、WebUI、演示与 Astro 在构建时共用该地址。应用打开官网时无需请求 GitHub。上游仓库 CI 比较 GitHub About 中的 Website 和此文件，预览页的 canonical 与分享地址也指向正式站。
 
 日常调整首页和文档可用 `npm --prefix site run dev`。首次启动前以及每次修改 `web/` 后运行 `npm --prefix site run build:demo`。站内搜索需要完整构建后预览。
 
@@ -67,6 +69,8 @@ SVGO 4.1.0 及其依赖 css-select 6 仍声明使用 css-what 7。[官网依赖�
 
 终端启动时随机选取 `pixel`、`shade` 或 `ascii` 彩色标志，再执行 `ipgw-meta status`。更新 CLI 版本或标志后，从仓库根目录运行 `go run ./site/scripts/refresh-cli-banner.go`，将各终端宽度下的彩色输出同步到 `cliBanner.generated.json`。站点构建直接读取该文件，无需 Go。
 
+核对切换视图和重置后的命令历史时，先让终端屏幕进入浏览器视口。只看到「命令行」按钮时，xterm.js 可能仍在视口外，暂停刷新屏幕和无障碍文本。[演示回归](../../web/demo-e2e/site.spec.mjs)在每次进入命令行时检查 `.xterm-screen` 可见，再按 ↑ 并校验回显。切回原会话应找回上一条命令，重置后应找回启动时执行的 `ipgw-meta status`。
+
 窗口大小改变、切回命令行或重开文档演示时，[模拟终端](../../site/src/components/simulator/XtermCli.tsx)按实际列数选择布局。标志可在名称与版本、字标、图文并排三种布局间切换，风格保持原样。跨过布局阈值时，用已提交的显示文本及标志重绘，保留输入和光标，不重发命令。清屏后旧标志不会随缩放恢复。
 
 [首屏画布](../../site/src/components/landing/Signal.astro)通过[粒子绘制脚本](../../site/src/components/landing/signal.ts)在浏览器本地采样 `site/public/logo.png`。彩色外缘、白色中心和背景粒子在同一张画布中持续流动。指针停留时，附近的粒子会持续响应。离开首屏、隐藏标签页或打开全屏模拟器时暂停。系统开启「减少动态效果」后，粒子与下方的图标波浪静止。标题保持为可选择的 HTML 文字。[预制粒子图](../../site/src/pages/signal-poster.webp.ts)在构建时生成，和实时画布共用采样规则。浏览器优先显示静帧，后台线程准备好数据并画出首帧后，用约 600 毫秒淡入实时画布。
@@ -106,6 +110,8 @@ SVGO 4.1.0 及其依赖 css-select 6 仍声明使用 css-what 7。[官网依赖�
 
 下方[热力图、多网卡、快控面板](../../web/src/demo/Features.tsx)均为实时组件。它们与桌面和移动 WebUI 使用同源 iframe，共享当前标签页的虚构会话并通过 BroadcastChannel 同步。日期格保持 14 × 14 CSS 像素。窄屏可在图上按住 Shift 滚动滚轮或用触控板横向浏览。选择日期或统计周期只更新局部图表，点击「查看明细」才将选择带入完整账单。多网卡区域复用客户端的自动重连规则页和编辑弹窗。有线和 WLAN 默认分别绑定 `campus` 和 `lab-nas`，换绑、开关重连或操作快控面板即时同步。官网演示的两条预置规则可编辑、暂停和检查，仅自建规则可删除。刷新时会补回旧会话中缺失的预置规则，若已有启用的规则占用该出口，补回的规则默认关闭。切换主题时检查三个组件及全屏演示。
 
+在 360 × 460 的触屏视口复核重连规则编辑器时，先拖动面板，停稳后再抬手。快速甩动后的第一次轻触可能只停止惯性滚动。核对面板内容确实滚动、外层页面位置不变。轻触一次「取消」后，面板应关闭，焦点回到「添加规则」，再滑动时页面应能正常滚动。
+
 - [独立入口](../../web/src/demo/main.tsx) 复用正式前端的 `useApplication`、`AppShell` 和 `CompactWindow`。正式应用保留自己的 [App.tsx](../../web/src/App.tsx)，不导入演示入口。
 - [模拟服务](../../web/src/demo/mockServer.ts) 在渲染前接管 fetch 和 EventSource。只允许模拟接口，未知请求在本地失败。示例登录使用预设账号，二维码只含演示标记。短信、个人凭据、真实文件导入和系统窗口操作都不连接真实服务。
 - [历史演示](../../web/src/demo/history.ts) 按校园日期在当前窗口生成样本。教学周周五到周日的模拟用量通常更高，寒暑假保留连续空白日。热力图、趋势、明细和示例 CSV 取自同一组记录。ZIP、跨窗口持久保存及真正的定时拉取需要安装客户端。
@@ -122,9 +128,15 @@ npm.cmd --prefix web run test:demo
 
 检查深浅色、桌面与窄屏、热力图与账单、设备和重连、终端和快控面板联动、重置与全屏、下载切换、中文搜索。浏览器模拟尺寸与实体手机验证分开记录。修改演示后另行构建正式前端，检查正式资源不含 `ipgw-demo:` 或模拟数据。工作流修改后运行 `actionlint .github/workflows/deploy-site.yml`。
 
+### 移动导航回归
+
+运行 [Playwright 导航测试](../../web/demo-e2e/navigation.spec.mjs)，在首页 `/#install` 和 `/getting-started/cli/` 展开菜单。320、390、400、427 和 960 px 下，`#home-links` 的 `scrollWidth` 应等于 `clientWidth`。「更新日志」和「常见问题」上下排列、左边缘对齐，分别跳转到 `/changelog/` 和 `/faq/`。切到 961 px 后恢复桌面横排。实体手机另行检查左右滑动和折叠组操作。
+
 ### main 正式环境
 
 [Deploy site](../../.github/workflows/deploy-site.yml) 对官网相关 PR 执行下载选择测试、正式前端构建与演示隔离检查、官网构建及 Chromium 演示回归。PR 不进入生产环境。`main` 的官网相关推送、同仓库发版工作流成功后、每天 UTC 03:23 及手动触发都重新读取最新主线。手动触发可重建相同内容，仍须满足发布条件。
+
+只更新网站内容时，保持[演示版本](../../web/src/demo/releases.ts)和下载清单与公开安装包一致。核对生产清单的源码标记、本次页面变更和下载链接。仓库中尚未随标签发布的安装器提示、命令别名等功能，待对应版本发布后再写入面向用户的操作步骤。
 
 1. 在 Cloudflare Pages 建立独立的 Direct Upload 项目 `ipgw-meta-production`，生产分支为 `main`。GitHub Environment `cloudflare-pages-production` 仅允许 `main` 分支，设置账户变量 `CLOUDFLARE_ACCOUNT_ID` 和仅限目标账户的 Pages 编辑密钥 `CLOUDFLARE_API_TOKEN`。密钥只提供给上传步骤。
 2. 构建从 `https://ipgw-meta-production.pages.dev/download-versions.json` 恢复上次下载清单与源码标记。空项目可能返回 404 或 522，上传前必须经 Cloudflare 确认没有任何部署才能首次发布。已有部署时，核对生产部署独立地址下的清单摘要。若清单丢失、损坏或构建期间被替换，停止发布并检查部署记录。

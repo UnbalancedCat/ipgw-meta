@@ -151,47 +151,141 @@ input[type="number"] {
   );
 }
 
-/* Cohesive Frosted Glass Floating Dock (harmonized with zinc dark/slate light card palette) */
+/* Two separate lenses. Only the moving one grows beyond the outer rim. */
 .apple-liquid-dock {
-  background: rgba(255, 255, 255, 0.78);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
-  backdrop-filter: blur(16px) saturate(160%);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  box-shadow: 0 8px 24px -6px rgba(15, 23, 42, 0.1);
+  --tint: 255 255 255;
+  --edge: rgb(255 255 255 / .96);
+  --shade: rgb(17 32 56 / .19);
+  --selection: rgb(40 58 84 / .055);
+  --selected: #0054bd;
+  position: relative;
+  padding: 6px;
+  color: #17202c;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 8px 28px -5px var(--shade), 0 1px 4px rgb(0 0 0 / .08);
 }
 
 .dark .apple-liquid-dock {
-  background: rgba(24, 24, 27, 0.72);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
-  backdrop-filter: blur(16px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: 0 10px 28px -6px rgba(0, 0, 0, 0.55);
+  --tint: 25 26 30;
+  --edge: rgb(255 255 255 / .56);
+  --shade: rgb(0 0 0 / .52);
+  --selection: rgb(255 255 255 / .075);
+  --selected: #85c5ff;
+  color: #fafafa;
 }
 
-/* Subtle borderless active indicator capsule */
+.apple-liquid-dock::before,
+.dock-refraction,
+.apple-liquid-pill::before,
+.apple-liquid-pill::after {
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  border-radius: inherit;
+}
+
+/* Opaque without filters, frosted without SVG, refractive when available. */
+.apple-liquid-dock::before {
+  content: "";
+  background: rgb(var(--tint));
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .apple-liquid-dock::before {
+    background: rgb(var(--tint) / .62);
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
+    backdrop-filter: blur(14px) saturate(160%);
+  }
+
+  /* Let the live page show through the SVG displacement map without
+     tinting or diffusing the centre of the glass. */
+  .apple-liquid-dock:where(:has(> svg))::before {
+    content: none;
+  }
+}
+
+.dock-track { z-index: 1; }
+.dock-track::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  pointer-events: none;
+  border-radius: 999px;
+  box-shadow: inset 0 1.5px 1px var(--edge), inset 0 -1px 1px #fff6,
+    inset 1px 0 2px #fff5, inset -1px 0 1px #fff4, inset 0 -3px 5px -3px var(--shade);
+}
+
+.dock-track button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 52px;
+  gap: 3px;
+  border-radius: 999px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: color 120ms ease-out;
+}
+.dock-track .dock-active { color: var(--selected); font-weight: 650; }
+.dock-active svg { stroke-width: 2.35; }
+/* Keep labels readable even when the lens straddles two icons. */
+.dock-track .text-meta { z-index: 3; }
+
+/* A quiet selection at rest. During a press the lens rises above the
+   symbols, so the rim bends them only as it passes over them. */
 .apple-liquid-pill {
-  background: rgba(15, 23, 42, 0.065);
-  border: none;
-  box-shadow: none;
+  background: var(--selection);
+  transition: background-color 140ms ease-out;
+}
+.apple-liquid-pill[data-pressed] {
+  z-index: 2;
+  background: transparent;
+}
+.apple-liquid-pill:not([data-pressed]) .dock-refraction { visibility: hidden; }
+
+.apple-liquid-pill::before,
+.apple-liquid-pill::after {
+  content: "";
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+}
+.apple-liquid-pill::before {
+  background: radial-gradient(ellipse 68% 20% at 35% 0, var(--edge), transparent);
+  box-shadow: 0 7px 19px -3px var(--shade), inset 0 -3px 6px #2753861f;
+}
+.apple-liquid-pill::after {
+  padding: 1.5px;
+  background: linear-gradient(145deg, var(--edge) 12%, #fff2 47%, var(--edge) 88%);
+  mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
+  mask-composite: exclude;
+}
+.apple-liquid-pill[data-pressed]::before,
+.apple-liquid-pill[data-pressed]::after { opacity: 1; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .apple-liquid-pill { transition: scale 240ms cubic-bezier(.22, 1.25, .46, 1), background-color 140ms; }
+  /* 84 × 52 → 109 × 76. The 64px dock and the button hit areas stay fixed. */
+  .apple-liquid-pill[data-pressed] {
+    scale: 1.3 1.46;
+    transition-duration: 155ms, 80ms;
+  }
+  .dock-track button > span:first-child { transition: scale 160ms ease-out; }
+  .apple-liquid-pill[data-pressed] ~ .dock-active > span:first-child { scale: 1.1; }
 }
 
-.dark .apple-liquid-pill {
-  background: rgba(255, 255, 255, 0.09);
-  border: none;
-  box-shadow: none;
-}
-
-/* Softly magnified capsule while pressing & scrubbing */
-.apple-liquid-pill-dragging {
-  background: rgba(15, 23, 42, 0.1);
-  border: none;
-  box-shadow: none;
-}
-
-.dark .apple-liquid-pill-dragging {
-  background: rgba(255, 255, 255, 0.14);
-  border: none;
-  box-shadow: none;
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .apple-liquid-dock::before {
+    content: "";
+    background: var(--card);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .dock-refraction, .apple-liquid-pill::before,
+  .apple-liquid-pill::after, .dock-track::before { display: none; }
+  .dock-track .dock-active { outline: 2px solid currentColor; outline-offset: -2px; }
 }
 
 .safe-top-bar {
