@@ -57,52 +57,33 @@ export function MobileTopBar({
 
   const rowRef = useRef<HTMLDivElement>(null);
   const activeButtonRef = useRef<HTMLButtonElement>(null);
-  const lensRef = useRef<HTMLDivElement>(null);
-  const previous = useRef(new WeakMap<HTMLElement, DOMRect>());
 
   useLayoutEffect(() => {
     const row = rowRef.current;
     const button = activeButtonRef.current;
-    const lens = lensRef.current;
-    if (!row || !button || !lens) return;
+    if (!row || !button) return;
 
-    const layout = () => {
-      const { offsetLeft: left, offsetWidth: width } = button;
-      lens.style.left = left + "px";
-      lens.style.width = width + "px";
-      if (left < row.scrollLeft) row.scrollLeft = left;
-      else if (left + width > row.scrollLeft + row.clientWidth) row.scrollLeft = left + width - row.clientWidth;
+    const reveal = () => {
+      const viewport = row.getBoundingClientRect();
+      const selected = button.getBoundingClientRect();
+      if (selected.left < viewport.left) row.scrollLeft += selected.left - viewport.left;
+      else if (selected.right > viewport.right) row.scrollLeft += selected.right - viewport.right;
     };
 
-    // Animate from the previous geometry, rasterizing the lens only at its final size.
-    layout();
-    row.querySelectorAll<HTMLElement>(".title-lens, button > span").forEach(node => {
-      const old = previous.current.get(node);
-      node.getAnimations().forEach(animation => animation.cancel());
-      const box = node.getBoundingClientRect();
-      previous.current.set(node, box);
-      if (!old?.width || !box.width || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-      node.animate([
-        { transform: `translateX(${old.x - box.x}px) scale(${old.width / box.width},${old.height / box.height})` },
-        { transform: "none" },
-      ], { duration: 350, easing: "cubic-bezier(.2,.85,.28,1.08)" });
-    });
+    reveal();
     if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(layout);
+    const observer = new ResizeObserver(reveal);
     observer.observe(row);
     observer.observe(button);
     return () => observer.disconnect();
   }, [activeTab]);
 
   return (
-    <header className="safe-top-bar">
+    <header className="safe-top-bar fixed top-0 left-0 right-0 z-30 pointer-events-none">
       {/* Extended progressive-blur immersive backdrop: stays solid behind title text, fades smoothly lower down */}
-      <div className="harmony-topbar-bg" />
+      <div className="harmony-topbar-bg absolute inset-0 -bottom-9 pointer-events-none" />
 
-      <div ref={rowRef} className="mobile-tabs">
-        <div ref={lensRef} className="title-lens" aria-hidden="true">
-          <DockRefraction depth={0.58} />
-        </div>
+      <div ref={rowRef} className="relative z-10 pointer-events-auto flex h-[56px] items-end gap-5 px-4 pb-3 overflow-x-auto">
         {activeGroup.tabs.map((item) => {
           const active = item.key === activeTab;
           return (
@@ -112,12 +93,16 @@ export function MobileTopBar({
               type="button"
               aria-current={active ? "page" : undefined}
               onClick={() => onSelectTab(item.key)}
+              className={`relative inline-flex items-end shrink-0 whitespace-nowrap leading-none transition-all duration-200 cursor-pointer select-none ${
+                active
+                  ? "text-[26px] font-bold tracking-tight text-foreground"
+                  : "text-[18px] font-medium text-muted-foreground/80 hover:text-foreground"
+              }`}
             >
-              <span>{item.label}
-                {item.key === "about" && hasUpdate && (
-                  <span className="title-update" />
-                )}
-              </span>
+              <span>{item.label}</span>
+              {item.key === "about" && hasUpdate && (
+                <span className="pointer-events-none absolute -top-0.5 -right-2 h-1.5 w-1.5 rounded-full bg-amber-500" />
+              )}
             </button>
           );
         })}
