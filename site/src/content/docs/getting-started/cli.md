@@ -93,7 +93,7 @@ ipgw-meta profile add campus --username 20260001 --credential-provider prompt --
 
 ## 检查更新与自动化
 
-旧版 Windows 用户若曾在 `v1.5.0` 至 `v1.8.1` 用过内置自更新，请先按原路径用新版安装器覆盖安装一次，详见[旧版安装恢复](https://github.com/UnbalancedCat/ipgw-meta/blob/v1.9.5/docs/operations/offline-install.md#旧版-windows-安装迁移与恢复)。
+旧版 Windows 用户若曾在 `v1.5.0` 至 `v1.8.1` 用过内置自更新，请先按原路径用新版安装器覆盖安装一次，详见[旧版安装恢复](/guides/verify/#旧版-windows-恢复)。
 
 只想查看可用版本时运行 `ipgw-meta update --check`。执行 `ipgw-meta update` 并确认后，客户端会校验发布包，整体替换三个入口，失败时回滚。查看 [CLI 自更新规范（ADR-0030）](https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/architecture/decisions/ADR-0030-self-update-trust-and-atomic-apply.md)。
 

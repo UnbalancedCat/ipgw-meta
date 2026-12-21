@@ -167,10 +167,10 @@ export async function docResults(input: string): Promise<Item[]> {
     const excerpt = section.excerpt.replace(/<\/?mark>|\u200b/g, '').trim();
     const label = section.title || page.meta.title;
     // Break equal text matches in favour of a specific answer over the landing page summary.
-    const guide = /^\/(guides|getting-started|faq)\//.test(page.url);
+    const guide = /^\/(guides|getting-started|faq|cli|developer)\//.test(page.url);
     const anchored = page.url !== '/' && section.url.includes('#');
     const score = (key(label).includes(key(term)) ? 10 : 0) + (key(excerpt).includes(key(term)) ? 4 : 0)
-      + (guide ? 2 : 0) + (anchored ? 1 : 0);
+      + (guide ? 2 : 0) + (anchored ? 1 : 0) + (anchored && page.url === '/faq/' ? 0.5 : 0);
     return { label, kind:page.meta.title, href:section.url, excerpt, icon:BookOpen, score };
   })).sort((a,b) => b.score-a.score);
 }

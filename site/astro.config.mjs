@@ -39,7 +39,8 @@ export default defineConfig({
         },
         {
           label: '使用指南',
-          items: ['guides/auth-methods', 'guides/network-and-reconnect', 'guides/devices-and-billing'],
+          items: ['guides/auth-methods', 'guides/network-and-reconnect', 'guides/devices-and-billing',
+            'guides/verify', 'guides/proxy', 'guides/security', 'guides/web-service', 'guides/upgrade-020'],
         },
         'faq',
         'changelog',

@@ -33,7 +33,7 @@ description: 桌面客户端、独立 WebUI 与 Docker 的版本历史、升级�
 - 区分 CAS 密码与 IPGW Key 的用途。[自动重连](/guides/network-and-reconnect/)暂停时可查看原因、重新授权或手动恢复。
 - 修复 Windows 首次启动权限异常、旧账单导入失败、设备下线后首页状态滞后和侧栏收起时图标移位。
 
-本版内置协议内核 `v1.9.5`。从旧版升级时，先退出旧实例并保留原数据目录。使用脚本触发自动重连的用户请核对[接口变化与升级须知](https://github.com/UnbalancedCat/ipgw-meta/blob/ui-v0.2.0-beta/docs/operations/ui-install.md#升级须知)。
+本版内置协议内核 `v1.9.5`。从旧版升级时，先退出旧实例并保留原数据目录。使用脚本触发自动重连的用户请核对[接口变化与升级须知](/guides/upgrade-020/)。
 
 ### ui-v0.1.6-beta 至 ui-v0.1.16-beta
 

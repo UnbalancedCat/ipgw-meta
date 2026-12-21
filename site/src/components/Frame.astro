@@ -6,6 +6,7 @@ import Article from './reading/Article.astro';
 import DocumentDemo from './simulator/DocumentDemo.astro';
 import Palette from './search/Palette';
 import { timelines } from '../changelog';
+import Sources from './Sources.astro';
 import './frame.css';
 import './code.css';
 
@@ -56,6 +57,7 @@ const section = sidebar.find(item => item.type === 'group' &&
         </nav>
         <div class="reading-body">
           <div class="reading-category">{logs ? '更新日志' : section?.label ?? '项目参考'}</div>
+          <Sources />
           <slot />
         </div>
         <nav id="chapters" class="reading-side" aria-label="本页章节">
