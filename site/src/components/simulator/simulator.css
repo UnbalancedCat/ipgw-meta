@@ -145,6 +145,7 @@ html:has(.ipgw-landing .simulator[data-expanded="true"]) {
 
 /* Use the real viewport and safe area in place of the model and its 440px screen. */
 :is(.ipgw-landing, .ipgw-doc-demo) .simulator[data-flat] {
+  --control-size: 44px;
   --safe-top: env(safe-area-inset-top, 0px);
   padding: var(--safe-top) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   & .phone-window {
@@ -163,7 +164,7 @@ html:has(.ipgw-landing .simulator[data-expanded="true"]) {
     margin: 0; gap: 0; justify-content: space-around;
   }
   & .demo-bar :is(.demo-tools, .scenes) button {
-    height: 44px; flex: 1; min-width: 0; font-size: .78rem;
+    height: var(--control-size); flex: 1; min-width: 0; font-size: .78rem;
     padding: 0; flex-direction: row; gap: .3rem;
   }
   & .scenes :is(span, small) { display: none; }
@@ -184,13 +185,18 @@ html:has(.ipgw-landing .simulator[data-expanded="true"]) {
     pointer-events: none;
   }
   &[data-immersive] {
-    --safe-top: max(env(safe-area-inset-top, 0px), env(safe-area-max-inset-top, 0px));
+    --cutout: max(env(safe-area-inset-top, 0px), env(safe-area-max-inset-top, 0px));
+    --safe-top: var(--cutout);
+    @media (orientation: portrait) {
+      /* A small reported inset may only reach the middle of a camera cutout. */
+      --safe-top: max(var(--cutout), var(--control-size));
+    }
+    /* Let the scroll surface and its blur reach the top edge. The title and
+       exit control use the same inset, including when it changes in place. */
+    & .demo-window { margin-top: calc(-1 * var(--safe-top)); }
     & .demo-bar {
       position: absolute; top: calc(var(--safe-top) + 6px); right: calc(env(safe-area-inset-right, 0px) + 6px);
-      width: 44px; padding: 0; border-radius: 50%; box-shadow: none; background: var(--soft);
-    }
-    &[data-separate-exit] .demo-bar {
-      position: relative; inset: auto; flex: none; margin: 6px; align-self: flex-end;
+      width: var(--control-size); padding: 0; border-radius: 50%; box-shadow: none; background: var(--soft);
     }
     & .scenes, & .demo-tools::before, & .demo-tools > :not(.immersive-toggle) { display: none; }
     & .demo-bar .demo-tools .immersive-toggle { flex: 1; color: var(--ink); }

@@ -64,9 +64,9 @@ test.describe("handset fullscreen", () => {
     await expect(page.locator(".phone-gesture")).toBeHidden();
     await expect(frame.locator("html")).not.toHaveClass(/phone-preview/);
     await expect(frame.locator(".safe-top-bar")).toHaveCSS("padding-top", "0px");
-    await expect(frame.locator(".apple-liquid-dock")).toHaveCSS("width", "214px");
-    await expect(frame.locator(".apple-liquid-dock")).toHaveCSS("height", "56px");
-    await expect(frame.locator(".dock-track button").first()).toHaveCSS("height", "44px");
+    await expect(frame.locator(".apple-liquid-dock")).toHaveCSS("width", "234px");
+    await expect(frame.locator(".apple-liquid-dock")).toHaveCSS("height", "60px");
+    await expect(frame.locator(".dock-track button").first()).toHaveCSS("height", "48px");
     await expect(page.locator(".phone-window iframe")).toHaveCSS("transform", "none");
     await button(frame, "系统").tap();
     await button(frame, "关于").tap();
@@ -91,10 +91,10 @@ test.describe("handset fullscreen", () => {
     const frame = phone(page);
     const header = frame.locator(".safe-top-bar");
     const dock = frame.locator(".apple-liquid-dock");
-    const checkInsets = async () => {
-      await expect(header).toHaveCSS("padding-top", "0px");
-      await expect(frame.locator("main")).toHaveCSS("padding-top", "68px");
-      await expect(frame.locator("main")).toHaveCSS("scroll-padding-bottom", "88px");
+    const checkInsets = async (top = 0) => {
+      await expect(header).toHaveCSS("padding-top", top + "px");
+      await expect(frame.locator("main")).toHaveCSS("padding-top", (top + 68) + "px");
+      await expect(frame.locator("main")).toHaveCSS("scroll-padding-bottom", "92px");
       const box = await dock.boundingBox();
       expect(page.viewportSize().height - box.y - box.height).toBeCloseTo(34 + 16, 0);
     };
@@ -104,8 +104,8 @@ test.describe("handset fullscreen", () => {
     await button(page, "沉浸全屏").tap();
     const exit = button(page, "退出沉浸全屏");
     await expect(exit).toBeVisible();
-    await checkInsets();
-    expect((await header.boundingBox()).y).toBe(47);
+    await checkInsets(47);
+    expect((await header.boundingBox()).y).toBe(0);
     expect((await exit.boundingBox()).y).toBe(53);
     await page.setViewportSize({ width: 320, height: 650 });
     await button(frame, "套餐与账单").tap();
@@ -114,13 +114,13 @@ test.describe("handset fullscreen", () => {
     const selected = await title.boundingBox();
     expect(selected.x + selected.width).toBeLessThan((await exit.boundingBox()).x);
     await expect(button(frame, "首页")).toBeInViewport({ ratio: 1 });
-    await checkInsets();
+    await checkInsets(47);
     await exit.tap();
     await expect(button(page, "沉浸全屏")).toBeVisible();
     await checkInsets();
   });
 
-  test("immersive mode keeps titles below the exit row when the top inset is unknown", async ({ page, site }) => {
+  test("immersive backdrop covers the camera area when inset reports are small or delayed", async ({ page, site }) => {
     await page.setViewportSize({ width: 364, height: 818 });
     await button(page, "全屏体验").tap();
     await button(page, "沉浸全屏").tap();
@@ -128,21 +128,29 @@ test.describe("handset fullscreen", () => {
     const exit = button(page, "退出沉浸全屏");
     await expect(exit).toBeVisible();
     await expect(button(page, "重置演示")).toBeHidden();
-    await expect(page.locator(".simulator")).toHaveAttribute("data-separate-exit", "true");
+    const frame = phone(page);
+    const header = frame.locator(".safe-top-bar");
+    await expect(header).toHaveCSS("padding-top", "44px");
     const exitBox = await exit.boundingBox();
-    const header = await phone(page).locator(".safe-top-bar").boundingBox();
-    expect(header.y).toBeGreaterThanOrEqual(exitBox.y + exitBox.height);
+    expect(exitBox.y).toBe(50);
     const dock = await phone(page).locator(".apple-liquid-dock").boundingBox();
     const wlan = await phone(page).getByRole("switch").nth(1).boundingBox();
-    expect(dock.x + dock.width).toBeLessThan(wlan.x);
+    expect(dock.width).toBe(208);
+    expect(dock.x + dock.width).toBeLessThan(wlan.x + wlan.width / 2);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 27 } });
+    await frame.locator("main").evaluate(el => el.scrollTop = 115);
+    expect((await page.locator(".phone-window iframe").boundingBox()).y).toBe(0);
+    expect((await frame.locator(".harmony-topbar-bg").boundingBox()).y).toBe(0);
+    expect((await button(frame, "首页").boundingBox()).y).toBeGreaterThan(44);
     await phone(page).locator("main").evaluate(el => el.scrollTop = el.scrollHeight);
     const scrolled = await phone(page).getByRole("switch").nth(1).boundingBox();
     expect(scrolled.y + scrolled.height).toBeLessThan(dock.y);
     // Display-cutout information can arrive after entering fullscreen.
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 35 } });
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 59 } });
     await expect(phone(page).locator("html")).toHaveClass(/phone-immersive/);
-    expect((await phone(page).locator(".safe-top-bar").boundingBox()).y).toBe(35);
+    await expect(header).toHaveCSS("padding-top", "59px");
+    expect((await exit.boundingBox()).y).toBe(65);
     await button(phone(page), "套餐与账单").tap();
     await exit.tap();
     await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);

@@ -64,10 +64,11 @@ body:has(.demo-rule-dialog) .ip-sheet,
   .demo-reconnect .p-5 { padding: .75rem; }
 }
 
-/* In fullscreen the host already insets the iframe on all four sides.
-   Its toolbar changes the iframe height, not the phone's gesture area. */
-.phone-flat .safe-top-bar { padding-top: 0; }
+/* In immersive mode the frame paints under the camera. The host passes the
+   clearance to the title and initial content, keeping the backdrop continuous. */
+.phone-flat .safe-top-bar { padding-top: var(--phone-top, 0px); }
 .phone-immersive .safe-top-bar { padding-right: 52px; }
+.phone-immersive .demo-qr { top: var(--phone-top); padding-inline: 52px; }
 @media (max-width: 379px) {
   /* Share the title row with the 44px exit control, even at 320px. */
   .phone-immersive .safe-top-bar > :last-child {
@@ -76,17 +77,17 @@ body:has(.demo-rule-dialog) .ip-sheet,
   }
 }
 .phone-flat .safe-bottom-dock {
-  /* Leave space on each side for the overview's reconnect switches. */
-  width: clamp(156px, 100% - 11rem, 234px);
+  /* Leave the centers of both reconnect switches outside the hit area. */
+  width: clamp(174px, 100% - 9.75rem, 246px);
   bottom: 16px;
   transition: none;
 }
-.phone-flat .dock-track button { height: 44px; gap: 2px; }
-.phone-flat .dock-track button svg { width: 21px; height: 21px; }
+.phone-flat .dock-track button { height: 48px; gap: 2px; }
+.phone-flat .dock-track button svg { width: 23px; height: 23px; }
 .phone-flat main {
-  /* 56px header + 12px gap, 56px dock + 16px offset + 16px clearance. */
-  padding-block: 68px 88px;
-  scroll-padding-block: 68px 88px;
+  /* 56px header + 12px gap, 60px dock + 16px offset + 16px clearance. */
+  padding-block: calc(var(--phone-top, 0px) + 68px) 92px;
+  scroll-padding-block: calc(var(--phone-top, 0px) + 68px) 92px;
 }
 .phone-flat .safe-bottom-sheet { padding-bottom: 1.25rem; }
 
