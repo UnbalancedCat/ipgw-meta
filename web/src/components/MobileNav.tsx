@@ -82,7 +82,7 @@ export function MobileTopBar({
     <header className="safe-top-bar fixed top-0 left-0 right-0 z-30 pointer-events-none">
       <div className="harmony-topbar-bg absolute inset-0 -bottom-9 pointer-events-none" />
 
-      <div ref={rowRef} className="mobile-titles relative z-10 pointer-events-auto flex h-[56px] items-center gap-4 px-4 pt-2 overflow-x-auto">
+      <div ref={rowRef} className="mobile-titles relative z-10 pointer-events-auto flex h-[56px] items-center px-4 pt-2 overflow-x-auto">
         {activeGroup.tabs.map((item) => {
           const active = item.key === activeTab;
           return (
