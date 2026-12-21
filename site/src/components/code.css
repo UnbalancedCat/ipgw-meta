@@ -1,4 +1,4 @@
-/* Share the installation panel and the rendered Markdown frame. */
+/* Expressive Code in the reading view. */
 .page {
   --code-head: 40px;
   --cmd: light-dark(#844512,#f2bd83);
@@ -8,24 +8,24 @@
 @media (max-width: 43rem), (pointer: coarse) {
   .page { --code-head: 44px; }
 }
-.page :is(.installer .command, .expressive-code .frame) {
+.page .expressive-code .frame {
   --ec-brdRad: .875rem;
   --ec-brdCol: var(--line);
   --ec-codeBg: var(--surface);
   position: relative;
-  & :is(.command-heading,figcaption.header) {
+  & figcaption.header {
     display: flex; align-items: center; justify-content: space-between; gap: 4px;
     padding: 0 .875rem; margin: 0; height: var(--code-head); min-height: 0;
     color: var(--ink); background: light-dark(#eee,#202020); border: none;
     border-bottom: 1px solid var(--line); border-radius: .85rem .85rem 0 0;
     &::before, &::after { display: none; }
-    & :is(.command-label,.title) {
+    & .title {
       font: 600 .875rem/1.4 var(--sl-font); letter-spacing: normal; white-space: nowrap;
       display: block; padding: 0; margin: 0; color: inherit; background: none; border: none;
     }
   }
   & .copy { position: absolute; inset: 0 .875rem auto auto; height: var(--code-head); padding: 0; margin: 0; align-items: center; display: flex; flex-direction: row; z-index: 2; }
-  & :is(.command-heading,.copy) button {
+  & .copy button {
     display: inline-flex; position: relative; align-items: center; justify-content: center; gap: 5px;
     border: 1px solid var(--line); border-radius: 7px; padding: 0 9px;
     align-self: center; width: auto; height: 28px; min-width: 68px; min-height: 0;
@@ -33,7 +33,7 @@
     font: 500 13px/1.25 var(--sl-font); cursor: pointer; white-space: nowrap;
     &:hover, &:focus-visible { background: light-dark(#e3e3e3,#424242); }
     &::before { content: ''; position: absolute; inset: 50% -1px auto; transform: translateY(-50%); height: var(--code-head); pointer-events: auto; background: none; border: 0; }
-    &:is([data-copied="true"],[data-success]) { color: var(--value); }
+    &[data-success] { color: var(--value); }
   }
   & .copy button::after {
     content: ""; order: -1; position: static; margin: 0; line-height: 1; background: currentColor; width: 15px; height: 15px;
@@ -52,8 +52,4 @@
     & span:is([style*="#ECC48D"],[style*="#C5E478"]) { color: var(--value); }
     & span[style*="#637777"] { color: var(--copy); }
   }
-  & :is(.cmd-name,.cmd-arg,.cmd-url > span) { display: inline-block; max-width: 100%; }
-  & .cmd-name { color: var(--cmd); }
-  & .cmd-arg { color: var(--arg); }
-  & .cmd-url { color: var(--value); }
 }

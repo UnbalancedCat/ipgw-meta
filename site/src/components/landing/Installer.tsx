@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ArrowUpRight, Check, Copy, Download } from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
+import { ArrowUpRight, Check, ChevronDown, Copy, Download } from 'lucide-react';
 import { downloadVersions, repository } from '../../releases';
 import { platforms, products, installation, releaseBase } from './installation';
 import './installer.css';
@@ -37,24 +37,30 @@ export function QuickDownload() {
 
 // Keep the original text for copying. Let the browser wrap at token/path boundaries.
 function commandTokens(value: string) {
-  return value.split(/(https:\/\/[^'\s]+|Invoke-RestMethod|scriptblock|docker|pull|curl|bash|--?[a-zA-Z][\w-]*|ui-v[\w.-]+)/g)
-    .map((part, i) => {
-      if (!(i % 2)) return part;
-      if (part.startsWith('https://')) return <span className="cmd-url" key={i}>
+  const parts = value.split(/(https:\/\/[^'\s)]+|\b(?:Invoke-RestMethod|Create|docker|pull|curl|bash)\b|\B--?[a-zA-Z][\w-]*|(?:ui-)?v?\d+\.\d+\.\d+(?:-beta)?)/g);
+  return parts.map((part, i) => {
+    if (!(i % 2)) return part;
+    if (part.startsWith('https://')) {
+      return <span className="cmd-url" key={i}>
         {part.match(/https:\/\/[^/]+\/|[^/]+\/?/g)?.map((segment, j) =>
           <span key={j}>{segment}</span>)}
       </span>;
-      return <span key={i} className={part.startsWith('-') ? 'cmd-arg' : part.startsWith('ui-') ? 'cmd-url' : 'cmd-name'}>{part}</span>;
-    });
+    }
+    const token = part.startsWith('-') ? 'arg' : part.includes('.') ? 'version' : 'name';
+    return <span key={i} className={'cmd-' + token}>{part}</span>;
+  });
 }
 
 function Command({ value, title }: { value: string; title: string }) {
+  const id = useId();
+  const [expanded, setExpanded] = useState(false);
   const [feedback, setFeedback] = useState('');
   async function copy() {
     try {
       await navigator.clipboard.writeText(value);
       setFeedback('已复制');
     } catch {
+      setExpanded(true);
       setFeedback('请手动复制');
     }
   }
@@ -64,13 +70,16 @@ function Command({ value, title }: { value: string; title: string }) {
     return () => window.clearTimeout(timer);
   }, [feedback]);
   return <div className="command">
-    <div className="command-heading">
-      <h3 className="command-label">{title}</h3>
-      <button type="button" onClick={copy} aria-label="复制命令" aria-live="polite" data-copied={feedback === '已复制'}>
-        {feedback === '已复制' ? <Check size={17}/> : <Copy size={17}/>}{feedback || '复制'}
+    <div className="command-actions">
+      <button type="button" className="command-copy" onClick={copy} data-copied={feedback === '已复制'}>
+        {feedback === '已复制' ? <Check size={16}/> : <Copy size={16}/>}
+        <span aria-live="polite">{feedback || title}</span>
+      </button>
+      <button type="button" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}>
+        {expanded ? '收起命令' : '查看命令'}<ChevronDown size={15} aria-hidden="true"/>
       </button>
     </div>
-    <code><span>{commandTokens(value)}</span></code>
+    <code id={id} hidden={!expanded}><span>{commandTokens(value)}</span></code>
   </div>;
 }
 
@@ -111,10 +120,8 @@ export default function Installer() {
         {product.note ?? desktopNotes[os]}
         {!docker && <a href={guide}>安装指南<ArrowUpRight size={15}/></a>}
       </p>
-      {docker
-        ? <Command key="docker" value={command}
-            title="Docker 拉取镜像"/>
-        : <Command key={command} value={command} title={(windows ? 'PowerShell' : 'Bash') + ' 在线安装'}/>}
+      <Command key={command} value={command}
+        title={docker ? '复制拉取命令' : windows ? '复制 PowerShell 命令' : '复制 Bash 命令'}/>
       <div className="manual">
         {docker && <span className="docker-hint">仅拉取镜像，不启动容器</span>}
         <a className="install-version" href={docker ? 'https://hub.docker.com/r/unbalancedcat/ipgw-meta/tags' : repository + '/releases/tag/' + version}>

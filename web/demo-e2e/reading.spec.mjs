@@ -243,15 +243,41 @@ test("wrapped commands keep one heading row and expose copy failures", async ({p
     writeText: async () => {throw new Error("denied");}
   }}));
   for (const [url, panel, heading] of [
-    ["/#install", ".command", ".command-heading"], ["/getting-started/cli/", ".expressive-code", "figcaption"]
+    ["/#install", ".command", ".command-copy"], ["/getting-started/cli/", ".expressive-code", "figcaption"]
   ]) {
     await page.goto(url);
     const block = page.locator(panel).first();
     await expect(block.locator(heading)).toHaveCSS("height","44px");
     await block.locator("button").first().click();
     await expect(block).toContainText("请手动复制");
+    if (panel === ".command") await expect(block.locator("code")).toBeVisible();
     await noOverflow(page);
   }
+});
+
+test("desktop scrollbars follow the theme and the library keeps its width on hover and focus", async ({page}) => {
+  await page.setViewportSize({width:1440,height:800});
+  await page.mouse.move(700,350);
+  await page.goto("/getting-started/cli/");
+  const nav = page.locator("#library");
+  const thumb = target => target.evaluate(el => getComputedStyle(el, "::-webkit-scrollbar-thumb").backgroundColor);
+  const root = page.locator("html");
+  const clear = "rgba(0, 0, 0, 0)";
+  await page.emulateMedia({colorScheme:"dark"});
+  const dark = await thumb(root);
+  expect(dark).not.toBe(clear);
+  expect(await thumb(nav)).toBe(clear);
+  const width = await nav.evaluate(el => el.clientWidth);
+  await nav.hover();
+  await expect.poll(() => thumb(nav)).not.toBe(clear);
+  expect(await nav.evaluate(el => el.clientWidth)).toBe(width);
+  await page.mouse.move(700,350);
+  await expect.poll(() => thumb(nav)).toBe(clear);
+  await nav.locator("a").first().focus();
+  await expect.poll(() => thumb(nav)).not.toBe(clear);
+  await page.emulateMedia({colorScheme:"light"});
+  await expect.poll(() => thumb(root)).not.toBe(dark);
+  expect(await thumb(nav)).not.toBe(clear);
 });
 
 test("FAQ categories follow the current set of questions", async ({page}) => {
