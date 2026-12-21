@@ -6,9 +6,9 @@ import { groupForTab, MOBILE_NAV_GROUPS, type MobileGroupKey, type MobileTabKey 
 import { DockRefraction } from "./DockGlass";
 
 const groupIcons: Record<MobileGroupKey, React.ReactNode> = {
-  status: <Wifi className="h-[21px] w-[21px]" />,
-  config: <SlidersHorizontal className="h-[21px] w-[21px]" />,
-  system: <Settings className="h-[21px] w-[21px]" />,
+  status: <Wifi />,
+  config: <SlidersHorizontal />,
+  system: <Settings />,
 };
 
 function useMobileBottomAvoidance(): boolean {
@@ -224,13 +224,13 @@ export function MobileBottomDock({
 
   const bottomOffset = needsGestureAvoidance
     ? "max(28px, env(safe-area-inset-bottom, 0px))"
-    : "max(12px, env(safe-area-inset-bottom, 0px))";
+    : "max(16px, env(safe-area-inset-bottom, 0px))";
 
   return (
     <nav
       aria-label="主导航"
       style={{ bottom: bottomOffset }}
-      className="fixed left-1/2 -translate-x-1/2 z-40 w-[min(calc(100%-4rem),204px)] transition-[bottom] duration-200"
+      className="fixed left-1/2 -translate-x-1/2 z-40 w-[min(calc(100%-2rem),264px)] transition-[bottom] duration-200"
     >
       <div className="apple-liquid-dock rounded-full">
         <DockRefraction />
@@ -243,14 +243,17 @@ export function MobileBottomDock({
             if (e.target === e.currentTarget) finishPointer(e, true);
           }}
           onContextMenu={(e) => e.preventDefault()}
-          className="relative grid grid-cols-3 touch-none select-none"
+          className="dock-track relative grid grid-cols-3 touch-none select-none"
         >
           <div
             ref={pill}
             aria-hidden="true"
             data-pressed={preview !== null || undefined}
             className="apple-liquid-pill pointer-events-none absolute inset-y-0 left-0 w-1/3 rounded-full"
-          />
+          >
+            {/* A shallow bevel avoids duplicating the label under the moving rim. */}
+            <DockRefraction depth={0.26} />
+          </div>
 
           {MOBILE_NAV_GROUPS.map((group, idx) => {
             const active = idx === highlightedIdx;
@@ -262,17 +265,9 @@ export function MobileBottomDock({
                 onClick={(e) => {
                   if (e.detail === 0) onSelectGroup(group.key);
                 }}
-                className={`relative z-10 flex h-[44px] flex-col items-center justify-center gap-0.5 rounded-full transition-colors duration-150 cursor-pointer select-none ${
-                  active
-                    ? "dock-active font-semibold"
-                    : "text-foreground/85 hover:text-foreground"
-                }`}
+                className={active ? "dock-active" : undefined}
               >
-                <span
-                  className={`relative motion-safe:transition-transform duration-150 ${
-                    active && preview !== null ? "motion-safe:scale-110" : ""
-                  }`}
-                >
+                <span className="relative">
                   {groupIcons[group.key]}
                   {group.key === "system" && hasUpdate && (
                     <span className="absolute -top-0.5 -right-1 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-background/80" />

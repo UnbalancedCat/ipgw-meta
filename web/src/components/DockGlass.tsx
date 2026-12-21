@@ -16,8 +16,11 @@ function displacementMap(width: number, height: number) {
       const x = (i + 0.5) / 2;
       const dx = x - Math.max(radius, Math.min(width - radius, x));
       const distance = Math.hypot(dx, y);
-      const edge = Math.min(1, Math.max(0, 2 * distance / radius - 1));
-      const amount = 122 * edge ** 3 / (distance || 1);
+      // Model a circular bevel on the outer 40% of the radius. Snell's
+      // law for air to glass (n = 1.5) gives the ray angle inside it.
+      const sine = Math.min(1, Math.max(0, (distance / radius - 0.6) / 0.4));
+      const bend = Math.asin(sine) - Math.asin(sine / 1.5);
+      const amount = 110 * Math.tan(bend) / (distance || 1);
       const p = 4 * (j * canvas.width + i);
       image.data[p] = 128 - dx * amount;
       image.data[p + 1] = 128 - y * amount;
@@ -28,9 +31,9 @@ function displacementMap(width: number, height: number) {
   return canvas.toDataURL();
 }
 
-// A sibling of the frosted base, so a browser ignoring SVG backdrop
-// filters still shows the blur. Never filter the labels or the hit targets.
-export function DockRefraction() {
+// Each lens has its own map. Translation and scale don't resize its layout
+// box, so the moving lens reuses the same texture for the whole gesture.
+export function DockRefraction({ depth = 0.8 }: { depth?: number }) {
   const id = useId();
   const edge = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<{ width: number; height: number; href: string }>();
@@ -62,7 +65,7 @@ export function DockRefraction() {
             colorInterpolationFilters="sRGB">
             <feImage width={map.width} height={map.height} href={map.href} result="field" />
             <feDisplacementMap in="SourceGraphic" in2="field" xChannelSelector="R" yChannelSelector="G"
-              scale={map.height * 0.63} />
+              scale={map.height * depth} />
           </filter>
         </svg>
       )}
