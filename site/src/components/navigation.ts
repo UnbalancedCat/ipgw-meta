@@ -2,6 +2,14 @@ export function bindReadingNavigation() {
   const controls = document.querySelectorAll<HTMLButtonElement>('.reading-bar [aria-controls]');
   const sections = Array.from(document.querySelectorAll<HTMLAnchorElement>('#chapters a'), link =>
     ({ link, target: document.getElementById(decodeURIComponent(link.hash.slice(1))) }));
+  const categories = document.querySelectorAll<HTMLAnchorElement>('#library [data-category]');
+  function selectGroup(id: string) {
+    for (const link of categories) {
+      if (link.dataset.category === id) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    }
+    for (const {link} of sections) link.hidden = link.dataset.group !== id;
+  }
   let opened: HTMLButtonElement | undefined;
   let panel: HTMLElement | null = null;
   function dismiss(restore = false) {
@@ -55,7 +63,17 @@ export function bindReadingNavigation() {
       if (section.target.getBoundingClientRect().top > edge) break;
       selected = section;
     }
-    if (!selected || selected.link.hasAttribute('aria-current')) return;
+    if (!selected) return;
+    if (categories.length) {
+      // The last category may be shorter than the viewport.
+      const anchor = sections.find(s => s.link.hash === location.hash);
+      if (anchor?.target && innerHeight + scrollY >= document.documentElement.scrollHeight - 2 &&
+          anchor.target.getBoundingClientRect().top >= edge - 48) selected = anchor;
+      const id = selected.link.dataset.group || (selected.target?.tagName === "H2" ? selected.target.id : categories[0].dataset.category!);
+      selectGroup(id);
+      if (selected.link.hidden) selected = sections.find(s => !s.link.hidden) ?? selected;
+    }
+    if (selected.link.hasAttribute('aria-current')) return;
     for (const { link } of sections) link.removeAttribute('aria-current');
     selected.link.setAttribute('aria-current', 'location');
     const nav = selected.link.parentElement!;
@@ -68,7 +86,9 @@ export function bindReadingNavigation() {
   function schedule() {
     if (!pending) { pending = true; requestAnimationFrame(sync); }
   }
+  sync();
   window.addEventListener('scroll', schedule, { passive: true });
   window.addEventListener('pageshow', schedule);
+  window.addEventListener('hashchange', schedule);
   new ResizeObserver(schedule).observe(document.querySelector('.reading-body')!);
 }

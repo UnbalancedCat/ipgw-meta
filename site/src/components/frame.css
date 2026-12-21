@@ -112,3 +112,7 @@ html[data-motion-off], html[data-motion-off] *, html[data-motion-off] *::before,
   transition: none !important;
   scroll-behavior: auto !important;
 }
+
+#library section > a:first-child + strong { margin-top: 1.25rem; }
+#chapters a[hidden] { display: none; }
+#chapters a[data-group] { padding-inline-start: .9rem; }

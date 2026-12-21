@@ -244,3 +244,15 @@ test("wrapped commands keep one heading row and expose copy failures", async ({p
     await noOverflow(page);
   }
 });
+
+test("FAQ categories follow the current set of questions", async ({page}) => {
+  await page.setViewportSize({width:1440,height:850});
+  await page.goto("/faq/");
+  const categories = page.locator("#library [data-category]");
+  await expect(categories).toHaveCount(5);
+  await categories.nth(1).click();
+  await expect(categories.nth(1)).toHaveAttribute("aria-current","location");
+  const links=page.locator("#chapters a:visible");
+  await expect(links.first()).toHaveAttribute("data-group","网络与登录");
+  await expect(page.locator("#library")).toContainText("返回文档");
+});
