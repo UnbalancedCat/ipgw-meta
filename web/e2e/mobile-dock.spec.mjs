@@ -95,6 +95,31 @@ test("light frost stays on the dock and text tabs animate in one row on narrow s
   await expect.poll(() => row.evaluate(el => el.scrollLeft)).toBe(0);
 });
 
+test("the backdrop shows progressively more color through the title row", async ({ app, page }) => {
+  await app.start();
+  // Probe the rendered tint, independent of the theme or content behind it.
+  await page.addStyleTag({ content: `
+    main::after { content: ""; position: fixed; inset: 0; background: red; }
+    .mobile-titles { visibility: hidden; }
+  ` });
+  const row = await page.locator(".mobile-titles").boundingBox();
+  const image = await page.screenshot({ clip: { x: 80, y: row.y, width: 8, height: 80 }, scale: "css" });
+  const [above, middle, below, clear] = await page.evaluate(async data => {
+    const img = new Image();
+    img.src = "data:image/png;base64," + data;
+    await img.decode();
+    const ctx = new OffscreenCanvas(img.width, img.height).getContext("2d");
+    ctx.drawImage(img, 0, 0);
+    return [10, 32, 46, 72].map(y => {
+      const [r, g] = ctx.getImageData(4, y, 1, 1).data;
+      return r - g;
+    });
+  }, image.toString("base64"));
+  expect(middle).toBeGreaterThan(above + 15);
+  expect(below).toBeGreaterThan(middle + 15);
+  expect(clear).toBeGreaterThan(250);
+});
+
 test("a quick tap lifts the lens past the rim without delaying selection", async ({ app, page }) => {
   await app.start();
   const dock = page.locator(".apple-liquid-dock");
