@@ -120,7 +120,9 @@ export default function Installer() {
         <a className="install-version" href={docker ? 'https://hub.docker.com/r/unbalancedcat/ipgw-meta/tags' : repository + '/releases/tag/' + version}>
           {docker ? 'Docker Hub · ' + downloadVersions.docker : product.binary + ' · ' + version}<ArrowUpRight size={14}/>
         </a>
-        <a href="/changelog/">更新日志<ArrowUpRight size={14}/></a>
+        <a href={product.binary === 'ipgw-meta'
+          ? '/changelog/cli/#' + downloadVersions.cli.replaceAll('.', '')
+          : '/changelog/ui/#' + downloadVersions.ui.replaceAll('.', '')}>更新日志<ArrowUpRight size={14}/></a>
         {!docker && <>
           <a href={base + script}>{script}</a>
           <a href={base + 'SHA256SUMS'}>SHA256SUMS</a>

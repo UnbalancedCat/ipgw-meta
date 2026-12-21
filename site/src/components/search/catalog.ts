@@ -23,7 +23,10 @@ const guides: Item[] = [
   { label: '认证方式', href: '/guides/auth-methods/', aliases: '扫码 登录 认证' },
   { label: '换机与旧版迁移', href: '/getting-started/migration/' },
   { label: '常见问题', href: '/faq/', aliases: 'FAQ' },
-  { label: '更新日志', href: '/changelog/' },
+  { label: '更新日志', href: '/changelog/', aliases:'更新概览' },
+  { label: '桌面端与 WebUI 更新日志', href: '/changelog/ui/' },
+  { label: 'CLI 与 Go SDK 更新日志', href: '/changelog/cli/' },
+  { label: '官网更新日志', href: '/changelog/site/', aliases: '网站 周版本' },
 ];
 
 function chapters(): Item[] {

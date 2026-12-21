@@ -211,20 +211,29 @@ for (const [path, names] of [
   });
 }
 
-test("both changelog timelines preserve their section links and release history", async ({ page }) => {
+test("three changelog timelines preserve their section links and release history", async ({ page }) => {
   await page.goto("/changelog/");
   const content = page.locator(body);
-  await expect(content.locator("h2")).toHaveText(["桌面客户端与 WebUI", "命令行 CLI 与 Go SDK"]);
+  await expect(page.locator("#library [aria-current]")).toHaveText("更新概览");
+  await expect(content.locator(".updates a")).toHaveCount(3);
+  await content.locator(".updates a").first().click();
+  await expect(page).toHaveURL(/changelog\/ui\/#ui-v022-beta/);
   await expect(content.locator("h3").first()).toHaveText("ui-v0.2.2-beta");
   await expect(content.locator("#ui-v022-beta")).toHaveText("ui-v0.2.2-beta");
   await expect(content.locator('a[href$="/releases/tag/ui-v0.2.2-beta"]')).toHaveCount(1);
   await expect(content.locator('a[href$="/releases/tag/ui-v0.2.1-beta"]')).toHaveCount(1);
   await expect(content.locator("#ui-v021-beta")).toHaveText("ui-v0.2.1-beta");
   await expect(content.locator("#ui-v020-beta")).toHaveText("ui-v0.2.0-beta");
+  await page.goto("/changelog/#v195");
+  await expect(page).toHaveURL(/changelog\/cli\/#v195/);
   await expect(content.locator("#v195")).toHaveText("v1.9.5");
-  await content.getByRole("link", { name: "命令行和 Go SDK" }).click();
-  await expect(content.locator("#命令行-cli-与-go-sdk")).toBeInViewport();
+  await expect(content.locator("#v195")).toBeInViewport();
   await expect(content.locator("#v100")).toBeVisible();
+  await page.locator("#library").getByText("官方网站").click();
+  await expect(content.locator("h3").first()).toHaveText(/^\d{2}w\d{2}[a-z]+$/);
+  await expect(content.locator("#早期更新")).toBeVisible();
+  await page.goto("/changelog/#ui-v022-beta");
+  await expect(page).toHaveURL(/changelog\/ui\/#ui-v022-beta/);
   await noOverflow(page);
 });
 

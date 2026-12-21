@@ -2,12 +2,14 @@
 import { ArrowUpRight } from 'lucide-react';
 import { repository, downloadVersions } from '../releases';
 
+import { website } from '../changelog';
 const docs = Astro.locals.starlightRoute.hasSidebar;
 ---
 <footer id="footer" class="site-footer" data-pagefind-ignore>
   <div>
     <a class="wordmark" href="/"><img src="/logo.png" alt="" width="32" height="32"/>IPGW-Meta</a>
     <p>东北大学校园网非官方开源客户端</p>
+    <a href={website.href}>官网 {website.version}</a>
     <a href={repository + '/blob/main/LICENSE'}>MIT License</a>
   </div>
   <nav aria-label="产品">

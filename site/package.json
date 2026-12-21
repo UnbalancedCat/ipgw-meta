@@ -9,7 +9,7 @@
     "dev": "astro dev",
     "build:demo": "npm --prefix ../web run build:demo",
     "typecheck": "astro sync && tsc --noEmit",
-    "prebuild": "node --test scripts/svg-compat.test.mjs",
+    "prebuild": "node --test scripts/svg-compat.test.mjs scripts/website-week.test.mjs",
     "build": "npm run build:demo && astro build",
     "preview": "astro preview"
   },

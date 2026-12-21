@@ -120,7 +120,7 @@ IPGW Key 可用于网关登录和 [CLI 前台保活](/guides/network-and-reconne
 | 桌面客户端、独立运行的 WebUI | `ui-v*` | 在「设置与安全」检查更新，手机端从「系统 → 关于」进入。支持原地更新且有新版本时可点「立即更新并重启」，其他安装方式请按原渠道升级。 |
 | Docker WebUI | `ui-v*` 对应的镜像标签 | 在 Compose 目录拉取新镜像并重建容器，见 [Docker 镜像升级步骤](/getting-started/web-docker/#更新-docker-镜像)。 |
 
-桌面端与 WebUI 只检查自身版本线。设置页同时显示界面版本和内置协议内核版本，例如 `ui-v0.2.2-beta` 对应内核 `v1.9.5`。应用内更新会一起替换当前程序及其内核。查看[双版本线更新日志](/changelog/)和 [CLI 自更新规范（ADR-0030）](https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/architecture/decisions/ADR-0030-self-update-trust-and-atomic-apply.md)。
+桌面端与 WebUI 只检查自身版本线。设置页同时显示界面版本和内置协议内核版本，例如 `ui-v0.2.2-beta` 对应内核 `v1.9.5`。应用内更新会一起替换当前程序及其内核。查看[更新概览](/changelog/)和 [CLI 自更新规范（ADR-0030）](https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/architecture/decisions/ADR-0030-self-update-trust-and-atomic-apply.md)。
 
 仍在使用 `ui-v0.2.1-beta` 时，点击「IPGW-Meta 官网」会自动跳转到 [ipgw-meta.unbalancedcat.cn](https://ipgw-meta.unbalancedcat.cn/)。从 `ui-v0.2.2-beta` 起，客户端直接打开新地址。
 
