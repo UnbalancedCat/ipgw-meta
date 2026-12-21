@@ -48,7 +48,27 @@ test("touch drag previews a group, cancel restores it, release commits once", as
   await expect(page.locator("main")).toContainText("已保存的账号配置");
 });
 
-test("a quick tap lifts the clear lens past the rim without delaying selection", async ({ app, page }) => {
+test("frost stays behind the buttons and narrow top tabs keep their positions", async ({ app, page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await app.start();
+  const dock = page.locator(".apple-liquid-dock");
+  await expect(dock.locator("filter")).toHaveCount(2);
+  const frost = () => dock.evaluate(el => getComputedStyle(el, "::after").backdropFilter);
+  await expect.poll(frost).toContain("blur(");
+  const tabs = page.locator(".safe-top-bar button");
+  const bounds = () => tabs.evaluateAll(buttons => buttons.map(el => {
+    const { x, width, height } = el.getBoundingClientRect();
+    return [x, width, height];
+  }));
+  const initial = await bounds();
+  expect(initial).toHaveLength(3);
+  expect(initial.every(([x, w, h]) => x >= 0 && x + w <= 320 && w >= 44 && h >= 44)).toBe(true);
+  await tabs.last().tap();
+  await expect(tabs.last()).toHaveAttribute("aria-current", "page");
+  expect(await bounds()).toEqual(initial);
+});
+
+test("a quick tap lifts the lens past the rim without delaying selection", async ({ app, page }) => {
   await app.start();
   const dock = page.locator(".apple-liquid-dock");
   await expect(dock.locator("filter")).toHaveCount(2);

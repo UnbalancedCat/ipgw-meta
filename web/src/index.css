@@ -151,13 +151,56 @@ input[type="number"] {
   );
 }
 
+.safe-top-bar, .apple-liquid-dock {
+  --selected: #004da9;
+  --selection: rgb(0 92 189 / .105);
+}
+.dark :is(.safe-top-bar, .apple-liquid-dock) {
+  --selected: #9bd1ff;
+  --selection: rgb(104 185 255 / .17);
+}
+
+/* Size the tabs by their labels. Selection changes only paint, never width. */
+.mobile-tabs {
+  margin-inline: auto;
+  max-width: 32rem;
+  padding-inline: .75rem;
+  gap: .25rem;
+  scrollbar-width: none;
+}
+.mobile-tabs button {
+  flex: 1 0 auto;
+  min-width: 44px;
+  height: 44px;
+  padding-inline: .65rem;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--foreground) 75%, var(--background));
+  border-radius: 999px;
+  -webkit-tap-highlight-color: transparent;
+}
+.mobile-tabs button::before {
+  content: "";
+  position: absolute;
+  inset: 2px 0;
+  border-radius: inherit;
+}
+.mobile-tabs button[aria-current] { color: var(--selected); }
+.mobile-tabs button[aria-current]::before {
+  background: linear-gradient(var(--selection), var(--selection)), color-mix(in srgb, var(--card) 80%, transparent);
+  box-shadow: inset 0 1px 1px #fff6, inset 0 0 0 1px var(--selection), 0 2px 6px #0f244610;
+}
+.mobile-tabs button:active::before { background: var(--selection); }
+.mobile-tabs button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .mobile-tabs button, .mobile-tabs button::before { transition: color 160ms, box-shadow 160ms, scale 160ms; }
+  .mobile-tabs button:active::before { scale: .95; }
+}
+
 /* Two separate lenses. Only the moving one grows beyond the outer rim. */
 .apple-liquid-dock {
   --tint: 255 255 255;
   --edge: rgb(255 255 255 / .96);
   --shade: rgb(17 32 56 / .19);
-  --selection: rgb(40 58 84 / .055);
-  --selected: #0054bd;
   position: relative;
   padding: 6px;
   color: #17202c;
@@ -170,8 +213,6 @@ input[type="number"] {
   --tint: 25 26 30;
   --edge: rgb(255 255 255 / .56);
   --shade: rgb(0 0 0 / .52);
-  --selection: rgb(255 255 255 / .075);
-  --selected: #85c5ff;
   color: #fafafa;
 }
 
@@ -198,10 +239,21 @@ input[type="number"] {
     backdrop-filter: blur(14px) saturate(160%);
   }
 
-  /* Let the live page show through the SVG displacement map without
-     tinting or diffusing the centre of the glass. */
+  /* Frost the symbols' backdrop after refraction. Leave the outer bevel
+     clear and keep this layer below both the buttons and the moving lens. */
   .apple-liquid-dock:where(:has(> svg))::before {
     content: none;
+  }
+  .apple-liquid-dock:where(:has(> svg))::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: rgb(var(--tint) / .72);
+    -webkit-backdrop-filter: blur(7px) saturate(145%);
+    backdrop-filter: blur(7px) saturate(145%);
+    mask-image: linear-gradient(transparent, #000 17%, #000 84%, transparent);
   }
 }
 
@@ -225,7 +277,7 @@ input[type="number"] {
   height: 52px;
   gap: 3px;
   border-radius: 999px;
-  font-weight: 550;
+  font-weight: 600;
   cursor: pointer;
   transition: color 120ms ease-out;
 }
@@ -283,7 +335,8 @@ input[type="number"] {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  .dock-refraction, .apple-liquid-pill::before,
+  .mobile-tabs button[aria-current] { outline: 2px solid currentColor; outline-offset: -2px; }
+  .dock-refraction, .apple-liquid-dock::after, .apple-liquid-pill::before,
   .apple-liquid-pill::after, .dock-track::before { display: none; }
   .dock-track .dock-active { outline: 2px solid currentColor; outline-offset: -2px; }
 }
