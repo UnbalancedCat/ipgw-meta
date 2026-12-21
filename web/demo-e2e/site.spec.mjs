@@ -47,6 +47,68 @@ async function checkPhoneFrame(page) {
   expect(await frame.locator(".phone-gesture").evaluate(el => parseFloat(getComputedStyle(el, "::after").height))).toBeGreaterThan(2);
 }
 
+test.describe("handset fullscreen", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("uses the actual viewport, keeps the same WebUI through rotation and restores the case", async ({ page, site }) => {
+    const frame = phone(page);
+    await checkPhoneFrame(page);
+    await button(page, "全屏体验").tap();
+    await expect(page.locator(".phone-camera")).toBeHidden();
+    await expect(page.locator(".phone-gesture")).toBeHidden();
+    await expect(frame.locator("html")).not.toHaveClass(/phone-preview/);
+    await expect(frame.locator(".safe-top-bar")).toHaveCSS("padding-top", "0px");
+    await expect(frame.locator(".apple-liquid-dock")).toHaveCSS("width", "264px");
+    await expect(page.locator(".phone-window iframe")).toHaveCSS("transform", "none");
+    await button(frame, "系统").tap();
+    await button(frame, "关于").tap();
+    for (const [width, height] of [[844, 390], [320, 640], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(() => frame.locator("html").evaluate(() => innerWidth)).toBe(width);
+      await expect(button(frame, "关于")).toHaveAttribute("aria-current", "page");
+      await expect(button(page, "退出全屏")).toBeInViewport({ ratio: 1 });
+      await expect(button(page, "沉浸全屏")).toBeInViewport({ ratio: 1 });
+    }
+    await button(page, "退出全屏").tap();
+    await checkPhoneFrame(page);
+    await expect(button(frame, "关于")).toHaveAttribute("aria-current", "page");
+  });
+
+  test("immersive mode fills the viewport and returns to the expanded simulator", async ({ page, site }) => {
+    await button(page, "全屏体验").tap();
+    await button(page, "沉浸全屏").tap();
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement?.className)).toBe("simulator");
+    const exit = button(page, "退出沉浸全屏");
+    await expect(exit).toBeVisible();
+    await expect(button(page, "重置演示")).toBeHidden();
+    await expect(page.locator(".phone-window iframe")).toHaveCSS("height", "844px");
+    await expect(phone(page).locator("html")).toHaveClass(/phone-immersive/);
+    await button(phone(page), "套餐与账单").tap();
+    await exit.tap();
+    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+    await expect(button(page, "退出全屏")).toBeVisible();
+    await expect(button(phone(page), "套餐与账单")).toHaveAttribute("aria-current", "page");
+  });
+
+  test("denied and unavailable native fullscreen keep the borderless view usable", async ({ page, site }) => {
+    await page.evaluate(() => {
+      Element.prototype.requestFullscreen = async () => { throw new TypeError("denied"); };
+    });
+    await button(page, "全屏体验").tap();
+    await button(page, "沉浸全屏").tap();
+    await expect(page.locator(".fullscreen-error")).toBeVisible();
+    await button(page, "退出全屏").tap();
+    await page.addInitScript(() => Object.defineProperty(document, "fullscreenEnabled", { value: false }));
+    await page.reload();
+    await expect(button(page, "移动 WebUI")).toBeEnabled();
+    await button(page, "全屏体验").tap();
+    await expect(button(page, "沉浸全屏")).toHaveCount(0);
+    await expect(page.locator(".phone-camera")).toBeHidden();
+    await button(phone(page), "配置").tap();
+    await expect(button(phone(page), "账号配置")).toHaveAttribute("aria-current", "page");
+  });
+});
+
 async function checkCover(page) {
   const brand = page.locator(".hero-brand");
   await expect(brand).toHaveText("IPGW-Meta");

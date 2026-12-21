@@ -66,6 +66,7 @@ body:has(.demo-rule-dialog) .ip-sheet,
 
 /* The website draws the camera, clock and gesture bar above this full-bleed viewport.
    Scroll through the translucent bars, while keeping controls inside the safe area. */
+.phone-immersive .safe-top-bar { padding-right: 52px; }
 .phone-preview {
   --status-height: 12vw;
   --home-height: 8.75vw;

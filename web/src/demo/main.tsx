@@ -127,10 +127,11 @@ function Demo() {
   }, [model]);
 
   if (!auth?.authenticated) return <p role="status">正在加载演示…</p>;
+  const mobile = !tray && (model.mobileViewport || model.isMobilePreview);
   const app: AppView = {
-    ...model, auth: { ...auth, desktop_mode: tray || !model.mobileViewport },
+    ...model, auth: { ...auth, desktop_mode: !mobile },
     protectedRuleIds,
-    isTrayRoute: tray, isMainMiniMode: false, isMobileLayout: !tray && model.mobileViewport,
+    isTrayRoute: tray, isMainMiniMode: false, isMobileLayout: mobile,
     selectProfile: name => window.dispatchEvent(new CustomEvent("ipgw-demo:select", { detail: name })),
     setOneTimeDialog: choice => {
       if (!choice) return model.setOneTimeDialog(null);
