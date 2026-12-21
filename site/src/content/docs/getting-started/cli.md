@@ -99,7 +99,7 @@ ipgw-meta profile add campus --username 20260001 --credential-provider prompt --
 
 只想查看可用版本时运行 `ipgw-meta update --check`。执行 `ipgw-meta update` 并确认后，客户端会校验发布包，整体替换三个入口，失败时回滚。查看 [CLI 自更新规范（ADR-0030）](https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/architecture/decisions/ADR-0030-self-update-trust-and-atomic-apply.md)。
 
-脚本可用 `ipgw-meta --json status` 获取结构化结果。参数、退出码及集成方式详见 [CLI 参考](/cli/commands/)、[JSON CLI 契约](https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/reference/json-cli.md)和 [Go SDK 参考](https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/reference/go-sdk.md)。
+脚本可用 `ipgw-meta --json status` 获取结构化结果。参数、退出码及集成方式详见 [CLI 参考](/cli/commands/)、[JSON CLI 契约](/developer/json/)和 [Go SDK 参考](/developer/sdk/)。
 
 ## 卸载
 

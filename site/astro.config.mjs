@@ -46,6 +46,10 @@ export default defineConfig({
           label: '命令行 CLI',
           items: ['cli/overview', 'cli/start', 'cli/commands', 'cli/login', 'cli/profiles', 'cli/sessions', 'cli/account', 'cli/network', 'cli/keepalive', 'cli/update', 'cli/legacy'],
         },
+        {
+          label: '开发者参考',
+          items: ['developer/overview', 'developer/sdk', 'developer/json', 'developer/http', 'developer/events', 'developer/errors'],
+        },
         'faq',
         'changelog',
       ],

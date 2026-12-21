@@ -5,13 +5,12 @@ import Signal from './Signal.astro';
 import InstallStream from './InstallStream.astro';
 import MotionPreview from './MotionPreview.astro';
 import FeatureWave from './FeatureWave.astro';
-import { repository } from '../../releases';
 import './landing.css';
 
 const guides = [
   { icon: BookOpen, title: '第一次登录', href: '/guides/auth-methods/', text: '临时使用可以扫码。需要断线重连时，再添加账号配置并授权。' },
   { icon: ShieldCheck, title: '登录成功的判断', href: '/guides/security/#登录成功的判断', text: '网关确认登录后，客户端还会复查在线状态，核对账号是否与目标完全一致。' },
-  { icon: Code2, title: '接入 Go SDK', href: repository + '/blob/v1.9.5/docs/reference/go-sdk.md', text: '在自己的 Go 项目中查询状态、管理在线设备，或用 CLI 的 JSON 输出对接脚本。' },
+  { icon: Code2, title: '接入 Go SDK', href: '/developer/sdk/', text: '在自己的 Go 项目中查询状态、管理在线设备，或用 CLI 的 JSON 输出对接脚本。' },
 ];
 const faq = [
   ['为什么开启代理后连不上校园网？', '先确认已接入校园网，再用 ipgw-meta doctor --probe 检查网络。若使用 TUN 或 Fake-IP，请对照指南检查校园网域名的直连和 DNS 设置。', '/guides/proxy/', '查看排查步骤'],

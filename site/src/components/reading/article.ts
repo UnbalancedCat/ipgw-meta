@@ -184,7 +184,9 @@ export function enhanceArticle(widget: HTMLElement, body: HTMLElement, title: HT
   for (const button of body.querySelectorAll<HTMLButtonElement>(".expressive-code .copy button")) {
     const frame = button.closest("figure")!;
     const language = frame.querySelector("pre")?.dataset.language ?? "";
-    const label = frame.querySelector(".title");
+    const heading = frame.querySelector("figcaption.header");
+    const label = frame.querySelector(".title") ?? heading?.appendChild(document.createElement("span"));
+    label?.classList.add("title");
     if (label && !label.textContent) label.textContent = ({
       powershell: "PowerShell", bash: "Bash", json: "JSON", go: "Go", text: "文本", yaml: "YAML",
     } as Record<string,string>)[language] ?? (language || "代码");

@@ -55,6 +55,13 @@ function extract() {
     .concat(all(history,/^\s*case (".*"):/gm).flatMap(row=>all(row,/"(\w+)"/g)))) routes.push('POST '+prefix+op);
   const events = [...new Set([...all(show(ui,'internal/webui/events.go'), /Event\w+\s+= "(\w+)"/g),
     ...all(git('grep','-h','Publish("','refs/tags/'+ui,'--','internal/webui/*.go',':!*_test.go'),/Publish\("(\w+)"/g)])].sort();
+  // Validate the names shown to readers against the tagged Go wire definitions.
+  const wire = git('grep','-h','-E','"[a-z_]+','refs/tags/'+ui,'--',
+    'internal/webui/*.go',':(top,glob)*.go',':!*_test.go');
+  const fields = new Set(all(wire, /"([a-z_]+)(?:,omitempty)?"/g));
+  for (const [, key] of read('site/src/content/docs/developer/http.md').matchAll(/`([a-z_]+)`/g)) {
+    assert.ok(key === 'false' || fields.has(key), 'Unknown HTTP field: ' + key);
+  }
   const implementation = git('rev-parse','refs/tags/'+ui+':internal/webui');
   return {versions,sources,tree,globals,exits,sdk,json,routes:routes.sort(),events,implementation};
 }

@@ -7,7 +7,7 @@ description: 命令行工具与 Go SDK 的版本历史、升级说明和下载�
 
 ### v1.9.5
 
-2026-12-18 · [发布说明与下载](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.9.5) · [命令行安装](/getting-started/cli/) · [Go SDK 参考](https://github.com/UnbalancedCat/ipgw-meta/blob/v1.9.5/docs/reference/go-sdk.md)
+2026-12-18 · [发布说明与下载](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.9.5) · [命令行安装](/getting-started/cli/) · [Go SDK 参考](/developer/sdk/)
 
 - [前台保活](/guides/network-and-reconnect/#在终端里保活)支持 IPGW Key 和 CAS 密码，Linux 可生成 systemd 用户服务模板。
 - 支持[跨机导入导出账号配置](/getting-started/migration/)，凭据及引用留在原机。
