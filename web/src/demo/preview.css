@@ -67,15 +67,18 @@ body:has(.demo-rule-dialog) .ip-sheet,
 /* In immersive mode the frame paints under the camera. The host passes the
    clearance to the title and initial content, keeping the backdrop continuous. */
 .phone-flat .safe-top-bar { padding-top: var(--phone-top, 0px); }
-.phone-immersive .safe-top-bar { padding-right: 52px; }
-.phone-immersive .demo-qr { top: var(--phone-top); padding-inline: 52px; }
-@media (max-width: 379px) {
-  /* Share the title row with the 44px exit control, even at 320px. */
-  .phone-immersive .safe-top-bar > :last-child {
-    padding-inline: 8px 4px;
-    gap: clamp(5px, 15vw - 43px, 14px);
-  }
+/* The widest group needs 240px of text. Split the remaining space between
+   the two margins and two gaps after reserving the host's exit control. */
+.phone-immersive {
+  --title-gap: clamp(8px, (100vw - 288px) / 4, 16px);
+  --exit-space: calc(48px + var(--title-gap));
 }
+.phone-immersive .safe-top-bar { padding-right: var(--exit-space); }
+.phone-immersive .mobile-titles {
+  padding-inline: var(--title-gap) 0;
+  gap: var(--title-gap);
+}
+.phone-immersive .demo-qr { top: var(--phone-top); padding-inline: var(--exit-space); }
 .phone-flat .safe-bottom-dock {
   /* Leave the centers of both reconnect switches outside the hit area. */
   width: clamp(174px, 100% - 9.75rem, 246px);
@@ -100,9 +103,7 @@ body:has(.demo-rule-dialog) .ip-sheet,
 /* Keep the blur inside the header. A masked backdrop can end in a hard edge
    when the browser composites the scaled phone iframe. */
 .phone-preview .safe-top-bar::before {
-  content: "";
-  position: absolute;
-  inset: 0;
+  mask-image: none;
   -webkit-backdrop-filter: blur(16px) saturate(150%);
   backdrop-filter: blur(16px) saturate(150%);
 }
