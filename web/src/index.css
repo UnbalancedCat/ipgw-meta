@@ -27,7 +27,9 @@
 }
 
 :root {
-  color-scheme: light;
+  /* The app already follows system dark mode via .dark. Prevent an
+     additional browser recolor when the user selects the light palette. */
+  color-scheme: only light;
   --background: #f8fafc;
   --foreground: #0f172a;
   --card: #ffffff;
@@ -114,26 +116,27 @@ input[type="number"] {
   border-radius: 9999px;
 }
 
-/* Hide the filter edge under the opaque peak of the tint. Below the
-   titles only the tint fades, so scrolling text stays sharp as it appears. */
+/* Fade the tint through the title itself. Measure from the bottom so
+   a taller camera inset only extends the blur above the title row. */
 .safe-top-bar::before {
   content: "";
   position: absolute;
-  inset: 0 0 10px;
-  -webkit-backdrop-filter: blur(6px) saturate(135%);
-  backdrop-filter: blur(6px) saturate(135%);
+  inset: 0 0 -12px;
+  -webkit-backdrop-filter: blur(5px) saturate(135%);
+  backdrop-filter: blur(5px) saturate(135%);
+  mask-image: linear-gradient(to top, transparent 10px, #0002 21px, #0008 36px, #000e 52px, #000 68px);
 }
+
 .harmony-topbar-bg {
-  background: linear-gradient(
-    color-mix(in srgb, var(--background) 42%, transparent) calc(100% - 90px),
-    color-mix(in srgb, var(--background) 56%, transparent) calc(100% - 74px),
-    color-mix(in srgb, var(--background) 82%, transparent) calc(100% - 60px),
-    var(--background) calc(100% - 46px),
-    color-mix(in srgb, var(--background) 92%, transparent) calc(100% - 38px),
-    color-mix(in srgb, var(--background) 50%, transparent) calc(100% - 23px),
-    color-mix(in srgb, var(--background) 8%, transparent) calc(100% - 8px),
-    transparent
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  background: linear-gradient(to top,
+    transparent 26px,
+    color-mix(in srgb, var(--background) 32%, transparent) 60px,
+    color-mix(in srgb, var(--background) 44%, transparent) 80px,
+    color-mix(in srgb, var(--background) 50%, transparent)
   );
+  mask-image: linear-gradient(to top, transparent 20px, #0002 28px, #0009 37px, #000e 46px, #000 60px);
 }
 
 .mobile-titles {
@@ -145,6 +148,7 @@ input[type="number"] {
 }
 .mobile-titles button {
   font-size: 22px;
+  text-shadow: 0 1px 4px color-mix(in srgb, var(--background) 65%, transparent);
   font-weight: 500;
   padding-top: 4px;
   color: var(--muted-foreground);
