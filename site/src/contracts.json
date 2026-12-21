@@ -6,25 +6,55 @@
   },
   "sources": {
     "v1.9.5": {
-      "operations/offline-install": "2e23bdb568f745e40b663e0a32e4d071aa58bf8d",
-      "operations/config-migration": "27e419e5652aca172f1a0ec14413523312e77038",
-      "reference/cli": "aac3acbe55870c0b371d84829da2f8096a31c8a0",
-      "reference/json-cli": "d85ac8d8702862e5046be19a345d3bbe57ecf9e0",
-      "reference/go-sdk": "dd74dc90637dde24faafa39b8eb5042094af2b21",
-      "runbooks/tun-troubleshooting": "4d3e3d87f94e9532c508ebdc698db6b05cb195ab",
-      "runbooks/headless-auth": "1b045800e0370baf09a78550b4b108bd1b67aea5",
-      "architecture/protocol-correctness": "77574a17ef2689096647fbd2fdef95443ce783f1",
-      "compatibility/auth-capabilities": "9e45d43a422f603b78d9d92ff19fc363b8c04aed",
-      "architecture/security": "38a0f60307871cff913ba384e7445213e506a925"
+      "operations/offline-install": {
+        "blob": "2e23bdb568f745e40b663e0a32e4d071aa58bf8d"
+      },
+      "operations/config-migration": {
+        "blob": "27e419e5652aca172f1a0ec14413523312e77038"
+      },
+      "reference/cli": {
+        "blob": "aac3acbe55870c0b371d84829da2f8096a31c8a0"
+      },
+      "reference/json-cli": {
+        "blob": "d85ac8d8702862e5046be19a345d3bbe57ecf9e0"
+      },
+      "reference/go-sdk": {
+        "blob": "dd74dc90637dde24faafa39b8eb5042094af2b21"
+      },
+      "runbooks/tun-troubleshooting": {
+        "blob": "4d3e3d87f94e9532c508ebdc698db6b05cb195ab"
+      },
+      "runbooks/headless-auth": {
+        "blob": "1b045800e0370baf09a78550b4b108bd1b67aea5"
+      },
+      "architecture/protocol-correctness": {
+        "blob": "77574a17ef2689096647fbd2fdef95443ce783f1"
+      },
+      "compatibility/auth-capabilities": {
+        "blob": "9e45d43a422f603b78d9d92ff19fc363b8c04aed"
+      },
+      "architecture/security": {
+        "blob": "38a0f60307871cff913ba384e7445213e506a925"
+      }
     },
     "ui-v0.2.2-beta": {
-      "architecture/security": "38a0f60307871cff913ba384e7445213e506a925",
-      "operations/ui-install": "93461f6503daada2208bcd66555864952e59f7ad",
-      "reference/webui": "dd2b0ae8f6ec21e6b7547bda302b3b70a333ad0f",
-      "dockerhub": "2cb2c818d9ab98d89933263cdc004d0386c07f09"
+      "architecture/security": {
+        "blob": "38a0f60307871cff913ba384e7445213e506a925"
+      },
+      "operations/ui-install": {
+        "blob": "93461f6503daada2208bcd66555864952e59f7ad"
+      },
+      "reference/webui": {
+        "blob": "dd2b0ae8f6ec21e6b7547bda302b3b70a333ad0f"
+      },
+      "dockerhub": {
+        "blob": "2cb2c818d9ab98d89933263cdc004d0386c07f09"
+      }
     },
     "ui-v0.2.0-beta": {
-      "operations/ui-install": "c01f7a43d5c07a64e0cab4b86a51beede142f210"
+      "operations/ui-install": {
+        "blob": "c01f7a43d5c07a64e0cab4b86a51beede142f210"
+      }
     }
   },
   "tree": [

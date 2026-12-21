@@ -30,8 +30,9 @@ function extract() {
     [ui, ['architecture/security','operations/ui-install','reference/webui','dockerhub']],
     ['ui-v0.2.0-beta',['operations/ui-install']],
   ]) {
+    // Identify the value as a Git blob ID, independent of the document name.
     sources[version] = Object.fromEntries(paths.map(path => [
-      path, git('rev-parse','refs/tags/' + version + ':docs/' + path + '.md')
+      path, { blob: git('rev-parse','refs/tags/' + version + ':docs/' + path + '.md') }
     ]));
   }
   const manual = show(cli,'docs/reference/cli.md');
@@ -77,9 +78,9 @@ if (process.argv.includes('--verify')) {
   assert.deepEqual(data,extract(),'Review changed release definitions with npm --prefix site run contracts:update');
   for (const [tag,sources] of Object.entries(data.sources)) {
     if (tag !== cli && tag !== ui) continue;
-    for (const [path,hash] of Object.entries(sources)) {
+    for (const [path,{blob}] of Object.entries(sources)) {
       const current = git('ls-tree','HEAD','--','docs/'+path+'.md').split(/\s+/)[2];
-      if (current !== hash) console.warn('::notice::docs/'+path+'.md differs from '+tag+'; review at next release');
+      if (current !== blob) console.warn('::notice::docs/'+path+'.md differs from '+tag+'; review at next release');
     }
   }
 }
