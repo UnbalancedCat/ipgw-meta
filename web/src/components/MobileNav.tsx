@@ -13,43 +13,31 @@ const groupIcons: Record<MobileGroupKey, React.ReactNode> = {
 
 function useMobileBottomAvoidance(): boolean {
   const [needsGestureAvoidance, setNeedsGestureAvoidance] = useState(false);
-  const minHeightRef = useRef<number>(
-    typeof window !== "undefined" ? window.innerHeight : 0
-  );
-
   useEffect(() => {
-    if (typeof window === "undefined") return;
-
+    let minHeight = window.innerHeight;
     const standaloneMQ = window.matchMedia(
       "(display-mode: standalone), (display-mode: fullscreen)"
     );
 
     const evaluate = () => {
       const h = window.innerHeight;
-      if (h > 0 && (minHeightRef.current === 0 || h < minHeightRef.current)) {
-        minHeightRef.current = h;
-      }
+      if (h > 0 && (!minHeight || h < minHeight)) minHeight = h;
       const isFullscreenOrPWA =
         standaloneMQ.matches ||
         Boolean(document.fullscreenElement) ||
         Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
-      const toolbarCollapsed =
-        minHeightRef.current > 0 && h - minHeightRef.current >= 36;
+      const toolbarCollapsed = minHeight > 0 && h - minHeight >= 36;
       setNeedsGestureAvoidance(isFullscreenOrPWA || toolbarCollapsed);
     };
 
     evaluate();
-    window.addEventListener("resize", evaluate);
-    document.addEventListener("fullscreenchange", evaluate);
-    standaloneMQ.addEventListener("change", evaluate);
-    window.visualViewport?.addEventListener("resize", evaluate);
-
-    return () => {
-      window.removeEventListener("resize", evaluate);
-      document.removeEventListener("fullscreenchange", evaluate);
-      standaloneMQ.removeEventListener("change", evaluate);
-      window.visualViewport?.removeEventListener("resize", evaluate);
-    };
+    const listeners = new AbortController();
+    const options = { signal: listeners.signal };
+    window.addEventListener("resize", evaluate, options);
+    document.addEventListener("fullscreenchange", evaluate, options);
+    standaloneMQ.addEventListener("change", evaluate, options);
+    window.visualViewport?.addEventListener("resize", evaluate, options);
+    return () => listeners.abort();
   }, []);
 
   return needsGestureAvoidance;
@@ -69,33 +57,52 @@ export function MobileTopBar({
 
   const rowRef = useRef<HTMLDivElement>(null);
   const activeButtonRef = useRef<HTMLButtonElement>(null);
+  const lensRef = useRef<HTMLDivElement>(null);
+  const previous = useRef(new WeakMap<HTMLElement, DOMRect>());
 
   useLayoutEffect(() => {
     const row = rowRef.current;
     const button = activeButtonRef.current;
-    if (!row || !button) return;
+    const lens = lensRef.current;
+    if (!row || !button || !lens) return;
 
-    const reveal = () => {
-      const viewport = row.getBoundingClientRect();
-      const selected = button.getBoundingClientRect();
-      if (selected.left < viewport.left) row.scrollLeft += selected.left - viewport.left;
-      else if (selected.right > viewport.right) row.scrollLeft += selected.right - viewport.right;
+    const layout = () => {
+      const { offsetLeft: left, offsetWidth: width } = button;
+      lens.style.left = left + "px";
+      lens.style.width = width + "px";
+      if (left < row.scrollLeft) row.scrollLeft = left;
+      else if (left + width > row.scrollLeft + row.clientWidth) row.scrollLeft = left + width - row.clientWidth;
     };
 
-    reveal();
+    // Animate from the previous geometry, rasterizing the lens only at its final size.
+    layout();
+    row.querySelectorAll<HTMLElement>(".title-lens, button > span").forEach(node => {
+      const old = previous.current.get(node);
+      node.getAnimations().forEach(animation => animation.cancel());
+      const box = node.getBoundingClientRect();
+      previous.current.set(node, box);
+      if (!old?.width || !box.width || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      node.animate([
+        { transform: `translateX(${old.x - box.x}px) scale(${old.width / box.width},${old.height / box.height})` },
+        { transform: "none" },
+      ], { duration: 350, easing: "cubic-bezier(.2,.85,.28,1.08)" });
+    });
     if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(reveal);
+    const observer = new ResizeObserver(layout);
     observer.observe(row);
     observer.observe(button);
     return () => observer.disconnect();
   }, [activeTab]);
 
   return (
-    <header className="safe-top-bar fixed top-0 left-0 right-0 z-30 pointer-events-none">
+    <header className="safe-top-bar">
       {/* Extended progressive-blur immersive backdrop: stays solid behind title text, fades smoothly lower down */}
-      <div className="harmony-topbar-bg absolute inset-0 -bottom-9 pointer-events-none" />
+      <div className="harmony-topbar-bg" />
 
-      <div ref={rowRef} className="mobile-tabs relative z-10 pointer-events-auto flex h-[56px] items-center overflow-x-auto">
+      <div ref={rowRef} className="mobile-tabs">
+        <div ref={lensRef} className="title-lens" aria-hidden="true">
+          <DockRefraction depth={0.58} />
+        </div>
         {activeGroup.tabs.map((item) => {
           const active = item.key === activeTab;
           return (
@@ -105,11 +112,10 @@ export function MobileTopBar({
               type="button"
               aria-current={active ? "page" : undefined}
               onClick={() => onSelectTab(item.key)}
-              className="relative whitespace-nowrap cursor-pointer select-none"
             >
-              <span className="relative">{item.label}
+              <span>{item.label}
                 {item.key === "about" && hasUpdate && (
-                  <span className="pointer-events-none absolute -top-0.5 -right-2 h-1.5 w-1.5 rounded-full bg-amber-500" />
+                  <span className="title-update" />
                 )}
               </span>
             </button>
@@ -232,17 +238,13 @@ export function MobileBottomDock({
     }
   };
 
-  const bottomOffset = needsGestureAvoidance
-    ? "max(28px, env(safe-area-inset-bottom, 0px))"
-    : "max(16px, env(safe-area-inset-bottom, 0px))";
-
   return (
     <nav
       aria-label="主导航"
-      style={{ bottom: bottomOffset }}
-      className="fixed left-1/2 -translate-x-1/2 z-40 w-[min(calc(100%-2rem),264px)] transition-[bottom] duration-200"
+      data-raised={needsGestureAvoidance || undefined}
+      className="safe-bottom-dock"
     >
-      <div className="apple-liquid-dock rounded-full">
+      <div className="apple-liquid-dock">
         <DockRefraction />
         <div
           onPointerDown={handlePointerDown}
@@ -253,13 +255,13 @@ export function MobileBottomDock({
             if (e.target === e.currentTarget) finishPointer(e, true);
           }}
           onContextMenu={(e) => e.preventDefault()}
-          className="dock-track relative grid grid-cols-3 touch-none select-none"
+          className="dock-track"
         >
           <div
             ref={pill}
             aria-hidden="true"
             data-pressed={preview !== null || lifting || undefined}
-            className="apple-liquid-pill pointer-events-none absolute inset-y-0 left-0 w-1/3 rounded-full"
+            className="apple-liquid-pill"
           >
             {/* A shallow bevel avoids duplicating the label under the moving rim. */}
             <DockRefraction depth={0.26} />

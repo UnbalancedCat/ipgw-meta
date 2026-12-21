@@ -48,14 +48,18 @@ test("touch drag previews a group, cancel restores it, release commits once", as
   await expect(page.locator("main")).toContainText("已保存的账号配置");
 });
 
-test("frost stays behind the buttons and narrow top tabs keep their positions", async ({ app, page }) => {
+test("light frost leaves the bevel clear and the title lens slides between unequal tabs", async ({ app, page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   await app.start();
   const dock = page.locator(".apple-liquid-dock");
   await expect(dock.locator("filter")).toHaveCount(2);
   const frost = () => dock.evaluate(el => getComputedStyle(el, "::after").backdropFilter);
-  await expect.poll(frost).toContain("blur(");
+  await expect.poll(frost).toContain("blur(2px)");
   const tabs = page.locator(".safe-top-bar button");
+  const lens = page.locator(".title-lens");
+  await expect(lens.locator("feImage")).toHaveCount(1);
+  await expect(tabs.first()).toHaveCSS("font-size", "26px");
+  await expect(tabs.last()).toHaveCSS("font-size", "18px");
   const bounds = () => tabs.evaluateAll(buttons => buttons.map(el => {
     const { x, width, height } = el.getBoundingClientRect();
     return [x, width, height];
@@ -63,9 +67,31 @@ test("frost stays behind the buttons and narrow top tabs keep their positions", 
   const initial = await bounds();
   expect(initial).toHaveLength(3);
   expect(initial.every(([x, w, h]) => x >= 0 && x + w <= 320 && w >= 44 && h >= 44)).toBe(true);
-  await tabs.last().tap();
+  const start = await lens.boundingBox();
+  const moving = await tabs.last().evaluate(async tab => {
+    tab.click();
+    await new Promise(requestAnimationFrame);
+    const pill = document.querySelector(".title-lens");
+    const slide = pill.getAnimations().find(a => a.effect.getKeyframes().some(k => k.transform));
+    if (!slide) return null;
+    slide.currentTime = slide.effect.getTiming().duration * .2;
+    const x = pill.getBoundingClientRect().x;
+    slide.finish();
+    return x;
+  });
   await expect(tabs.last()).toHaveAttribute("aria-current", "page");
-  expect(await bounds()).toEqual(initial);
+  await expect(tabs.last()).toHaveCSS("font-size", "26px");
+  const [x, width] = (await bounds()).at(-1);
+  expect(moving).toBeGreaterThan(start.x);
+  expect(moving).toBeLessThan(x);
+  expect((await lens.boundingBox()).x).toBeCloseTo(x, 0);
+  expect(width).toBeGreaterThan(start.width);
+  await expect(lens.locator("filter")).toHaveAttribute("width", String(Math.round(width)));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await tabs.first().tap();
+  await expect(tabs.first()).toHaveAttribute("aria-current", "page");
+  await expect(lens).toHaveCSS("transform", "none");
+  expect((await lens.boundingBox()).x).toBeCloseTo(start.x, 0);
 });
 
 test("a quick tap lifts the lens past the rim without delaying selection", async ({ app, page }) => {
@@ -143,7 +169,7 @@ test("no canvas readback still leaves the blur and navigation usable", async ({ 
   expect(await dock.evaluate(el => getComputedStyle(el, "::before").backdropFilter)).toContain("blur(");
 });
 
-test("the rim and pressed lens each displace live pixels independently", async ({ app, page }) => {
+test("the title lens, dock rim and pressed lens each displace live pixels independently", async ({ app, page }) => {
   await app.start();
   const dock = page.locator(".apple-liquid-dock");
   await expect(dock.locator("feImage")).toHaveCount(2);
@@ -154,13 +180,13 @@ test("the rim and pressed lens each displace live pixels independently", async (
     .apple-liquid-dock * { transition:none !important; }
     .apple-liquid-pill::before, .apple-liquid-pill::after { transition:none !important; }
   ` });
-  const compare = async selector => {
+  const compare = async (selector, surface = dock) => {
     // Checking CSS.supports alone misses engines that parse url() but ignore it.
-    const image = await dock.screenshot();
+    const image = await surface.screenshot();
     const sheet = await page.addStyleTag({ content: selector + " { backdrop-filter: none !important; }" });
-    const without = await dock.screenshot();
+    const without = await surface.screenshot();
     await sheet.evaluate(node => node.remove());
-    const restored = await dock.screenshot();
+    const restored = await surface.screenshot();
     // The compositor can round an 8-bit channel by one level between
     // identical frames. Count actual displaced pixels, not PNG byte changes.
     const frames = [image, without, restored].map(png => png.toString("base64"));
@@ -188,6 +214,7 @@ test("the rim and pressed lens each displace live pixels independently", async (
     expect(displaced).toBeGreaterThan(100);
     expect(drift).toBeLessThanOrEqual(1);
   };
+  await compare(".title-lens > .dock-refraction", page.locator(".title-lens"));
   await compare(".apple-liquid-dock > .dock-refraction");
   const { x, y } = await dock.boundingBox();
   await page.mouse.move(x + 48, y + 32);
