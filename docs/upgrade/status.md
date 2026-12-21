@@ -22,6 +22,8 @@
 | ui-v0.2.1-beta 与 ui-v0.2.2-beta | 已发布 | 日历修复与官网入口随 `ui-v0.2.1-beta` 提供。`ui-v0.2.2-beta` 改用[新官网](https://ipgw-meta.unbalancedcat.cn/)，内核沿用 `v1.9.5`。见[更新日志](../../site/src/content/docs/changelog/ui.md) |
 | [BL-058 至 BL-061](backlog.md#待办总览) | 源码修复 | 官网窄屏菜单随站点部署生效。安装路径提示和分发模式帮助随下次 CLI 发布提供，独立 WebUI 的构建信息检查用于后续打包。既有标签和安装包保持不变 |
 
+移动 WebUI 的玻璃底栏、可滚动标题栏和安全区适配已纳入源码与[官网 26w52a 演示](../../site/src/content/docs/changelog/site.md#26w52a)，尚未随客户端或 Docker 镜像发布。CLI 和内置内核仍为 `v1.9.5`。
+
 完整路线图见 [1.x Roadmap](roadmap.md)，能力矩阵见 [认证能力矩阵](../compatibility/auth-capabilities.md)，历史复核步骤见 [`v1.3.0` 现网验收清单](../operations/daytime-verification-checklist.md)。
 
 ## 2026-12-02 脱敏现网复核摘要（`v1.3.0` 与 `v1.7.0`）
