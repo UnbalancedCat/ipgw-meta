@@ -48,7 +48,7 @@ test("touch drag previews a group, cancel restores it, release commits once", as
   await expect(page.locator("main")).toContainText("已保存的账号配置");
 });
 
-test("light frost stays on the dock and the original text tabs work on narrow screens", async ({ app, page }) => {
+test("light frost stays on the dock and text tabs animate in one row on narrow screens", async ({ app, page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   await app.start();
   const dock = page.locator(".apple-liquid-dock");
@@ -57,13 +57,23 @@ test("light frost stays on the dock and the original text tabs work on narrow sc
   await expect.poll(frost).toContain("blur(2px)");
   const tabs = page.locator(".safe-top-bar button");
   await expect(page.locator(".safe-top-bar .title-lens, .safe-top-bar filter")).toHaveCount(0);
-  await expect(tabs.first()).toHaveCSS("font-size", "26px");
+  await expect(tabs.first()).toHaveCSS("font-size", "24px");
   await expect(tabs.last()).toHaveCSS("font-size", "18px");
+  await expect(tabs.last()).toHaveCSS("height", "44px");
+  await tabs.last().evaluate(el => el.addEventListener("transitionrun", e => {
+    if (e.propertyName === "font-size") el.dataset.resizing = "yes";
+  }));
   await tabs.last().tap();
   await expect(tabs.last()).toHaveAttribute("aria-current", "page");
-  await expect(tabs.last()).toHaveCSS("font-size", "26px");
+  await expect(tabs.last()).toHaveAttribute("data-resizing", "yes");
+  await expect(tabs.last()).toHaveCSS("font-size", "24px");
   await expect(tabs.first()).toHaveCSS("font-size", "18px");
   await expect(tabs.last()).toBeInViewport({ ratio: 1 });
+  expect((await tabs.first().boundingBox()).y).toBe((await tabs.last().boundingBox()).y);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(tabs.first()).toHaveCSS("transition-duration", "0s");
+  await tabs.first().tap();
+  await expect(tabs.first()).toHaveCSS("font-size", "24px");
 });
 
 test("a quick tap lifts the lens past the rim without delaying selection", async ({ app, page }) => {

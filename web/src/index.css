@@ -114,41 +114,56 @@ input[type="number"] {
   border-radius: 9999px;
 }
 
-/* Immersive Progressive-Blur Top Bar (sheer translucent top -> smooth invisible fade below title) */
+/* Anchor both falloffs to the title row so the camera inset only extends
+   the strong blur above it. The lighter layer trails off into the content. */
+.safe-top-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  mask-image: linear-gradient(#000 calc(100% - 36px), transparent);
+}
+
 .harmony-topbar-bg {
   background: linear-gradient(
-    to bottom,
-    rgba(248, 250, 252, 0.58) 0%,
-    rgba(248, 250, 252, 0.44) 60%,
-    rgba(248, 250, 252, 0.14) 84%,
-    rgba(248, 250, 252, 0) 100%
+    color-mix(in srgb, var(--background) 48%, transparent),
+    color-mix(in srgb, var(--background) 32%, transparent) calc(100% - 48px),
+    transparent
   );
-  -webkit-backdrop-filter: blur(18px) saturate(190%);
-  backdrop-filter: blur(18px) saturate(190%);
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    #000 0%,
-    #000 62%,
-    rgba(0, 0, 0, 0.45) 84%,
-    transparent 100%
-  );
+  -webkit-backdrop-filter: blur(5px) saturate(145%);
+  backdrop-filter: blur(5px) saturate(145%);
   mask-image: linear-gradient(
-    to bottom,
-    #000 0%,
-    #000 62%,
-    rgba(0, 0, 0, 0.45) 84%,
-    transparent 100%
+    #000 calc(100% - 46px), #0004 calc(100% - 20px), transparent
   );
 }
 
-.dark .harmony-topbar-bg {
-  background: linear-gradient(
-    to bottom,
-    rgba(9, 9, 11, 0.56) 0%,
-    rgba(9, 9, 11, 0.42) 60%,
-    rgba(9, 9, 11, 0.14) 84%,
-    rgba(9, 9, 11, 0) 100%
-  );
+.mobile-titles { scrollbar-width: none; }
+.mobile-titles button {
+  font-size: 18px;
+  font-weight: 500;
+  padding-top: 4px;
+  color: var(--muted-foreground);
+}
+.mobile-titles button[aria-current] {
+  font-size: 24px;
+  font-weight: 700;
+  padding-top: 0;
+  color: var(--foreground);
+}
+@media (hover: hover) {
+  .mobile-titles button:hover { color: var(--foreground); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mobile-titles button {
+    transition-property: font-size, font-weight, padding-top, color;
+    transition-duration: 260ms;
+    transition-timing-function: cubic-bezier(.22,.8,.25,1);
+  }
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .safe-top-bar { background: var(--background); }
+  .safe-top-bar::before, .harmony-topbar-bg { display: none; }
 }
 
 .apple-liquid-dock {
