@@ -2,6 +2,12 @@
 
 官网位于 `site/`，目标域名为 `https://ipgw-meta.unbalancedcat.cn`。站点使用 Astro、Starlight、React 和 Pagefind，生成静态中文页面。面向用户的任务指南放在 [site/src/content/docs](../../site/src/content/docs/)，协议、配置和命令契约以[仓库文档](../README.md)为准。初版设计和任务分工保留在 [website-dev 首版记录](https://github.com/UnbalancedCat/ipgw-meta/blob/9bde3e7c1f5ab8e95041ba536723164c81a4fdcf/docs/operations/website.md)。
 
+## 官网分支与同步
+
+从最新 `website-dev` 创建临时分支，纯官网内容的 PR 仅限 `site/**` 和 `internal/webui/website.txt`。修改共享的 `web/**`、工具链、工作流或其他目录请投 `develop`。变更官网地址仍须与 GitHub About 同步。只有维护者从本仓库 `main` 回同步时可带入已发布的跨目录改动。
+
+预览通过后核对发布标签、示例脱敏、旧链接和下载清单，再以本仓库 `website-dev` 向 `main` 提交 PR。主线若已前进，先用合并提交回同步并复核预览。网站发布后同步 `main` 到 `develop` 与 `website-dev`，保留共同历史。PR 验证不执行线上部署。
+
 ## 本机预览
 
 在仓库根目录使用与工作流一致的 Node.js 24。官网使用 Astro 7，要求 Node.js 22.23.4 或更高版本。首次使用或锁文件变化后安装两套依赖。
