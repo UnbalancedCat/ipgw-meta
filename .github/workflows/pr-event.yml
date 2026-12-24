@@ -1,0 +1,15 @@
+name: PR metadata
+on:
+  pull_request:
+    branches: [main, develop, website-dev]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+# Only signal a possible change. No checkout, artifacts, caches or write token.
+permissions: {}
+jobs:
+  notify:
+    if: github.event.action != 'edited' || github.event.changes.base
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo 'The default branch evaluates the current PR via the GitHub API.'
