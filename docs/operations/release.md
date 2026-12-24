@@ -19,7 +19,7 @@ native-install       (六平台原生安装与回滚覆盖：三平台完整套�
 ### 分支治理与故障处理
 
 - 见[贡献指南](../../CONTRIBUTING.md)。临时分支进入 `develop` 时优先压缩合并。主线只收本仓库 `develop`、经预览的 `website-dev` 和授权的 `hotfix/*`。从 `main` 回同步长期分支用合并提交，冲突先在独立临时分支解决并复验。主线保持严格同步。禁止删除、强推和未签名提交。
-- [PR routing](../../.github/workflows/pr-policy.yml) 由无写入权限的 [PR metadata](../../.github/workflows/pr-event.yml) 完成事件触发。它仅读取受保护主线策略和 GitHub 元数据，给测试合并提交写入按目标区分的检查。更换目标后复核文件和讨论，关闭再重开原 PR 以重建全套检查。若基线移动导致策略结果缺失，在 `main` 上手动运行 PR routing，填 PR 号。旧签名、旧检查不能作为新提交通过的依据。
+- [PR routing](../../.github/workflows/pr-policy.yml) 由无写入权限的 [PR metadata](../../.github/workflows/pr-event.yml) 完成事件触发。它仅读取受保护主线策略和 GitHub 元数据，在 PR 的 head SHA 上写入按目标区分的检查，同时记录测试合并 SHA。同一目标的多个 PR 请使用不同的 head SHA，避免共用检查结果。更换目标后复核文件和讨论，关闭再重开原 PR 以重建全套检查。若基线移动导致策略结果缺失，在 `main` 上手动运行 PR routing，填 PR 号。旧签名、旧检查不能作为新提交通过的依据。
 - 紧急修复从主线切出本仓库 `hotfix/*`。仓库所有者审阅最小修复后在 `main` 上运行 PR routing，填写 PR 号与当前完整 head SHA。改动后须重新授权。确认六项 CI、原生安装汇总及相关专项通过后方可合入，随后回同步。
 - 先运行再配置必需检查。只绑定 GitHub Actions 来源、名称唯一且总能报告的检查。保留六项基础检查。主线另要求 Native install summary 和对应的 PR target policy。对有路径过滤的检查，核对适用范围、实际运行和跳过原因。出现误判暂停合入，保存 SHA、作业、规则快照与首错，仅恢复本次变更的规则并通过签名 PR 回退，保留原有保护。
 - 标签须为指向已验收主线提交的已验证签名附注标签。发布前确认主线推送的 CI 和 Native install assets 已通过，以主线策略复核归属与签名。仅在已批准发布时推标签。不要用生产标签测试。CLI 与 UI 标签均禁止更新和删除。
