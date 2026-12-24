@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - develop
       - cli-dev
 
 permissions:
@@ -161,3 +162,28 @@ jobs:
         env:
           IPGW_NATIVE_INSTALL_ARTIFACT_ROOT: ${{ runner.temp }}/ipgw-native-install
         run: go test -count=1 ./internal/installtest
+
+  native-summary:
+    name: Native install summary
+    needs: [package, native-install]
+    if: always()
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Require the batch and all six platforms
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE_RESULT: ${{ needs.package.result }}
+          MATRIX_RESULT: ${{ needs.native-install.result }}
+        run: |
+          set -euo pipefail
+          test "$PACKAGE_RESULT" = success
+          test "$MATRIX_RESULT" = success
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" |
+            python3 -I scripts/check_native_batch.py
