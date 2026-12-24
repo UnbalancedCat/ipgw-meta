@@ -1,8 +1,8 @@
 name: PR routing
 on:
-  pull_request_target:
-    branches: [main, develop, website-dev]
-    types: [opened, synchronize, reopened, edited, ready_for_review]
+  workflow_run:
+    workflows: ["PR metadata"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       pr:
@@ -20,15 +20,18 @@ permissions:
   checks: write
 
 concurrency:
-  group: route-${{ github.event.pull_request.number || inputs.pr }}
+  group: route-${{ inputs.pr || github.event.workflow_run.id }}
   cancel-in-progress: false
 
 jobs:
   route:
     if: >-
       github.repository == 'UnbalancedCat/ipgw-meta' &&
-      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') &&
-      (github.event.action != 'edited' || github.event.changes.base)
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.path == '.github/workflows/pr-event.yml'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -42,6 +45,6 @@ jobs:
       - name: Evaluate the current PR and post a target-specific check
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+          PR_NUMBER: ${{ inputs.pr }}
           REVIEWED_SHA: ${{ inputs.sha }}
         run: python3 -I scripts/pr_policy.py
