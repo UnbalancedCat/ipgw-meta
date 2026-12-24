@@ -20,7 +20,8 @@
   <a href="#快速安装">快速安装</a> ·
   <a href="#主要功能">主要功能</a> ·
   <a href="#cli-常用命令">命令行</a> ·
-  <a href="docs/README.md">文档中心</a>
+  <a href="docs/README.md">文档中心</a> ·
+  <a href="CONTRIBUTING.md">参与贡献</a>
 </p>
 
 <picture>

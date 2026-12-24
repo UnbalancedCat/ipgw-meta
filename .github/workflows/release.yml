@@ -6,7 +6,8 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
+  actions: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -16,7 +17,15 @@ env:
   GOTOOLCHAIN: local
 
 jobs:
+  provenance:
+    uses: ./.github/workflows/release-gate.yml
+    with:
+      kind: cli
+
   release:
+    needs: provenance
+    permissions:
+      contents: write
     name: Build and publish release
     runs-on: ubuntu-24.04
     timeout-minutes: 30

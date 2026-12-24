@@ -23,13 +23,20 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+  actions: read
 
 env:
   UI_VERSION: ${{ startsWith(github.ref, 'refs/tags/ui-v') && github.ref_name || 'dev' }}
 
 jobs:
+  provenance:
+    uses: ./.github/workflows/release-gate.yml
+    with:
+      kind: ui
+
   build-frontend:
+    needs: provenance
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -280,6 +287,8 @@ jobs:
           if-no-files-found: error
 
   publish-release:
+    permissions:
+      contents: write
     if: startsWith(github.ref, 'refs/tags/ui-v')
     needs: [build-gui, build-web]
     runs-on: ubuntu-latest

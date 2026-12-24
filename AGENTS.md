@@ -2,6 +2,10 @@
 
 本仓库是东北大学校园网认证 Go SDK、跨平台命令行客户端（`ipgw` / `ipgw-meta` / `ipgw-legacy`）、桌面端 / 无头 WebUI（`ipgw-gui` / `ipgw-web`）以及官方网站（`site/` -> `https://ipgw-meta.unbalancedcat.cn`）的统一仓库，产品规范位于 [`docs/`](docs/README.md)。
 
+## 分支与贡献
+
+先读[贡献指南](CONTRIBUTING.md)和[发布手册](docs/operations/release.md)。日常任务从 `develop` 新建临时分支，纯官网从 `website-dev` 分出。所有提交均签名。保留历史分支和实测基线。发布、生产部署及合并须在授权范围内，不能用真实标签试跑。
+
 ## 强制安全与协议约束
 
 - 不把密码、手机号、验证码、Cookie、CAS ticket、TGT、LT、原始认证响应或带查询参数的认证 URL 写入仓库、测试、官网模拟数据或日志。
