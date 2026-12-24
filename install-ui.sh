@@ -239,6 +239,104 @@ download_and_verify() {
   echo "Verified SHA256 for ${archive}."
 }
 
+# Snapshot only the matching desktop process. Never use the visibility hint
+# to identify a process or to decide whether a GUI should be started.
+gui_pid=
+gui_identity=
+gui_cache=
+
+gui_session_matches() {
+  local pid="$1"
+  if [[ "$GOOS" == darwin ]]; then
+    [[ "$(stat -f %u /dev/console)" == "$EUID" && "$(launchctl managername)" == Aqua ]]
+  else
+    local env_file="/proc/$pid/environ"
+    [[ -r "$env_file" ]] || return 1
+    if [[ -n "${XDG_SESSION_ID:-}" ]] && grep -zq "^XDG_SESSION_ID=" "$env_file"; then
+      grep -Fzxq "XDG_SESSION_ID=$XDG_SESSION_ID" "$env_file" || return 1
+    fi
+    if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+      grep -Fzxq "WAYLAND_DISPLAY=$WAYLAND_DISPLAY" "$env_file"
+    else
+      [[ -n "${DISPLAY:-}" ]] && grep -Fzxq "DISPLAY=$DISPLAY" "$env_file"
+    fi
+  fi
+}
+
+gui_process_id() {
+  local pid="$1"
+  if [[ "$GOOS" == darwin ]]; then
+    ps -p "$pid" -o uid=,lstart=,comm=
+  else
+    # Start ticks plus executable inode remain stable across atomic replacement.
+    local ticks inode
+    ticks="$(awk '{print $22}' "/proc/$pid/stat")" || return 1
+    inode="$(stat -Lc '%d:%i' "/proc/$pid/exe")" || return 1
+    printf '%s:%s' "$ticks" "$inode"
+  fi
+}
+
+remember_gui() {
+  gui_pid=
+  [[ "$EUID" != 0 && -z "${SSH_CONNECTION:-}${SSH_TTY:-}" ]] || return 0
+  local pid exe target
+  gui_cache="${XDG_CACHE_HOME:-$HOME/.cache}"
+  if [[ "$GOOS" == darwin ]]; then gui_cache="$HOME/Library/Caches"; fi
+  while read -r pid; do
+    [[ "$pid" =~ ^[1-9][0-9]*$ ]] || continue
+    if [[ "$GOOS" == darwin ]]; then
+      exe="$(ps -p "$pid" -o comm=)" || continue
+    else
+      exe="$(readlink "/proc/$pid/exe")" || continue
+    fi
+    for target in "$@"; do
+      [[ -f "$target" && "$exe" -ef "$target" ]] || continue
+      gui_session_matches "$pid" || continue
+      if [[ -n "$gui_pid" ]]; then
+        echo "Multiple matching GUI instances. Restart manually." >&2
+        gui_pid=
+        return 0
+      fi
+      gui_identity="$(gui_process_id "$pid")" || continue
+      [[ -n "$gui_identity" ]] || continue
+      gui_pid="$pid"
+      break
+    done
+  done < <(pgrep -u "$EUID" -x ipgw-gui || true)
+}
+
+restore_gui() {
+  [[ -n "$gui_pid" ]] || return 0
+  local target="$1" mode=--show i
+  if [[ ! -x "$target" || "$(gui_process_id "$gui_pid" 2>/dev/null)" != "$gui_identity" ]] ||
+     ! gui_session_matches "$gui_pid"; then
+    echo "GUI instance changed or target unavailable. Check the desktop manually." >&2
+    return 0
+  fi
+  local marker="$gui_cache/ipgw-meta/tray-$gui_pid"
+  if [[ -f "$marker" && ! -L "$marker" ]]; then mode=--minimized; fi
+  if ! kill -TERM "$gui_pid"; then
+    echo "Could not stop previous GUI. Restart manually." >&2
+    return 0
+  fi
+  for ((i=0; i<100; i++)); do
+    if ! kill -0 "$gui_pid" 2>/dev/null; then
+      if [[ "$mode" == --minimized ]]; then rm -f "$marker" || true; fi
+      if [[ "$GOOS" == darwin ]]; then
+        open "$APP_DIR/IPGW-Meta.app" --args "$mode" || echo "Open IPGW-Meta.app manually." >&2
+      else
+        nohup "$target" "$mode" </dev/null >/dev/null 2>&1 &
+        local child=$!
+        sleep 0.3
+        kill -0 "$child" 2>/dev/null || echo "Check the running GUI or launch $target manually." >&2
+      fi
+      return 0
+    fi
+    sleep 0.1
+  done
+  echo "Previous GUI is still exiting. Restart manually." >&2
+}
+
 install_gui() {
   if [[ "$GOOS" == "darwin" ]]; then
     if [[ "$GOARCH" != "arm64" ]]; then
@@ -251,14 +349,25 @@ install_gui() {
     fi
     local archive="ipgw-gui-darwin-arm64.zip"
     download_and_verify "$archive"
-    pkill -x ipgw-gui >/dev/null 2>&1 || true
     mkdir -p "$TMP_DIR/gui" "$APP_DIR"
     unzip -qo "${TMP_DIR}/${archive}" -d "$TMP_DIR/gui"
-    rm -rf "${APP_DIR}/IPGW-Meta.app"
-    mv "$TMP_DIR/gui/IPGW-Meta.app" "${APP_DIR}/IPGW-Meta.app"
+    local app="$APP_DIR/IPGW-Meta.app" stage
+    [[ -x "$TMP_DIR/gui/IPGW-Meta.app/Contents/MacOS/ipgw-gui" ]] || return 1
+    stage="$(mktemp -d "$APP_DIR/.ipgw-upgrade.XXXXXXXX")"
+    mv "$TMP_DIR/gui/IPGW-Meta.app" "$stage/new.app"
+    remember_gui "$app/Contents/MacOS/ipgw-gui"
+    if [[ -e "$app" ]]; then mv "$app" "$stage/previous.app"; fi
+    if ! mv "$stage/new.app" "$app"; then
+      if [[ -e "$stage/previous.app" ]]; then mv "$stage/previous.app" "$app"; fi
+      echo "Unable to replace application. Check $stage." >&2
+      return 1
+    fi
     if command -v xattr >/dev/null 2>&1; then
       xattr -dr com.apple.quarantine "${APP_DIR}/IPGW-Meta.app" >/dev/null 2>&1 || true
     fi
+    restore_gui "$app/Contents/MacOS/ipgw-gui"
+    rm -rf "$stage/previous.app"
+    rmdir "$stage"
     echo "Installed IPGW-Meta.app to ${APP_DIR}/IPGW-Meta.app"
     echo "Launch with: open \"${APP_DIR}/IPGW-Meta.app\""
   else
@@ -273,9 +382,17 @@ install_gui() {
     if command -v dpkg >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1 && \
        ((BIN_DIR_EXPLICIT == 0)) && has_checksum_asset "$deb_archive"; then
       download_and_verify "$deb_archive"
-      pkill -x ipgw-gui >/dev/null 2>&1 || true
+      remember_gui /usr/bin/ipgw-gui "$BIN_DIR/ipgw-gui"
+      local expected_version
+      expected_version="$(dpkg-deb -f "$TMP_DIR/$deb_archive" Version)"
       echo "Installing ${deb_archive} via apt-get (includes runtime dependencies & AppArmor profile)..."
       run_privileged env DEBIAN_FRONTEND=noninteractive apt-get install -y "${TMP_DIR}/${deb_archive}"
+
+      if [[ "$(dpkg-query -W -f='${Version}' ipgw-gui)" != "$expected_version" || ! -x /usr/bin/ipgw-gui ]]; then
+        echo "Installed package version could not be verified. Check ipgw-gui manually." >&2
+        return 1
+      fi
+      restore_gui /usr/bin/ipgw-gui
 
       # Remove stale user-level install/desktop entry that would shadow /usr/share/applications/ipgw-meta.desktop.
       local cleaned_legacy=0
@@ -313,12 +430,19 @@ install_gui() {
     else
       local archive="ipgw-gui-linux-amd64.tar.gz"
       download_and_verify "$archive"
-      pkill -x ipgw-gui >/dev/null 2>&1 || true
       mkdir -p "$TMP_DIR/gui" "$BIN_DIR" \
         "${data_home}/applications" \
         "${data_home}/icons/hicolor/256x256/apps"
       tar -xzf "${TMP_DIR}/${archive}" -C "$TMP_DIR/gui"
-      install -m 0755 "$TMP_DIR/gui/ipgw-gui" "${BIN_DIR}/ipgw-gui"
+      local staged_gui
+      staged_gui="$(mktemp "$BIN_DIR/.ipgw-gui.XXXXXXXX")"
+      install -m 0755 "$TMP_DIR/gui/ipgw-gui" "$staged_gui"
+      remember_gui "$BIN_DIR/ipgw-gui"
+      if ! mv -fT "$staged_gui" "$BIN_DIR/ipgw-gui"; then
+        rm -f "$staged_gui"
+        return 1
+      fi
+      restore_gui "$BIN_DIR/ipgw-gui"
       if [[ -f "$TMP_DIR/gui/ipgw-meta.png" ]]; then
         install -m 0644 "$TMP_DIR/gui/ipgw-meta.png" "${data_home}/icons/hicolor/256x256/apps/ipgw-meta.png"
       fi

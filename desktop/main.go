@@ -254,6 +254,8 @@ func run(args []string) int {
 
 	// Primary Dashboard Window (supports full <-> mini mode with remembered last mode)
 	winCtrl.main = wailsApp.Window.NewWithOptions(mainOpts)
+	markTrayOnly(mainOpts.Hidden)
+	defer markTrayOnly(false)
 	winCtrl.main.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		application.InvokeSync(func() {
 			if !winCtrl.closing {

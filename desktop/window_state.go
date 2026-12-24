@@ -227,6 +227,7 @@ func quickUsesVisibleMini(mode string, visible, minimised bool) bool {
 func (w *desktopWindowController) showMain() {
 	w.dismissTray()
 	w.main.Show()
+	markTrayOnly(false)
 	w.main.UnMinimise()
 	w.main.Focus()
 }
@@ -481,6 +482,7 @@ func (w *desktopWindowController) Close() {
 		if w.prefs.Preferences().CloseToTray {
 			w.rememberFullBounds()
 			w.main.Hide()
+			markTrayOnly(true)
 		} else {
 			w.onQuit()
 		}
