@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -188,6 +189,31 @@ func TestUpdaterCheckAndStandaloneApplyAndRollback(t *testing.T) {
 			t.Fatalf("rollback binary %s = %q (err=%v), want ORIG:%s", b, string(got), err, b)
 		}
 	}
+
+	t.Run("directory loses write access during download", func(t *testing.T) {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("requires unprivileged POSIX permissions")
+		}
+		defer os.Chmod(rbDir, 0755)
+		late := New(Options{
+			ExecutablePath: filepath.Join(rbDir, bins[1]), HTTPClient: srv.Client(), AllowCustomHosts: true,
+			Progress: io.Discard,
+			ProgressWidth: func() int {
+				if err := os.Chmod(rbDir, 0555); err != nil {
+					t.Fatal(err)
+				}
+				return 80
+			},
+		})
+		if _, err := late.Apply(t.Context(), check); !errors.Is(err, os.ErrPermission) {
+			t.Fatalf("expected permission error, got %v", err)
+		}
+		for _, b := range bins {
+			if got, err := os.ReadFile(filepath.Join(rbDir, b)); err != nil || string(got) != "ORIG:"+b {
+				t.Fatalf("entry changed: %s", b)
+			}
+		}
+	})
 
 	// 3. Up-to-date check reports UpdateAvailable=false.
 	upClient := New(Options{

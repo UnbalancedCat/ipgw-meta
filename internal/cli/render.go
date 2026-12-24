@@ -11,6 +11,7 @@ import (
 
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
 	"github.com/UnbalancedCat/ipgw-meta/internal/config"
+	"github.com/UnbalancedCat/ipgw-meta/internal/updater"
 )
 
 type renderer struct {
@@ -261,6 +262,14 @@ func (r renderer) failureWithDetails(command string, err error, supplied wireErr
 		details.Import = supplied.Import
 	}
 	message := wireErrorMessage(err, code)
+	if command == "update" && code == string(ipgw.CodeConfig) {
+		var local *updater.LocalError
+		if errors.As(err, &local) {
+			message = local.Hint()
+		} else {
+			message = "Local update file error. Check write permissions and free space."
+		}
+	}
 	if r.mode == outputJSON {
 		if !r.encode(envelope{
 			SchemaVersion: 1, Command: command, OK: false,

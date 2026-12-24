@@ -99,6 +99,10 @@ v1.8 起：
 - `keepalive.run` 运行期间 stdout 静默，脱敏进度或锁提示可以写入 stderr。脚本只解析 stdout 的单个最终结果。终止错误按既有错误码报告，用户取消为 `network`、`retryable=false`、退出码 130。本机保活锁冲突为 `config`（2），异账号在线为 `session_conflict`（5）。不输出事件流。
 - `keepalive.systemd` 在 Linux 返回 `data.unit` 模板文本。未使用 `--json` 时 stdout 只含 unit 正文。
 
+### CLI 自更新
+
+`update` 的安装目录不可写、安装布局异常和本地安装器失败返回 `config`，退出码 2，`retryable=false`。消息仅指出失败阶段或目录用途，不包含本机路径和安装器输出。网络请求失败仍返回 `network`，下载校验失败返回 `protocol_changed`。脚本应按错误码和重试标志处理，避免依赖提示文字。进度不进入 JSON 输出。
+
 ## JSON-VALUE-001：值编码
 
 - 时间：UTC RFC3339 字符串。

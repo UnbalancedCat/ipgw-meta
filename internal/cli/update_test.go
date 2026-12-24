@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -149,4 +151,31 @@ func TestUpdateCommandModesAndGuards(t *testing.T) {
 			t.Fatalf("exit=%d checks=%d stdout=%q", exit, up.checks, stdout.String())
 		}
 	})
+}
+
+func TestUpdateErrorClassification(t *testing.T) {
+	for _, tc := range []struct {
+		err   error
+		code  string
+		retry bool
+	}{
+		{&os.PathError{Op: "open", Path: "private-path", Err: os.ErrPermission}, "config", false},
+		{errors.New("network offline"), "network", true},
+		{updater.ErrChecksumMismatch, "protocol_changed", false},
+	} {
+		var out, stderr bytes.Buffer
+		stub := &stubUpdater{checkRes: updater.CheckResult{UpdateAvailable: true}, applyErr: tc.err}
+		exit := Execute(context.Background(), Options{
+			Mode:       ModeMeta,
+			Args:       []string{"update", "-y", "--json"},
+			NewGateway: func(config.Paths) Gateway { return &recordingGateway{} },
+			Updater:    stub, Out: &out, Err: &stderr,
+		})
+		env := decodeSingleEnvelope(t, out.Bytes())
+		failure, ok := env["error"].(map[string]any)
+		if exit == 0 || (tc.code == "config" && exit != 2) || !ok || failure["code"] != tc.code || failure["retryable"] != tc.retry ||
+			strings.Contains(out.String(), "private-path") || stderr.Len() != 0 {
+			t.Fatalf("exit %d: %s %s", exit, out.String(), stderr.String())
+		}
+	}
 }

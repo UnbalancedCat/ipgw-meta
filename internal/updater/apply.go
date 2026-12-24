@@ -39,9 +39,11 @@ func runOfflineInstaller(ctx context.Context, goos, scriptPath, archivePath, bun
 		env = append(env, "IPGW_MANAGED_UPDATE=1")
 	}
 	cmd.Env = env
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("offline installer failed: %w (%s)", err, strings.TrimSpace(string(output)))
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("offline installer failed: %w", err)
 	}
 	return nil
 }

@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"golang.org/x/term"
+
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
 	"github.com/UnbalancedCat/ipgw-meta/internal/updater"
 )
@@ -40,20 +42,29 @@ func (r commandRuntime) runUpdate(ctx context.Context, args []string) int {
 	}
 
 	client := r.updater
+	f, ok := r.render.err.(*os.File)
+	showProgress := ok && r.isTTY && r.render.mode == outputHuman && term.IsTerminal(int(f.Fd()))
 	if client == nil {
 		var progress io.Writer
-		if r.isTTY && r.render.mode == outputHuman {
-			progress = r.render.err
+		var width func() int
+		if showProgress {
+			progress = f
+			width = func() int { cols, _, _ := term.GetSize(int(f.Fd())); return cols }
 		}
 		client = updater.New(updater.Options{
 			CurrentVersion: r.version,
 			Progress:       progress,
+			ProgressWidth:  width,
 		})
 	}
 
-	r.ttyProgress("Checking latest release...")
+	if showProgress {
+		r.ttyProgress("Checking latest release...")
+	}
 	check, err := client.Check(ctx)
-	r.clearTTYProgress()
+	if showProgress {
+		r.clearTTYProgress()
+	}
 	if err != nil {
 		return r.render.failure("update", mapUpdateError(err))
 	}
@@ -149,6 +160,8 @@ func mapUpdateError(err error) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
+	var local *updater.LocalError
+	var pathErr *os.PathError
 	switch {
 	case errors.Is(err, updater.ErrInsecureURL),
 		errors.Is(err, updater.ErrInvalidVersion),
@@ -158,6 +171,10 @@ func mapUpdateError(err error) error {
 		errors.Is(err, updater.ErrArchiveUnsafe),
 		errors.Is(err, updater.ErrSizeLimitExceeded):
 		return &ipgw.Error{Code: ipgw.CodeProtocolChanged, Message: err.Error(), Cause: err}
+	case errors.As(err, &local):
+		return &ipgw.Error{Code: ipgw.CodeConfig, Message: local.Hint(), Cause: err}
+	case errors.As(err, &pathErr):
+		return &ipgw.Error{Code: ipgw.CodeConfig, Message: "local update file error", Cause: err}
 	default:
 		return &ipgw.Error{Code: ipgw.CodeNetwork, Message: "update failed: " + err.Error(), Retryable: true, Cause: err}
 	}

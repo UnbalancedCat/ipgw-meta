@@ -50,9 +50,10 @@ type Options struct {
 	ExecutablePath   string
 	InvokedPath      string // optional invocation path, validated against the executable
 	HTTPClient       *http.Client
-	Progress         io.Writer // optional stderr writer for human TTY progress; nil disables progress output
-	AllowCustomHosts bool      // for synthetic httptest.NewTLSServer unit tests only
-	FailAfterEntry   int       // 0 disables failpoint; 1..3 injects standalone apply failure for rollback tests
+	ProgressWidth    func() int // read the current stderr width on each frame
+	Progress         io.Writer  // optional stderr writer for human TTY progress; nil disables progress output
+	AllowCustomHosts bool       // for synthetic httptest.NewTLSServer unit tests only
+	FailAfterEntry   int        // 0 disables failpoint; 1..3 injects standalone apply failure for rollback tests
 }
 
 type CheckResult struct {
@@ -257,14 +258,27 @@ func (c *Client) Apply(ctx context.Context, check CheckResult) (ApplyResult, err
 
 	rawExe, resolvedExe, err := c.executablePaths()
 	if err != nil {
-		return ApplyResult{}, err
+		return ApplyResult{}, localFailure("executable", err)
 	}
 	layout, err := c.detectInstallerLayout(rawExe, resolvedExe, check.Platform)
 	if err != nil {
-		return ApplyResult{}, err
+		return ApplyResult{}, localFailure("installation layout", err)
 	}
 	if layout != nil && check.installerURL == "" {
 		return ApplyResult{}, ErrAssetNotFound
+	}
+
+	checkWritable := func() error {
+		if layout == nil {
+			return probeDirectory("binary directory", filepath.Dir(resolvedExe))
+		}
+		if err := probeDirectory("installation root", layout.installRoot); err != nil {
+			return err
+		}
+		return probeDirectory("binary directory", layout.binDir)
+	}
+	if err := checkWritable(); err != nil {
+		return ApplyResult{}, err
 	}
 
 	if c.opts.Progress != nil {
@@ -326,8 +340,11 @@ func (c *Client) Apply(ctx context.Context, check CheckResult) (ApplyResult, err
 		if !strings.EqualFold(scriptHash, expectedScriptHash) {
 			return ApplyResult{}, ErrChecksumMismatch
 		}
-		if err := runOfflineInstaller(ctx, c.opts.GOOS, scriptPath, archivePath, actualHash, check.LatestVersion, *layout); err != nil {
+		if err := checkWritable(); err != nil {
 			return ApplyResult{}, err
+		}
+		if err := runOfflineInstaller(ctx, c.opts.GOOS, scriptPath, archivePath, actualHash, check.LatestVersion, *layout); err != nil {
+			return ApplyResult{}, localFailure("offline installer", err)
 		}
 		return ApplyResult{
 			Outcome:        "updated",
@@ -354,9 +371,12 @@ func (c *Client) Apply(ctx context.Context, check CheckResult) (ApplyResult, err
 		}
 		return err
 	}
+	if err := checkWritable(); err != nil {
+		return ApplyResult{}, err
+	}
 	updatedCount, err := applyStandaloneDirectory(filepath.Dir(resolvedExe), stageDir, c.opts.GOOS, c.opts.FailAfterEntry, recheckStandalone)
 	if err != nil {
-		return ApplyResult{}, err
+		return ApplyResult{}, localFailure("binary replacement", err)
 	}
 	return ApplyResult{
 		Outcome:        "updated",
@@ -425,6 +445,7 @@ func (c *Client) downloadFileAndHash(ctx context.Context, rawURL, destPath strin
 	if c.opts.Progress != nil && progressLabel != "" {
 		pw := &progressWriter{
 			w:      c.opts.Progress,
+			width:  c.opts.ProgressWidth,
 			label:  progressLabel,
 			total:  resp.ContentLength,
 			start:  time.Now(),
@@ -433,6 +454,8 @@ func (c *Client) downloadFileAndHash(ctx context.Context, rawURL, destPath strin
 		written, copyErr = io.Copy(io.MultiWriter(f, hasher, pw), limited)
 		if copyErr == nil {
 			pw.finish()
+		} else if pw.lastColumns > 0 {
+			_, _ = fmt.Fprintln(pw.w)
 		}
 	} else {
 		written, copyErr = io.Copy(io.MultiWriter(f, hasher), limited)
@@ -451,12 +474,14 @@ func (c *Client) downloadFileAndHash(ctx context.Context, rawURL, destPath strin
 }
 
 type progressWriter struct {
-	w       io.Writer
-	label   string
-	total   int64
-	written int64
-	start   time.Time
-	lastAt  time.Time
+	width       func() int
+	lastColumns int
+	w           io.Writer
+	label       string
+	total       int64
+	written     int64
+	start       time.Time
+	lastAt      time.Time
 }
 
 func (p *progressWriter) Write(b []byte) (int, error) {
@@ -478,21 +503,52 @@ func (p *progressWriter) render(done bool) {
 	elapsed := time.Since(p.start).Seconds()
 	speedStr := formatSpeed(p.written, elapsed)
 	curMB := float64(p.written) / (1024 * 1024)
-	suffix := "\r"
-	if done {
-		suffix = "\n"
+	cols := 40
+	if p.width != nil {
+		if n := p.width(); n > 0 {
+			cols = n
+		}
 	}
+	// Leave the last column empty to avoid auto-wrap. All fields are ASCII:
+	// the label is a generated platform archive name, not a remote filename.
+	limit := cols - 1
+	amount := fmt.Sprintf("%.2f MB", curMB)
+	short := amount
+	bar := ""
 	if p.total > 0 {
-		pct := int(float64(p.written) * 100.0 / float64(p.total))
-		if pct > 100 || done {
+		pct := min(100, int(float64(p.written)*100/float64(p.total)))
+		if done {
 			pct = 100
 		}
-		filled := pct / 5
-		bar := strings.Repeat("#", filled) + strings.Repeat("-", 20-filled)
-		totMB := float64(p.total) / (1024 * 1024)
-		_, _ = fmt.Fprintf(p.w, "\r  %s [%s] %3d%% (%.2f / %.2f MB) %s   %s", p.label, bar, pct, curMB, totMB, speedStr, suffix)
-	} else {
-		_, _ = fmt.Fprintf(p.w, "\r  %s (%.2f MB) %s   %s", p.label, curMB, speedStr, suffix)
+		short = fmt.Sprintf("%3d%%", pct)
+		bar = "[" + strings.Repeat("#", pct/5) + strings.Repeat("-", 20-pct/5) + "] "
+		amount = fmt.Sprintf("%s (%.2f / %.2f MB)", short, curMB, float64(p.total)/(1024*1024))
+	}
+	speed := ""
+	if speedStr != "" {
+		speed = " " + speedStr
+	}
+	line := ""
+	for _, candidate := range []string{
+		p.label + " " + bar + amount + speed,
+		p.label + " " + amount + speed,
+		bar + amount + speed,
+		amount + speed,
+		short + speed,
+		short,
+	} {
+		if len(candidate) <= limit {
+			line = candidate
+			break
+		}
+	}
+	padding := max(0, min(limit, p.lastColumns)-len(line))
+	if line != "" || padding > 0 {
+		_, _ = fmt.Fprint(p.w, "\r", line, strings.Repeat(" ", padding))
+	}
+	p.lastColumns = len(line)
+	if done {
+		_, _ = fmt.Fprintln(p.w)
 	}
 }
 

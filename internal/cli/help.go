@@ -237,7 +237,7 @@ func (r commandRuntime) printMetaCommandHelp(topic string) {
 		_, _ = fmt.Fprintln(w, "\n通过 HTTPS 从 GitHub Releases 检查并安全原子更新三入口（SHA-256 与 manifest 校验，失败自动回滚）。")
 		renderHelpSection(w, p, "Flags:", []helpEntry{
 			{Left: "--check", Right: "仅检查是否有新版本，不下载、不修改本地文件"},
-			{Left: "-y, --yes", Right: "跳过交互确认直接执行更新（非 TTY 或 --json 必填）"},
+			{Left: "-y, --yes", Right: "仅跳过确认，不自动提权（非 TTY 或 --json 必填）"},
 			{Left: "-h, --help", Right: "显示本帮助信息"},
 		})
 		renderHelpSection(w, p, "Examples:", []helpEntry{
