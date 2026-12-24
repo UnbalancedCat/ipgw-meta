@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 
 from check_native_batch import TARGETS, check
-from pr_policy import REPO, route
+from pr_policy import REPO, matches, route
 from release_gate import verify
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,6 +15,15 @@ def pr(target, source, own=False, count=1):
 
 
 class Routing(unittest.TestCase):
+    def test_event_identity(self):
+        head = pr("develop", "fix/layout")["head"]
+        run = {"head_branch": "fix/layout", "head_sha": "new", "head_repository": {"id": 2}}
+        self.assertTrue(matches(head, run))
+        self.assertFalse(matches(head, dict(run, head_repository={"id": 1})))
+        self.assertFalse(matches(head, dict(run, head_repository=None)))
+        self.assertFalse(matches(head, dict(run, head_sha="old")))
+        self.assertFalse(matches(head, dict(run, head_branch="other")))
+
     def test_fork(self):
         self.assertTrue(route(pr("develop", "fix/layout"), [])[0])
         for source in ("develop", "website-dev", "hotfix/fast", "fix/layout"):

@@ -64,9 +64,16 @@ def api(endpoint, *, payload=None, pages=False):
         args, input=json.dumps(payload).encode() if payload is not None else None))
 
 
+def matches(head, run):
+    # The same commit can appear in several PRs. The number, title and base
+    # supplied by an untrusted job are never inputs to the decision.
+    return (bool(head.get("repo")) and bool(run.get("head_repository"))
+            and head["repo"]["id"] == run["head_repository"]["id"]
+            and head["ref"] == run["head_branch"] and head["sha"] == run["head_sha"])
+
+
 def main():
     env = os.environ
-    number = int(env["PR_NUMBER"])
     event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
     manual = env["GITHUB_EVENT_NAME"] == "workflow_dispatch"
     reviewed = ""
@@ -77,6 +84,21 @@ def main():
             sys.exit("Only the repository owner may authorize a hotfix from main.")
         reviewed = env["REVIEWED_SHA"]
 
+    if manual:
+        evaluate(int(env["PR_NUMBER"]), reviewed)
+        return
+    run = event["workflow_run"]
+    if (run["event"] != "pull_request" or run["conclusion"] != "success"
+            or run["path"] != ".github/workflows/pr-event.yml"):
+        sys.exit("Unexpected metadata event")
+    # workflow_run.pull_requests can be empty for forks or contain multiple PRs.
+    for page in api("pulls?state=open&per_page=100", pages=True):
+        for item in page:
+            if matches(item["head"], run) and item["base"]["ref"] in BASES:
+                evaluate(item["number"], "", run)
+
+
+def evaluate(number, reviewed, run=None):
     endpoint = f"pulls/{number}"
     for delay in (0, 2, 4, 8, 12):
         time.sleep(delay)
@@ -92,16 +114,13 @@ def main():
         if (head != reviewed or base != "main" or not pr["head"]["ref"].startswith("hotfix/")
                 or pr["head"]["repo"]["id"] != pr["base"]["repo"]["id"]):
             sys.exit("This is not the reviewed hotfix.")
-    elif not manual:
-        old = event["pull_request"]
-        if old["head"]["sha"] != head or old["base"]["ref"] != base:
-            return
+    elif run and not matches(pr["head"], run):
+        return
     if not pr["mergeable"] or not pr["merge_commit_sha"]:
         sys.exit("Resolve conflicts or refresh the merge candidate before retrying.")
     candidate = pr["merge_commit_sha"]
     files = []
-    if (base == "website-dev" or (base == "main" and pr["head"]["ref"] == "website-dev")) and not (
-            pr["head"]["ref"] == "main" and pr["head"]["repo"] == pr["base"]["repo"]):
+    if base == "website-dev" or (base == "main" and pr["head"]["ref"] == "website-dev"):
         files = [f for page in api(endpoint + "/files?per_page=100", pages=True) for f in page]
     allowed, message = route(pr, files, reviewed)
     latest = api(endpoint)
@@ -111,13 +130,13 @@ def main():
     # Bind this verdict to the tested merge, not to a source SHA shared by PRs.
     result = api("check-runs", payload={
         "name": f"PR target policy ({base})", "head_sha": candidate,
-        "details_url": f"https://github.com/{REPO}/actions/runs/{env['GITHUB_RUN_ID']}",
+        "details_url": f"https://github.com/{REPO}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
         "status": "completed", "conclusion": "success" if allowed else "failure",
         "output": {"title": message, "summary": f"PR #{number} into {base} at {head}. {message}"},
     })
     print(result["html_url"], message)
-    if not allowed:
-        sys.exit(1)
+    # The PR check carries the verdict. A rejection is a successful evaluation,
+    # and must not short-circuit checks for other PRs from the same branch.
 
 
 if __name__ == "__main__":
