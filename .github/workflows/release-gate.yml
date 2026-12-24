@@ -1,0 +1,36 @@
+name: Release provenance
+on:
+  workflow_call:
+    inputs:
+      kind:
+        type: string
+        required: true
+      requested_tag:
+        type: string
+        default: ""
+permissions:
+  actions: read
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: PR builds have no release privileges
+        if: github.event_name == 'pull_request'
+        run: echo 'Testing only'
+      - uses: actions/checkout@v6
+        if: github.event_name != 'pull_request'
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+          sparse-checkout: scripts/release_gate.py
+          sparse-checkout-cone-mode: false
+      - name: Require a verified main commit and successful push workflows
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_EVENT: ${{ github.event_name }}
+          RELEASE_KIND: ${{ inputs.kind }}
+          REQUESTED_TAG: ${{ inputs.requested_tag }}
+        run: python3 -I scripts/release_gate.py "$RELEASE_KIND"

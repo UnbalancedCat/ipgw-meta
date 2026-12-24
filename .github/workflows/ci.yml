@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - develop
       - cli-dev
     tags:
       - 'v*'
@@ -49,6 +50,12 @@ jobs:
           fi
       - name: Check CLI and UI release notes offline
         run: python3 -B -m unittest discover -s scripts -p test_release_notes.py
+      - name: Check contribution guide and governance rules offline
+        run: |
+          test -s CONTRIBUTING.md
+          grep -q 'href="CONTRIBUTING.md"' README.md
+          grep -q 'CONTRIBUTING.md' .github/PULL_REQUEST_TEMPLATE.md
+          python3 -B -m unittest discover -s scripts -p test_governance.py
       - name: Vet
         run: go vet ./...
       - name: Install pinned gitleaks

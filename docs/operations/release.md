@@ -4,7 +4,7 @@
 
 ## 自动化门禁（CI）
 
-每个 PR 以及推送到 `cli-dev`、`main` 的提交都运行 `.github/workflows/ci.yml` 与 `.github/workflows/native-install.yml`。
+每个 PR 以及推送到 `develop`、`main` 的提交都运行 `.github/workflows/ci.yml` 与 `.github/workflows/native-install.yml`。
 
 ```text
 go test ./...        (Linux / Windows / macOS)
@@ -16,13 +16,22 @@ make all             (六平台三入口交叉编译)
 native-install       (六平台原生安装与回滚覆盖：三平台完整套件 + 三平台 smoke)
 ```
 
+### 分支治理与故障处理
+
+- 见[贡献指南](../../CONTRIBUTING.md)。临时分支进入 `develop` 时优先压缩合并。主线只收本仓库 `develop`、经预览的 `website-dev` 和授权的 `hotfix/*`。从 `main` 回同步长期分支用合并提交，冲突先在独立临时分支解决并复验。主线保持严格同步。禁止删除、强推和未签名提交。
+- [PR routing](../../.github/workflows/pr-policy.yml) 仅读取受保护主线策略和 GitHub 元数据，给测试合并提交写入按目标区分的检查。更换目标后复核文件和讨论，关闭再重开原 PR 以重建全套检查。若基线移动导致策略结果缺失，在 `main` 上手动运行 PR routing，填 PR 号。旧签名、旧检查不能作为新提交通过的依据。
+- 紧急修复从主线切出本仓库 `hotfix/*`。仓库所有者审阅最小修复后在 `main` 上运行 PR routing，填写 PR 号与当前完整 head SHA。改动后须重新授权。确认六项 CI、原生安装汇总及相关专项通过后方可合入，随后回同步。
+- 先运行再配置必需检查。只绑定 GitHub Actions 来源、名称唯一且总能报告的检查。保留六项基础检查。主线另要求 Native install summary 和对应的 PR target policy。对有路径过滤的检查，核对适用范围、实际运行和跳过原因。出现误判暂停合入，保存 SHA、作业、规则快照与首错，仅恢复本次变更的规则并通过签名 PR 回退，保留原有保护。
+- 标签须为指向已验收主线提交的已验证签名附注标签。发布前确认主线推送的 CI 和 Native install assets 已通过，以主线策略复核归属与签名。仅在已批准发布时推标签。不要用生产标签测试。CLI 与 UI 标签均禁止更新和删除。
+- Docker 的手动 edge 发布仅允许选择已验证的 `main`，重发时选择实际的签名 UI 标签且输入与之相同。UI 手动发布仅允许签名 UI 标签。Docker Hub README 仅在主线说明变更或主线手动调度时同步，工作流单独变更只做 PR 验证。
+
 ### 双版本发布顺序
 
 本轮 `v1.9.6` 与 `ui-v0.2.3-beta` 由维护者确认在[发布后补验校园网](v1.9-cli-verification.md#release-196)。其他版本按下列常规流程执行。
 
 1. 复查[待办池](../upgrade/backlog.md)、[升级须知](ui-install.md#升级须知)和[联合验收清单](v1.9-cli-verification.md#6-联合发版必验项)。区分开发版、测试构建与正式标签。保留每项证据对应的提交和平台。
-2. 从 `cli-dev` 发版时，等待该分支的 CI 与原生安装通过，再创建到 `main` 的草稿 PR。使用主线集成分支时，在草稿 PR 上检查同一批任务。涉及 GUI、WebUI、镜像及 Docker Hub 说明的变动还需通过前端测试、跨平台打包、双架构构建、源码镜像检查及说明校验。PR 上的发布任务应跳过。
-3. 复核差异并转为可审阅状态。满足分支保护后压缩合并，保留开发分支。比对已验收分支与合并提交的 Git 文件树，核对 `main` 检查，以及说明文件变更时的 Docker Hub 同步结果。
+2. 从 `develop` 发版时，等待该分支的 CI 与原生安装通过，再创建到 `main` 的草稿 PR。使用主线集成分支时，在草稿 PR 上检查同一批任务。涉及 GUI、WebUI、镜像及 Docker Hub 说明的变动还需通过前端测试、跨平台打包、双架构构建、源码镜像检查及说明校验。PR 上的发布任务应跳过。
+3. 复核差异并转为可审阅状态。满足分支保护后使用合并提交，保留长期分支的共同历史。主线合入后分别向 `develop` 和 `website-dev` 回同步。比对已验收分支与合并提交的 Git 文件树，核对 `main` 检查，以及说明文件变更时的 Docker Hub 同步结果。
 4. 在同一个通过验收的主线提交上，依次签名发布 CLI 和 UI。先确认 CLI 标签 CI 和 Release 成功，再下载验证六个归档、内部清单、两个安装脚本及校验和。通过后才能推 UI 标签。
 5. 对照[选包表](ui-install.md#选包与校验)检查 UI 预发布标记、八个程序包、安装脚本、校验和与内置内核。回读 Windows 两个 EXE 的版本与图标、GUI 的 DPI 清单。核对 GHCR 和已启用的 Docker Hub 的精确版本、`beta` 与 `sha-<7位提交>`，确认双架构、内核版本、仓库说明及 `latest` 未变。
 6. 资产验齐后单独提交[官网同步 PR](website.md#更新发布版本)。按公开标签更新手册、下载清单、演示、截图及日志，检查通过后合入主线。核对实际生产部署、正式域名清单、下载与安装指令、搜索、演示和旧链接。

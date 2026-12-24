@@ -1,0 +1,47 @@
+name: PR routing
+on:
+  pull_request_target:
+    branches: [main, develop, website-dev]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Refresh PR number (run from main)
+        required: true
+        type: string
+      sha:
+        description: Only for hotfix authorization (owner only) — exact head SHA
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: write
+
+concurrency:
+  group: route-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  route:
+    if: >-
+      github.repository == 'UnbalancedCat/ipgw-meta' &&
+      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') &&
+      (github.event.action != 'edited' || github.event.changes.base)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Only the policy from protected main. Never check out or run PR files.
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+          sparse-checkout: scripts/pr_policy.py
+          sparse-checkout-cone-mode: false
+      - name: Evaluate the current PR and post a target-specific check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+          REVIEWED_SHA: ${{ inputs.sha }}
+        run: python3 -I scripts/pr_policy.py
