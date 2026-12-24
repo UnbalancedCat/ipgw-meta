@@ -98,6 +98,7 @@ Edge 视口采用桌面 1328 × 728、托盘 332 × 360、手机 390 × 844，�
 | `--allowed-origins` | `IPGW_WEB_ALLOWED_ORIGINS` | 空 | 允许的来源/域名白名单（逗号分隔，支持通配如 `https://*.zspace.cn`） |
 | `--clickjacking-protection` | `IPGW_WEB_CLICKJACKING_PROTECTION` | `true` | 是否输出 `X-Frame-Options: DENY` 与 CSP `frame-ancestors 'none'` |
 | — | `IPGW_WEB_PORT` | `19234` | Docker 镜像与 Compose 端口变量（同时用于容器健康检查） |
+| — | `XDG_CONFIG_HOME` | Docker 镜像内为 `/data/.config` | 保活锁位于该目录下的 `ipgw-meta-locks`。覆盖时须使用运行用户可写且支持文件锁的绝对路径。同一用户的多个实例需要共享锁目录才能互斥。 |
 | — | `PUID` / `PGID` | `1000` / `1000` | Docker 镜像运行 UID/GID（禁止为 `0`），启动时自动修正 `/data` 属主与 `0700` 权限后降权运行 |
 | `--keepalive` | — | `false` | 启动时自动开启后台自动重连 |
 | `--keepalive-profile` | — | 默认 Profile | 自动重连目标配置名 |
