@@ -52,6 +52,19 @@ start() {
     "$image" --keepalive --listen 127.0.0.1:19234)"
   docker start "$container" >/dev/null || fail "the container did not start"
   wait_ready "$base"
+  # docker exec defaults to root, so check the server's real and effective UIDs.
+  docker exec "$container" awk '/^Uid:/ {ok = ($2 == 1000 && $3 == 1000)} END {exit !ok}' /proc/1/status ||
+    fail "ipgw-web must use the default UID 1000"
+  docker exec "$container" sh -c 'test "$XDG_CONFIG_HOME" = /data/.config' ||
+    fail "the default configuration directory must be on the data volume"
+}
+
+check_lock_dir() {
+  local dir=/data/.config/ipgw-meta-locks
+  [ "$(docker exec "$container" stat -c '%u:%a' "$dir")" = 1000:700 ] ||
+    fail "the lock directory must be private to UID 1000 (0700)"
+  docker exec "$container" sh -c 'test -f "$1/admission.lock"' sh "$dir" ||
+    fail "the server did not create the admission lock in the expected directory"
 }
 
 add_rule() {
@@ -74,13 +87,13 @@ two_exits='[.data.rules[] | select(.rule.bind_ip // "" | startswith("192.0.2."))
 
 volume="$(docker volume create)"
 start
-[ "$(docker exec "$container" awk '/^Uid:/ {print $2}' /proc/1/status)" != 0 ] || fail "ipgw-web runs as root"
 # The built-in default-route rule overlaps every exit in other processes.
 api --header 'Content-Type: application/json' \
   --post-data '{"id":"default","enabled":false,"interval_seconds":60}' "$base/keepalive/rules" >/dev/null
 add_rule "$base" first 192.0.2.1
 add_rule "$base" second 192.0.2.2
 expect "$base" "$two_exits" "two different exits must both be scheduled"
+check_lock_dir
 
 # A separate process with its own configuration still honors the same locks.
 docker exec --detach "$container" su-exec 1000:1000 env IPGW_CONFIG=/tmp/other/config.yaml \
@@ -97,4 +110,5 @@ expect "$second" '.data.rules[] | select(.rule.id == "free") | has("lock_reason"
 remove_container
 start
 expect "$base" "$two_exits" "enabled rules must resume after the container is recreated"
+check_lock_dir
 echo "Reconnect locks work for the default container user."
