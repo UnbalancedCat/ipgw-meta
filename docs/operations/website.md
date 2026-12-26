@@ -31,7 +31,7 @@ npm --prefix site run preview -- --host 127.0.0.1
 
 官网构建时由 Sharp 读取仓库内的图片。新增图片需先审查来源，生产和预览均只上传静态产物。桌面端、独立 WebUI 和 Docker 使用单独的 `web/` 锁文件。
 
-SVGO 4.1.0 及其依赖 css-select 6 仍声明使用 css-what 7。[官网依赖配置](../../site/package.json)仅在该 SVGO 子树中临时指定 css-what 8.1.0。每次构建前，[SVG 兼容性测试](../../site/scripts/svg-compat.test.mjs)都会检查选择器能否把样式应用到正确的图形。上游支持修复版后，移除覆盖并重新生成锁文件，用 `npm --prefix site ls css-what --all` 核对两条路径，再执行官网构建与浏览器回归。
+[官网依赖配置](../../site/package.json)在 `svgo@4.1.0` 的依赖树内限定 `css-select@7.0.0` 和 `css-what@8.1.0`，锁文件使用 `domutils@4.1.2`。每次构建前，[SVG 兼容性测试](../../site/scripts/svg-compat.test.mjs)会核对属性、相邻元素和排除选择器的匹配结果。上游支持这些版本后，移除覆盖并重新生成锁文件，用 `npm --prefix site ls css-select css-what domutils --all` 核对实际依赖，再运行官网构建与浏览器回归。
 
 ## 全站导航、搜索与阅读
 
@@ -51,7 +51,9 @@ SVGO 4.1.0 及其依赖 css-select 6 仍声明使用 css-what 7。[官网依赖�
 
 [文档截图脚本](../../web/demo-e2e/capture-documents.mjs)从本地构建的离线演示采集九组双倍分辨率截图。预览启动后，在仓库根目录运行 `node web/demo-e2e/capture-documents.mjs 4392`，端口按预览地址调整。脚本固定虚构会话的时间和历史日期，在同一场景切换主题，校验后写入 `site/public/screenshots/`。重新构建后核对正文与放大图是否随站点主题切换，确认快控面板大小、原图缩放与阅读位置稳定。
 
-同步仓库画廊时加上 `--repository`，另采手机首页、展开日期选择器的结算账单和关于页。将 13 张图写入按 UI 标签区分的目录后，核对[本地说明](../reference/webui.md#界面一览)和根 README 中的图片引用与版本。首页功能图用 `node web/demo-e2e/capture-features.mjs 4392` 单独采集。
+同步仓库画廊时加上 `--repository`，另采手机首页、展开日期选择器的结算账单和关于页。将 13 张图写入按 UI 标签区分的目录后，核对[本地说明](../reference/webui.md#界面一览)中的图片引用与版本。首页功能图用 `node web/demo-e2e/capture-features.mjs 4392` 单独采集。
+
+根 README 的三端展示图单独采集。确认版本、命令行图标和演示均已更新，重新构建官网并启动预览。在仓库根目录运行 `node web/demo-e2e/capture-readme.mjs 4392`，端口按实际预览地址调整。[采集脚本](../../web/demo-e2e/capture-readme.mjs)仅访问本机预览，用同一组虚构数据在终端运行 `ipgw-meta logo --style ascii` 和 `ipgw-meta status`，将浅色 `readme.png` 和深色 `readme-dark.png` 写入 `docs/assets/screenshots/<UI 标签>/`。更新 README 内的两条路径，核对窗口边缘、主题切换及图片的在线体验链接。保留 `overview.png` 等独立界面图。
 
 联合发版时，若正式手册仍使用上一版，请用候选源码的临时副本复拍。在副本中将 `web/src/demo/releases.ts` 和 `site/src/download-versions.json` 对齐到候选版本，运行 `npm --prefix web run build:demo`，用仅监听 `127.0.0.1` 的静态服务器预览 `site/public/`，再按上面的命令采集。软件 PR 只取回 `docs/assets/screenshots/<UI 标签>/` 下的图片。核对发行包和镜像后，在官网 PR 中同步站内截图。
 
@@ -178,6 +180,8 @@ npm.cmd --prefix web run test:demo
 5. 发生异常时先保留运行日志、提交号和部署记录。已有正常生产版本时可在 Pages 回滚到该版本，并在修复主线前暂停生产工作流，避免定时任务再次上线问题版本。预览部署不能作为生产回滚目标。首次上线前保留原 DNS 记录，首次发布的构建产物在 Actions 中保留 14 天。
 
 ### website-dev 预览环境
+
+计划将 `website-dev` 合入主线时，优先验收相同提交的自动预览。若该提交只运行过手动预览，除核对预览结果外，还要在 PR 的必需检查列表中确认 `PR target policy (main)` 已通过。遇到工作流成功、PR 却缺少检查时，保存提交号与检查组，按[发布手册](release.md)复查。已知记录见 [BL-074](../upgrade/backlog.md#bl-074-手动预览后的目标分支检查缺失)。
 
 [Website preview](../../.github/workflows/preview-site.yml) 在 `website-dev` 上的官网、前端或预览工作流发生变动时运行。构建使用分支内的下载版本清单，上传时排除正式域名的 `CNAME`，为预览添加 `X-Robots-Tag: noindex, nofollow`。预览链接默认可公开访问，禁止索引不能代替访问控制。
 

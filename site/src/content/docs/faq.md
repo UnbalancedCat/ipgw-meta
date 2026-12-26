@@ -92,14 +92,20 @@ IPGW Key 只能用于网关登录和 [CLI 前台保活](/guides/network-and-reco
 - [桌面端或独立 WebUI](/guides/verify/#gui-与-webui) 需要安装包和同版本的 `SHA256SUMS`。提前准备好系统依赖。校验通过后解压运行，`.deb` 包用系统包管理器安装。
 - 安装[命令行客户端](/guides/verify/#cli-离线安装)还需要同版本的安装脚本。请按指南核对脚本和安装包，再用本地文件路径安装。
 
-如遇版本不匹配，请核对安装包、脚本和清单是否来自同一发布页。再对照下面的写法检查版本参数。这里列出的是 CLI `v1.9.6` 的参数片段，完整命令见 [CLI 离线安装](/guides/verify/#cli-离线安装)。
+如遇版本不匹配，请核对安装包、脚本和清单是否来自同一发布页。再对照下面的写法检查版本参数。这里列出的是 CLI `v1.9.7` 的参数片段，完整命令见 [CLI 离线安装](/guides/verify/#cli-离线安装)。
 
 ```text
-Windows PowerShell    -Version v1.9.6
-Linux / macOS         --version v1.9.6
+Windows PowerShell    -Version v1.9.7
+Linux / macOS         --version v1.9.7
 ```
 
 遇到校验失败或系统安全警告时，请停止安装，保留系统防护并[重新核对下载来源](/guides/verify/#核对下载)。
+
+### 为什么加了 `-y` 还是无法更新？
+
+`ipgw update -y` 只跳过确认，不会提升权限。`v1.9.7` 起，更新器会提示哪一处目录不可写。用脚本安装时，安装根目录和命令入口目录都要可写。手动解压时，请检查程序所在目录。`--check` 能查到新版本，仍可能没有安装权限。
+
+从旧版升级时仍由旧更新器下载，权限不足可能提示网络失败。系统安装请交给管理员更新，个人安装可选择自己的目录，随后[逐个检查三个命令入口](/cli/update/#更新时提示目录不可写)。
 
 ### 升级后为什么 `ipgw -V` 仍显示旧版本？
 
@@ -119,7 +125,7 @@ Linux / macOS         --version v1.9.6
 | 桌面客户端、独立运行的 WebUI | `ui-v*` | 在「设置与安全」检查更新，手机端从「系统 → 关于」进入。支持原地更新且有新版本时可点「立即更新并重启」，其他安装方式请按原渠道升级。 |
 | Docker WebUI | `ui-v*` 对应的镜像标签 | 在 Compose 目录拉取新镜像并重建容器，见 [Docker 镜像升级步骤](/getting-started/web-docker/#更新-docker-镜像)。 |
 
-桌面端与 WebUI 只检查自身版本线。设置页同时显示界面版本和内置协议内核版本，例如 `ui-v0.2.3-beta` 对应内核 `v1.9.6`。应用内更新会一起替换当前程序及其内核。查看[更新概览](/changelog/)和 [CLI 自更新规范（ADR-0030）](https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/architecture/decisions/ADR-0030-self-update-trust-and-atomic-apply.md)。
+桌面端与 WebUI 只检查自身版本线。设置页同时显示界面版本和内置协议内核版本，例如 `ui-v0.2.4-beta` 对应内核 `v1.9.7`。应用内更新会一起替换当前程序及其内核。查看[更新概览](/changelog/)和 [CLI 自更新规范（ADR-0030）](https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/architecture/decisions/ADR-0030-self-update-trust-and-atomic-apply.md)。
 
 仍在使用 `ui-v0.2.1-beta` 时，点击「IPGW-Meta 官网」会自动跳转到 [ipgw-meta.unbalancedcat.cn](https://ipgw-meta.unbalancedcat.cn/)。从 `ui-v0.2.2-beta` 起，客户端直接打开新地址。
 

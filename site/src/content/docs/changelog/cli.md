@@ -7,6 +7,16 @@ description: 命令行工具与 Go SDK 的版本历史、升级说明和下载�
 
 ## 命令行 CLI 与 Go SDK
 
+### v1.9.7
+
+2026-12-27 · [发布说明与下载](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.9.7) · [命令行安装](/getting-started/cli/) · [Go SDK 参考](/developer/sdk/)
+
+- [更新命令](/cli/update/)会在下载前检查目录权限。无权写入时，终端会指出具体目录。`-y` 只跳过确认。
+- [JSON 错误字段](/developer/json/#更新失败原因)可区分目录、安装和校验问题。脚本可以据此停止重试，避免把本机故障当作网络失败。
+- 下载进度会适应窄终端和窗口缩放。速度降低后会清除上一帧的文字，中断时保留实际进度。重定向和 JSON 模式不显示动态进度。
+
+从旧版第一次更新时，下载和安装仍由原来的更新器执行。
+
 ### v1.9.6
 
 2026-12-21 · [发布说明与下载](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.9.6) · [命令行安装](/getting-started/cli/) · [Go SDK 参考](/developer/sdk/)

@@ -7,7 +7,7 @@ description: 在联网设备选好安装包，转到目标设备核对 SHA-256�
 
 ## 核对下载
 
-1. 从首页[下载与安装](/#install)进入对应的发布页。桌面端和独立 WebUI 使用 [ui-v0.2.3-beta](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.2.3-beta)，命令行使用 [v1.9.6](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.9.6)。选用其他版本时，文件和安装命令里的版本号要一起换。
+1. 从首页[下载与安装](/#install)进入对应的发布页。桌面端和独立 WebUI 使用 [ui-v0.2.4-beta](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.2.4-beta)，命令行使用 [v1.9.7](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.9.7)。选用其他版本时，文件和安装命令里的版本号要一起换。
 2. 下载安装包和同一发布页的 `SHA256SUMS`。离线安装 CLI 还要下载 `install.ps1`（Windows）或 `install.sh`（Linux、macOS）。UI 和 CLI 的清单同名，请放在不同目录。
 3. 把同一版本的文件一起复制到目标设备上的私有目录。在该目录打开终端，按下表计算每个安装包和脚本的 SHA-256。请把示例文件名换成实际下载的文件名。
 
@@ -21,7 +21,7 @@ description: 在联网设备选好安装包，转到目标设备核对 SHA-256�
 
 ## GUI 与 WebUI
 
-离线安装可直接使用已校验的安装包。`install-ui.ps1` 和 `install-ui.sh` 运行时还要联网获取安装包。升级前请退出旧实例，备份配置和数据，将压缩包解压到独立目录。
+离线安装可直接使用已校验的安装包。`install-ui.ps1` 和 `install-ui.sh` 运行时还要联网获取安装包。手动替换时，请先退出旧实例，备份配置和数据，将压缩包解压到独立目录。使用脚本时请参阅[桌面端升级说明](/getting-started/desktop-gui/#从旧版升级)。
 
 | 平台 | 桌面端 `ipgw-gui` | 独立 WebUI `ipgw-web` |
 | --- | --- | --- |
@@ -52,7 +52,7 @@ description: 在联网设备选好安装包，转到目标设备核对 SHA-256�
 archive=ipgw-meta-linux-amd64.tar.gz
 digest=$(awk -v f="$archive" '$2 == f || $2 == "*" f {print $1}' SHA256SUMS)
 bash ./install.sh --bundle "$PWD/$archive" --bundle-sha256 "$digest" \
-  --version v1.9.6 --install-root "$HOME/.local/share/ipgw-meta" \
+  --version v1.9.7 --install-root "$HOME/.local/share/ipgw-meta" \
   --bin-dir "$HOME/.local/bin"
 ```
 
@@ -68,7 +68,7 @@ $pattern = '^([0-9a-fA-F]{64})\s+\*?' + [regex]::Escape($archive) + '$'
 $entries = @(Select-String -LiteralPath .\SHA256SUMS -Pattern $pattern -CaseSensitive)
 if ($entries.Count -ne 1) { throw '请核对安装包文件名和校验清单' }
 $digest = $entries[0].Matches[0].Groups[1].Value
-.\install.ps1 -BundlePath (Resolve-Path $archive).Path -BundleSha256 $digest -Version v1.9.6
+.\install.ps1 -BundlePath (Resolve-Path $archive).Path -BundleSha256 $digest -Version v1.9.7
 ```
 
 安装后重新打开 PowerShell，运行 `ipgw-meta --version` 核对版本。如果系统阻止运行脚本，请先核对来源和摘要，再用 `Get-ExecutionPolicy -List` 查看本机策略，必要时联系管理员。

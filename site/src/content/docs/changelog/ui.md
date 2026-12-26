@@ -7,6 +7,17 @@ description: 桌面客户端、独立 WebUI 与 Docker 的版本历史、升级�
 
 ## 桌面客户端与 WebUI
 
+### ui-v0.2.4-beta
+
+2026-12-27 · [发布说明与下载](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.2.4-beta) · [桌面安装](/getting-started/desktop-gui/) · [WebUI 与 Docker](/getting-started/web-docker/)
+
+- Linux 桌面端的小窗口中，账单与历史的确认框可以滚动到正文末尾和操作按钮。
+- 使用本版[桌面安装脚本](/getting-started/desktop-gui/#从旧版升级)在 Linux 或 macOS 上升级时，会尝试重新打开当前会话中原先运行的客户端。原窗口状态不明时优先显示主窗口。
+- [Docker 镜像](/getting-started/web-docker/#更新-docker-镜像)默认在 `/data/.config` 下保存保活锁，已有的 `XDG_CONFIG_HOME` 设置可以保留。
+- 修复取消同步时历史库偶尔切换到临时存储的问题。
+
+内置协议内核为 `v1.9.7`。升级时请保留原有配置和数据目录。
+
 ### ui-v0.2.3-beta
 
 2026-12-21 · [发布说明与下载](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.2.3-beta) · [桌面安装](/getting-started/desktop-gui/) · [WebUI 与 Docker](/getting-started/web-docker/)
