@@ -512,9 +512,9 @@ export function SimulatorShowcase({ documentTab, dismiss }: {
     </p>}
     <p className="demo-note">
       {engaged && !expanded && <button className="release-scroll" onClick={() => engage(undefined)}>退出交互</button>}
-      {!expanded && <span className="wheel-hint"><Mouse size={14} aria-hidden="true"/>演示区完整显示后，移入窗口滚动内容，移出后滚动网页。</span>}
-      <span>移动 WebUI 通过手机浏览器访问，无需安装 App。</span>
-      <span>离线模拟，请勿输入个人信息。</span>
+      <span>这是离线演示，请勿输入个人信息。</span>
+      {!expanded && <span className="wheel-hint"><Mouse size={14} aria-hidden="true"/>演示区完整显示后，鼠标移入窗口可滚动内容，移出后继续滚动网页。</span>}
+      <span>移动 WebUI 用手机浏览器即可访问，无需安装 App。</span>
     </p>
     {hosts.map(host => {
       const feature = host.dataset.feature!;

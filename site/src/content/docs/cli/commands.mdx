@@ -6,35 +6,45 @@ description: 查看当前发布版的命令树、全局参数和退出码。
 import { Code } from '@astrojs/starlight/components';
 import spec from '../../../contracts.json';
 
+想直接试一条命令，可以按任务打开对应的示例页。已经知道命令名时，查[完整语法](#发布版语法)或[全局参数](#全局参数)会更快。
+
 ## 选择一个任务
 
 | 任务 | 入口 |
 | --- | --- |
-| 查询当前网关 | [status](/cli/start/) |
-| 建立和结束会话 | [login、logout](/cli/login/) |
+| 查看当前出口和在线账号 | [status](/cli/start/) |
+| 登录、换号或注销本机出口 | [login、logout](/cli/login/) |
 | 管理账号配置 | [profile](/cli/profiles/) |
-| 核对在线设备 | [session](/cli/sessions/) |
-| 查看使用记录 | [account](/cli/account/) |
+| 查看或下线本人设备 | [session](/cli/sessions/) |
+| 查询套餐、用量、账单或缴费记录 | [account](/cli/account/) |
 | 定位网络故障 | [network、doctor](/cli/network/) |
-| 维持连接 | [keepalive](/cli/keepalive/) |
+| 离线时自动登录 | [keepalive](/cli/keepalive/) |
 | 更新三个入口 | [update](/cli/update/) |
 | 查看版本和横幅 | [help、logo](/cli/overview/) |
-| 修改默认入口 | [ipgw mode](/cli/legacy/) |
+| 查看或切换默认模式 | [ipgw mode](/cli/legacy/) |
 
 ## 发布版语法
 
-下列语法来自发行版手册。方括号表示可选项，竖线分隔可选值，大写单词需要替换。运行时将子命令依次接在 `ipgw-meta` 后。单条命令可复制各任务页的示例。
+从上到下把子命令接在 `ipgw-meta` 后面。例如，`network` 下的 `list` 写成 `ipgw-meta network list`。方括号表示可省略的参数，竖线分隔可选值。请将 `NAME`、`IPv4` 等占位符换成实际值。
 
 <Code code={spec.tree.join('\n')} lang="text" title="ipgw-meta" />
 
+`session` 和 `account` 的扫码与短信验证码登录选项只适用于交互终端，不能搭配 `--json`。这两种方式尚未完成当前版本的校园网自助服务实测，建议优先使用统一身份认证（CAS）密码。
+
 ## 全局参数
+
+需要在脚本中读取结果时，加上 `--json`。标准输出只写一个 [JSON 对象](/developer/json/)，诊断信息写到标准错误。
 
 <table>
 <thead><tr><th>选项</th><th>用途</th></tr></thead>
-<tbody>{spec.globals.map((flag,i)=><tr><td><code>{flag.replaceAll('`','')}</code></td><td>{['标准输出只写一个 JSON 对象','使用终端格式','按名称选择配置','覆盖本次出口 IPv4','指定配置路径及相关数据目录','读取版本','查看当前命令帮助'][i]}</td></tr>)}</tbody>
+<tbody>{spec.globals.map((flag,i)=><tr><td><code>{flag.replaceAll('`','')}</code></td><td>{['标准输出只写一个 JSON 对象','显示便于阅读的终端输出','按名称选择账号配置，省略时使用默认配置','指定本次请求使用的出口 IPv4','指定配置路径及相关数据目录','显示当前版本','查看当前命令帮助'][i]}</td></tr>)}</tbody>
 </table>
 
+`--bind-ip` 单独使用时不会缩小 `network scan` 的扫描范围。只查一个出口时还需指定 [`--scope bound`](/cli/network/#枚举和扫描)。
+
 ## 退出码
+
+退出码 `0` 表示命令执行成功。例如，`status` 查到出口离线也会返回 `0`。脚本需要另行检查会话状态和在线账号。遇到非零退出码时，参阅[错误码与退出码](/developer/errors/)选择处理方法。
 
 <table>
 <thead><tr><th>数值</th><th>含义</th></tr></thead>

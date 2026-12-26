@@ -1,24 +1,32 @@
 ---
 title: 错误码与退出码
-description: 在命令行、Go SDK 和 HTTP 接口中正确处理失败。
+description: 对照 CLI 退出码、SDK 错误码和 HTTP 状态，决定何时重试、何时需要用户处理。
 ---
+
+同样是请求失败，网络超时可以稍后再查，账号冲突则需要用户决定是否换号。先找出失败原因，再决定是否重试。
 
 ## 按错误分类恢复
 
-CLI 优先读取进程退出码与 `error.code`。Go 使用 `ipgw.CodeOf(err)` 或 `ipgw.IsCode`。HTTP 列是 SDK 错误常用映射，管理鉴权、文件和历史接口还需检查自己的状态与错误对象。
+- **CLI** 先检查进程退出码。使用 [JSON 输出](/developer/json/)时，再读取 `error.code` 和可选的 `error.details`。
+- **Go SDK** 用 `ipgw.CodeOf(err)` 取出错误码，或用 `ipgw.IsCode` 判断某一类错误。
+- **WebUI** 同时检查 HTTP 状态和错误对象。下表列出常见的 SDK 错误映射，管理会话、文件和历史记录接口还会返回各自的错误。
 
-| 退出码 | 代码或原因 | HTTP 与操作建议 |
-| --- | --- | --- |
-| 0 | 查询或操作成功 | 仍需核对业务状态 |
-| 1 | `internal` 或未分类 | 500，保留阶段信息，停止重复写入 |
-| 2 | `config`、`invalid_argument`、`unsupported` 或用法错误 | 400，检查参数、配置和能力 |
-| 3 | `network`、超时 | 502 或 504，确认网络后有限退避 |
-| 4 | `authentication` | 401，区分管理授权和校园认证，先人工核对 |
-| 5 | `session_conflict` | 409，先确认其他账号，不自动换号 |
-| 6 | `protocol_changed` | 502，检查版本和失败阶段 |
-| 7 | `interaction_required` | 428，交给用户在可信终端完成 |
-| 130 | 用户取消 | 停止当前任务，保活退出不会注销 |
+| CLI 退出码 | 错误码或原因 | 常见 HTTP 状态 | 处理建议 |
+| --- | --- | --- | --- |
+| 0 | 命令成功 | — | 查看操作结果。查到离线、目标账号已在线或注销前已离线，都可以返回 0 |
+| 1 | `internal` 或未分类错误 | 500 | 暂停写入，记录出错的操作和阶段 |
+| 2 | `config`、`invalid_argument`、`unsupported` 或命令用法错误 | 400 | 核对参数、账号配置和当前版本支持的功能 |
+| 3 | `network` 或超时 | 502、504 | 检查网络。查询可间隔重试，写入先核对结果 |
+| 4 | `authentication` | 401 | 查看认证失败的原因。有 `help_id` 时按对应提示处理 |
+| 5 | `session_conflict` | 409 | 确认当前在线账号，交给用户决定是否换号 |
+| 6 | `protocol_changed` | 502 | 检查客户端版本和 `protocol_part` 指出的失败阶段 |
+| 7 | `interaction_required` | 428 | 暂停自动任务，让用户在可信终端或界面完成验证 |
+| 130 | 用户取消、Ctrl+C 或 `context.Canceled` | — | 停止当前任务。退出前台保活会保留现有网关会话 |
+
+**收到 HTTP 401 时，先看错误码。** `unauthorized` 表示 WebUI 管理授权未通过，请在可信的 HTTPS 管理界面重新输入 WebUI 管理令牌。`authentication` 表示校园网认证未通过，请核对认证方式、凭据和账号状态。两种授权相互独立。
 
 ## 判断能否重试
 
-若 `retryable` 不为真，不自动循环。读取失败可先做[网络诊断](/cli/network/)。写入超时先查询真实结果。批量操作可能部分成功，应先核对已完成项。保活返回 2 时，`lock_reason` 为 `busy` 表示出口已占用，`unavailable` 则需确认目录和文件锁能力。
+1. 只有 `retryable` 为 `true` 时才考虑自动重试。若[网络诊断](/cli/network/)表明网络仍不通，先恢复连接，再逐步拉长尝试间隔并限制次数。
+2. 写入超时或换号失败后，先在同一出口查询实际状态。批量操作可能已经部分成功，请逐项核对后再处理剩余项目。
+3. 前台保活返回 2 时，查看 `error.details.lock_reason`。`busy` 表示该出口已有任务在运行，`unavailable` 表示无法取得锁，请检查目录权限和文件系统的锁支持。

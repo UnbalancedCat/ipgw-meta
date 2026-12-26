@@ -15,8 +15,8 @@ for (const file of readdirSync(root,{ recursive:true })) {
 const moved = {
   '': ['guides/proxy/','guides/security/#登录成功的判断','developer/sdk/','guides/security/'],
   'faq/': ['guides/proxy/','guides/security/#登录成功的判断','guides/verify/#gui-与-webui','guides/verify/#cli-离线安装','guides/security/'],
-  'getting-started/cli/': ['guides/verify/#旧版-windows-恢复','cli/commands/','developer/json/','developer/sdk/'],
-  'getting-started/web-docker/': ['guides/web-service/#反向代理','guides/web-service/#启动参数','guides/security/'],
+  'getting-started/cli/': ['guides/verify/#cli-离线安装','guides/verify/#旧版-windows-恢复','cli/commands/','developer/json/','developer/sdk/'],
+  'getting-started/web-docker/': ['guides/verify/#gui-与-webui','guides/web-service/#反向代理','guides/web-service/#启动参数','guides/security/'],
   'getting-started/desktop-gui/': ['guides/verify/#gui-与-webui'],
   'getting-started/migration/': ['cli/profiles/#迁移旧配置','cli/profiles/#跨机导入导出'],
   'guides/auth-methods/': ['guides/security/#认证能力'],
@@ -25,6 +25,10 @@ const moved = {
   'changelog/ui/': ['guides/upgrade-020/'],
   'changelog/cli/': ['developer/sdk/'],
 };
+// The installer uses the new heading. Older bookmarks still target the original one.
+for (const id of ['直接安装纯-go-webui', '安装独立-webui']) {
+  assert.ok(pages.get('/getting-started/web-docker/')?.ids.has(id), 'Missing WebUI bookmark: ' + id);
+}
 let count = 0;
 const problems = [];
 for (const [from,{ links }] of pages) {
