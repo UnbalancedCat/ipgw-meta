@@ -28,6 +28,11 @@ type releaseServer struct {
 
 func newReleaseServer(t *testing.T, installer string) *releaseServer {
 	t.Helper()
+	return newReleaseServerWithArchiveHook(t, installer, nil)
+}
+
+func newReleaseServerWithArchiveHook(t *testing.T, installer string, onArchive func()) *releaseServer {
+	t.Helper()
 	archive := platformArchiveName(runtime.GOOS, runtime.GOARCH)
 	bundle, bundleHash := buildSyntheticBundle(t, "v9.0.0", runtime.GOOS, runtime.GOARCH, false, "NEW")
 	installerHash := sha256.Sum256([]byte(installer))
@@ -50,6 +55,9 @@ func newReleaseServer(t *testing.T, installer string) *releaseServer {
 		s.mu.Lock()
 		s.downloads = append(s.downloads, name)
 		s.mu.Unlock()
+		if name == archive && onArchive != nil {
+			onArchive()
+		}
 		_, _ = w.Write([]byte(files[name]))
 	}))
 	t.Cleanup(s.Close)
@@ -140,6 +148,44 @@ func TestUpdateChecksPermissionsBeforeDownload(t *testing.T) {
 				t.Fatal("the existing entry changed")
 			}
 		})
+	}
+}
+
+func TestStandaloneLosesWriteAccessDuringDownload(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses directory permissions")
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := expectedBinaryNames(runtime.GOOS)
+	for _, name := range names {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("OLD:"+name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+
+	// Revoke access after the preflight check, before the client receives the archive.
+	server := newReleaseServerWithArchiveHook(t, "", func() {
+		if err := os.Chmod(dir, 0o555); err != nil {
+			t.Errorf("revoking write access: %v", err)
+		}
+	})
+	err = server.update(t, t.Context(), filepath.Join(dir, "ipgw-meta"))
+	var denied *NotWritableError
+	if !errors.As(err, &denied) || denied.Target != TargetProgramDir || denied.Dir != dir {
+		t.Fatalf("expected a standalone directory permission error, got %v", err)
+	}
+	if errors.Is(err, ErrStateUnconfirmed) {
+		t.Fatal("no entry was replaced before the directory became unwritable")
+	}
+	for _, name := range names {
+		got, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || string(got) != "OLD:"+name {
+			t.Fatalf("original entry %s was not preserved: %q, %v", name, got, err)
+		}
 	}
 }
 
