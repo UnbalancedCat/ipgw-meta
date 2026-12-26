@@ -22,8 +22,10 @@
 | ui-v0.2.1-beta 与 ui-v0.2.2-beta | 已发布 | 日历修复与官网入口随 `ui-v0.2.1-beta` 提供。`ui-v0.2.2-beta` 改用[新官网](https://ipgw-meta.unbalancedcat.cn/)，内核沿用 `v1.9.5`。见[更新日志](../../site/src/content/docs/changelog/ui.md) |
 | v1.9.6 CLI / SDK | 已发布 [`v1.9.6`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.9.6) | 安装器提示优先命中的旧入口及新入口路径。两种模式的帮助均列出分发器命令，支持 [`ipgw help mode`](../reference/cli.md#分发模式与帮助)。公共 SDK 接口不变 |
 | ui-v0.2.3-beta | 已发布 [`ui-v0.2.3-beta` 公开测试版](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.2.3-beta) | 内置 `v1.9.6`。移动 WebUI 支持[玻璃底栏拖动切换、标题滚动及安全区适配](../reference/webui.md#手机导航)。独立 WebUI 打包时逐个检查[构建信息](../operations/release.md#独立-webui-构建信息) |
+| v1.9.7 CLI / SDK | 已发布 [`v1.9.7`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.9.7) 稳定版 | 更新前检查目录权限，区分网络、校验和本地错误。下载进度适应窄终端和动态缩放。脚本调用方请核对 [JSON 分类与退出码](../reference/json-cli.md#update-失败原因) |
+| ui-v0.2.4-beta | 已发布 [`ui-v0.2.4-beta`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.2.4-beta) 公开测试版 | 内置 `v1.9.7`。修复 Linux 弹窗、桌面升级恢复、容器保活锁和取消同步时的历史归档竞争。原有 `XDG_CONFIG_HOME=/data/.config` 设置可保留 |
 
-本轮候选 `v1.9.7` 与 `ui-v0.2.4-beta` 的[离线结果与补验入口](../operations/v1.9-cli-verification.md#release-197)单列，公开版本以发行资产为准。
+2026-12-27，两枚签名标签均指向 [`543dda30`](https://github.com/UnbalancedCat/ipgw-meta/commit/543dda3099a3be2c8e80c1dcad061fc08b59b884)。[CLI](https://github.com/UnbalancedCat/ipgw-meta/actions/runs/52007644386)、[UI](https://github.com/UnbalancedCat/ipgw-meta/actions/runs/52009148387) 和[镜像](https://github.com/UnbalancedCat/ipgw-meta/actions/runs/52009148412)的公开产物已核对。校园网、Apple Silicon 图形会话和原 NAS 测试卷继续按[联合验收记录](../operations/v1.9-cli-verification.md#release-197)补验。
 
 2026-12-21，`v1.9.6` 与 `ui-v0.2.3-beta` 两枚签名标签均指向 [`ec1eebd`](https://github.com/UnbalancedCat/ipgw-meta/commit/ec1eebdc4a4333076a35c553a90fccbac1254af0)。[CLI](https://github.com/UnbalancedCat/ipgw-meta/actions/runs/50819866442) 的六个归档和 [UI](https://github.com/UnbalancedCat/ipgw-meta/actions/runs/50820727342) 的八个程序包均通过校验。四个平台的独立 WebUI 均为 `vcs.modified=false`。GHCR 与 Docker Hub 的 [`0.2.3-beta` 镜像](https://github.com/UnbalancedCat/ipgw-meta/actions/runs/50820727505)在 Linux amd64 和 arm64 上均已核对分层摘要和内置版本。
 

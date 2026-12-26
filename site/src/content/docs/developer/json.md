@@ -46,6 +46,21 @@ ipgw-meta --json status
 
 成功时只有 `data`，失败时只有 `error`。根据 `error.code` 选择处理方式，将 `message` 留给用户阅读。`error.details` 可能给出失败阶段 `protocol_part`、帮助编号 `help_id` 或文件锁信息 `lock_reason`。解析器应允许出现新字段。
 
+## 更新失败原因
+
+`v1.9.7` 起，脚本执行 `ipgw-meta update --yes --json` 失败时可以读取 `error.details.update_reason`。下表中的错误都返回 `retryable=false`。
+
+| `update_reason` | `error.code` | 退出码 | 下一步 |
+| --- | --- | --- | --- |
+| `not_writable` | `config` | 2 | 按 `update_target` 检查写入权限 |
+| `unsafe_layout` | `config` | 2 | 核对命令位置与安装目录的归属 |
+| `install_failed` | `internal` | 1 | 检查临时文件、本地存储和安装状态 |
+| `verification_failed` | `protocol_changed` | 6 | 停止安装，重新核对发布文件和校验和 |
+
+目录不可写时，`error.details.update_target` 取值为 `install_root`（安装根目录）、`bin_dir`（命令入口目录）或 `program_dir`（独立程序目录）。JSON 中不含本机路径或安装器输出。写入失败也可能发生在安装阶段，请逐个核对三个命令的版本。
+
+仅检查版本或网络请求失败时不提供 `update_reason`。网络错误返回 `network` 和退出码 3，可稍后重试。用户取消时退出码为 130。
+
 ## 分发器帮助
 
 ```bash

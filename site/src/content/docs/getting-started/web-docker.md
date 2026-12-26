@@ -19,10 +19,10 @@ Linux x64 和 ARM64 可用 [Docker Compose 部署](#用-docker-compose-部署)�
 
 ## 用 Docker Compose 部署
 
-首页[下载与安装](/#install)中的「Docker」命令只拉取镜像。启动服务时请在 `.env` 中使用同一镜像标签。以下以 `0.2.3-beta` 为例，其他版本请选对应的 Compose 模板和标签。
+首页[下载与安装](/#install)中的「Docker」命令只拉取镜像。启动服务时请在 `.env` 中使用同一镜像标签。以下以 `0.2.4-beta` 为例，其他版本请选对应的 Compose 模板和标签。
 
-1. 将仓库的 [docker-compose.yml](https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/ui-v0.2.3-beta/docker-compose.yml) 和 [.env.example](https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/ui-v0.2.3-beta/.env.example) 下载到 NAS 上的独立目录。
-2. 将 `.env.example` 复制为 `.env`，只允许部署者读写。设置 `IPGW_IMAGE_TAG=0.2.3-beta` 可固定镜像版本，保留 `beta` 则会在拉取时跟随最新测试版。
+1. 将仓库的 [docker-compose.yml](https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/ui-v0.2.4-beta/docker-compose.yml) 和 [.env.example](https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/ui-v0.2.4-beta/.env.example) 下载到 NAS 上的独立目录。
+2. 将 `.env.example` 复制为 `.env`，只允许部署者读写。设置 `IPGW_IMAGE_TAG=0.2.4-beta` 可固定镜像版本，保留 `beta` 则会在拉取时跟随最新测试版。
 3. 用密码管理器生成至少 12 个字符的强随机令牌，在 `.env` 中设为 `IPGW_WEB_TOKEN`。它只用来管理 WebUI，请勿填写统一身份认证（CAS）密码或 IPGW Key。
 4. 模板使用 `network_mode: host`，容器能看到宿主机网卡，默认在所有接口监听 `19234` 端口。启动前请限制端口访问范围，并按下文[配置 HTTPS 反向代理](#为跨设备访问配置-https)。
 5. 运行下面的命令，再用 HTTPS 地址打开 WebUI，输入管理令牌登录。
@@ -78,18 +78,18 @@ Linux x64 和 ARM64 可用 [Docker Compose 部署](#用-docker-compose-部署)�
 - **在线安装**可直接复制对应的 PowerShell 或 Bash 命令，检查来源后运行。命令已指定只安装 WebUI。
 - **离线安装**请先[校验压缩包并解压](/guides/verify/#gui-与-webui)。Windows 运行 `ipgw-web.exe`，Linux 和 macOS 运行 `ipgw-web`。
 
-如果想先检查安装脚本，再让脚本联网下载并校验压缩包，请下载脚本和同版本的 `SHA256SUMS`。按[安装说明](/getting-started/desktop-gui/#使用安装脚本)核对脚本的 SHA-256 后，运行对应命令。下文以 [ui-v0.2.3-beta](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.2.3-beta) 为例，版本参数要与脚本一致。
+如果想先检查安装脚本，再让脚本联网下载并校验压缩包，请下载脚本和同版本的 `SHA256SUMS`。按[安装说明](/getting-started/desktop-gui/#使用安装脚本)核对脚本的 SHA-256 后，运行对应命令。下文以 [ui-v0.2.4-beta](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.2.4-beta) 为例，版本参数要与脚本一致。
 
 **Windows PowerShell**
 
 ```powershell
-.\install-ui.ps1 -Version ui-v0.2.3-beta -Component web
+.\install-ui.ps1 -Version ui-v0.2.4-beta -Component web
 ```
 
 **Linux 与 macOS**
 
 ```bash
-bash ./install-ui.sh --version ui-v0.2.3-beta --component web
+bash ./install-ui.sh --version ui-v0.2.4-beta --component web
 ```
 
 通过脚本安装后，运行下方命令启动服务。Windows 用户请先重新打开终端。Linux 或 macOS 上如果 `~/.local/bin` 还没加入 `PATH`，可用 `~/.local/bin/ipgw-web` 启动。
@@ -104,7 +104,7 @@ ipgw-web
 
 ## 更新 Docker 镜像
 
-使用浮动标签 `beta` 时，拉取新镜像并重建容器。需要固定版本时，在 `.env` 中给 `IPGW_IMAGE_TAG` 填入具体标签，例如 `0.2.3-beta`。升级前保留 `./data` 挂载和原有 `.env` 配置。
+使用浮动标签 `beta` 时，拉取新镜像并重建容器。需要固定版本时，在 `.env` 中给 `IPGW_IMAGE_TAG` 填入具体标签，例如 `0.2.4-beta`。升级前保留 `./data` 挂载和原有 `.env` 配置。
 
 ```bash
 docker compose pull && docker compose up -d

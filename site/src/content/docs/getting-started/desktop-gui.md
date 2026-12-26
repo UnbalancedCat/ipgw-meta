@@ -25,14 +25,14 @@ Linux arm64 可使用[独立 WebUI 或 Docker](/getting-started/web-docker/)。�
 
 在首页[下载与安装](/#install)选择「桌面客户端」和目标平台。点「查看命令」检查脚本来源，再将在线安装命令复制到 PowerShell 或 Bash 运行。脚本会下载并校验安装包。目标设备无法联网时，请按[离线安装步骤](/guides/verify/#gui-与-webui)准备文件。
 
-也可以先下载脚本和同版本的 `SHA256SUMS`，在下载目录核对脚本后再运行。下文以 [ui-v0.2.3-beta](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.2.3-beta) 为例。安装其他版本时，脚本、清单和版本参数要一起更换。
+也可以先下载脚本和同版本的 `SHA256SUMS`，在下载目录核对脚本后再运行。下文以 [ui-v0.2.4-beta](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.2.4-beta) 为例。安装其他版本时，脚本、清单和版本参数要一起更换。
 
 #### Windows PowerShell
 
 运行 `Get-FileHash -Algorithm SHA256 .\install-ui.ps1` 核对脚本。通过脚本安装后，从「开始」菜单打开 **IPGW-Meta**。
 
 ```powershell
-.\install-ui.ps1 -Version ui-v0.2.3-beta
+.\install-ui.ps1 -Version ui-v0.2.4-beta
 ```
 
 #### Linux 与 macOS
@@ -40,7 +40,7 @@ Linux arm64 可使用[独立 WebUI 或 Docker](/getting-started/web-docker/)。�
 Linux x64 用 `sha256sum install-ui.sh`，搭载 Apple 芯片的 Mac 用 `shasum -a 256 install-ui.sh` 核对脚本。
 
 ```bash
-bash ./install-ui.sh --version ui-v0.2.3-beta
+bash ./install-ui.sh --version ui-v0.2.4-beta
 ```
 
 Debian / Ubuntu 默认优先通过 APT 安装 `.deb` 包及依赖，程序在 `/usr/bin/ipgw-gui`。没有 APT 时默认解压到 `~/.local/bin`。macOS 从 `~/Applications/IPGW-Meta.app` 打开。
@@ -79,7 +79,13 @@ Debian / Ubuntu 默认优先通过 APT 安装 `.deb` 包及依赖，程序在 `/
 
 ## 从旧版升级
 
-升级前先退出旧实例，保留原来的配置和数据目录。升级后在「设置与安全」核对版本、自动重连授权和[账单与历史](/guides/devices-and-billing/#保存和自动同步)。同一出口只保留一份运行中的重连任务。
+升级前保留原来的配置和数据目录。手动解压替换或使用 Windows 安装脚本时，先退出旧客户端。
+
+在 Linux 或 macOS 上，请在自己的桌面终端以普通用户运行本版 `install-ui.sh`。APT 需要时会单独请求授权。安装前若当前会话只有一个能确认的目标客户端，校验通过后脚本会尝试重新打开它。能够识别原先在托盘时会恢复托盘，无法判断时默认显示主窗口。首次安装或原先没有运行时，默认不会启动。
+
+使用 `--no-launch` 可保留原先的进程，之后需要手动重启。通过 SSH 升级、同时运行多个实例或看到手动重启提示时，先检查桌面和托盘，再决定是否打开新版。详见[安装脚本的适用条件](https://github.com/UnbalancedCat/ipgw-meta/blob/ui-v0.2.4-beta/docs/operations/ui-install.md#linux-和-macos-脚本升级后恢复桌面客户端)。
+
+升级后在「设置与安全」核对版本、自动重连授权和[账单与历史](/guides/devices-and-billing/#保存和自动同步)。同一出口只保留一份运行中的重连任务。
 
 需要查阅新版说明时，在「设置与安全 → 版本与安全更新」点「IPGW-Meta 官网」。桌面端会打开系统浏览器，独立 WebUI 会打开新标签页。没有跳转时，点「复制网址」并粘贴到浏览器。手机端入口在「系统 → 关于」。在本站演示中点击只会提示「已在官网」。
 
