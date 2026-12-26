@@ -1,6 +1,6 @@
 # 开发分支异机构建与验收
 
-当前从 `develop` 获取维护者指定的完整候选 SHA。用独立工作树检出该 SHA，核对 `git rev-parse HEAD` 与 `git rev-parse HEAD^{tree}`，确认 CI、原生安装批次和实机结果对应同一版本。首次失败请保存原始作业链接。合并前按[发布手册](release.md)复核差异。
+当前从 `develop` 获取维护者指定的完整候选 SHA。用独立工作树检出该 SHA，核对 `git rev-parse HEAD` 与 `git rev-parse 'HEAD^{tree}'`，确认 CI、原生安装批次和实机结果对应同一版本。首次失败请保存原始作业链接。合并前按[发布手册](release.md)复核差异。
 
 ## 历史 cli-dev 验收基线
 
@@ -27,21 +27,23 @@
 
 ## 1. 获取同一批源码
 
-等待维护者提供本轮完整候选 SHA 或推送后再拉取。`39d09cc8` 是本轮收尾之前的文档基线，`f00a82ff` 的实测不能代替本轮 UI、资源与历史拉取复验。
-
-在新目录克隆 `cli-dev`，保留日常使用的客户端和其他分支。已有专用检出时，先确认工作树干净且当前分支为 `cli-dev`，再执行 `git pull --ff-only origin cli-dev` 并从下方的版本核对步骤开始。
+**当前开发回归**　在新目录中从 `develop` 获取源码。将下方 `candidate` 的值替换为完整候选 SHA。PowerShell 请将赋值行写成 `$candidate='完整提交 SHA'`。逐行执行，任一步失败就停止。若祖先检查失败，请先向维护者核实候选是否已进入 `develop`。
 
 ```sh
-git clone --single-branch --no-tags --branch cli-dev https://github.com/UnbalancedCat/ipgw-meta.git ipgw-cli-dev
-cd ipgw-cli-dev
+git clone --single-branch --no-tags --branch develop https://github.com/UnbalancedCat/ipgw-meta.git ipgw-candidate
+cd ipgw-candidate
+candidate='替换为维护者提供的完整提交 SHA'
+git merge-base --is-ancestor "$candidate" origin/develop
+git switch --detach "$candidate"
 git status --short --branch
 git rev-parse HEAD
-git rev-parse origin/cli-dev
-git log --oneline --abbrev=8 --reverse 9b655645..HEAD
+git rev-parse 'HEAD^{tree}'
 go version
 ```
 
-- [ ] **提交核对**　确认 Git 历史包含 `39d09cc8`，当前提交与本轮指定的候选 SHA 一致，使用同一份源码重新构建前后端。记录完整 SHA，混用前端或二进制时重新构建。
+**历史复测**　使用维护者提供的独立 Git 归档，在专用副本中按原始完整 SHA 检出并核对。旧 `cli-dev` 的收尾前文档基线为 `39d09cc8`，当前候选无需包含该提交。`f00a82ff` 的实测不能代替新候选的 UI、资源与历史拉取复验。
+
+- [ ] **提交核对**　确认工作树干净，`HEAD` 与指定的完整 SHA 一致。记录提交和文件树 SHA，使用同一份源码重新构建前后端，避免混用旧产物。
 - [ ] **构建核对**　使用 Go 1.27.0 或兼容的新版本。只测 CLI 可跳过前端步骤。**构建 WebUI 或 GUI 必须先完成第 2 节**。
 - [ ] **验收顺序**　按第 3 节使用隔离目录。先执行[收尾专项](#收尾专项)，再复查[第五轮专项](#第五轮专项)、[视觉与高 DPI 专项](#视觉与高-dpi-专项)及[第四轮专项](#第四轮专项)，同步保留[第三轮回归](#5-第三轮集中修复必测项)。[BL-022](#bl-022-windows-并发初始化) 单列文件符号链接补测，记录 PASS 或 SKIP，权限不足不改系统策略。按第 6 节反馈。
 
@@ -327,12 +329,12 @@ npm --prefix web run test:browser -- history-toolbar.spec.mjs credential-layout.
 
 目标是用同一份源码验证分发器能否正常构建和安装，并确认托管更新确实执行。无需校园网登录、换号、注销、启动常驻客户端、修改真实配置或更改防护设置。使用独立 Windows 测试目录和测试用户，保持现有防护开启。不要恢复、运行或上传已隔离文件。
 
-1. 通过第 1 节取得 `cli-dev`，核对仓库来源和工具链。普通复测用拉取后的干净提交。需要和本机逐字节对照时，在专用副本中核对完整提交 `cb756d904d610ba62e5b20c5affce6fb1dcb9499`。只改文档的新提交也会影响 Go 写入的版本信息。对照时记录实际 SHA 和工作树状态。
+1. 按第 1 节检出候选，核对仓库来源和工具链。仅在逐字节复现本机历史结果时，从归档检出原提交 `cb756d904d610ba62e5b20c5affce6fb1dcb9499`。只改文档的新提交也会影响 Go 写入的版本信息。对照时记录实际 SHA 和工作树状态。
 2. Windows amd64，Go 1.27.0，准备好适用于 Go race 的 64 位 C 编译器。按第 2 节构建前端供根模块测试使用。安装测试用本地源码，勿混入 CI 安装包或生产配置。在仓库根目录运行以下 PowerShell 命令。
 
 ```powershell
-git merge-base --is-ancestor cb756d904d610ba62e5b20c5affce6fb1dcb9499 HEAD
-if ($LASTEXITCODE -ne 0) { throw '缺少 BL-049 测试提交' }
+$expected = Read-Host '输入本次候选或历史复测的完整提交 SHA'
+if ((git rev-parse HEAD) -ne $expected) { throw '检出提交与指定版本不符' }
 if (git status --porcelain) { throw '请使用干净的专用检出' }
 if ($env:IPGW_NATIVE_INSTALL_ARTIFACT_ROOT -or $env:IPGW_NATIVE_INSTALL_REQUIRED) {
     throw '请在未设置安装包测试变量的独立环境运行'
