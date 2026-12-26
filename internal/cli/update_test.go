@@ -3,6 +3,9 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -149,4 +152,114 @@ func TestUpdateCommandModesAndGuards(t *testing.T) {
 			t.Fatalf("exit=%d checks=%d stdout=%q", exit, up.checks, stdout.String())
 		}
 	})
+}
+
+func TestUpdateFailuresAreDistinct(t *testing.T) {
+	const private = "/srv/private user/ipgw"
+	const root, bin = "/opt/private user/ipgw-meta", "/home/private user/bin"
+	quote, admin := "'", "请由管理员确认归属后按原路径更新"
+	if runtime.GOOS == "windows" {
+		quote, admin = `"`, "在管理员 PowerShell 中按原路径更新"
+	}
+	quoted := func(path string) string { return quote + path + quote }
+	managed := func(target updater.UpdateTarget, dir string) error {
+		return &updater.NotWritableError{Target: target, Dir: dir, InstallRoot: root, BinDir: bin}
+	}
+	standalone := &updater.NotWritableError{Target: updater.TargetProgramDir, Dir: private}
+	const unchanged, unconfirmed = "已安装的版本未改动", "无法确认原版本是否已完整恢复"
+	const entries = "ipgw -V、ipgw-meta -V 和 ipgw-legacy -V"
+	for _, tc := range []struct {
+		name            string
+		err             error
+		exit            int
+		code            string
+		retryable       bool
+		reason, target  any
+		human, notHuman []string
+	}{
+		// The two directories can belong to different users, so both are named
+		// and no privileged command is suggested.
+		{"install root", managed(updater.TargetInstallRoot, root), 2, "config", false, "not_writable", "install_root",
+			[]string{"无法写入安装目录 " + quoted(root), unchanged, "和命令入口目录 " + quoted(bin), admin}, []string{"network", unconfirmed}},
+		{"command directory", managed(updater.TargetBinDir, bin), 2, "config", false, "not_writable", "bin_dir",
+			[]string{"无法写入命令入口目录 " + quoted(bin), unchanged, "核对安装目录 " + quoted(root), admin}, []string{"network", unconfirmed}},
+		{"standalone", fmt.Errorf("wrapped: %w", standalone), 2, "config", false, "not_writable", "program_dir",
+			[]string{"程序所在目录 " + quoted(private), unchanged, admin}, []string{"network", "安装目录"}},
+		{"permission lost while installing", errors.Join(managed(updater.TargetInstallRoot, root), updater.ErrStateUnconfirmed), 2, "config", false, "not_writable", "install_root",
+			[]string{"无法写入安装目录 " + quoted(root), unconfirmed, entries, "恢复文件"}, []string{unchanged, "network"}},
+		{"layout", fmt.Errorf("%w: %s", updater.ErrUnsafeLayout, private), 2, "config", false, "unsafe_layout", nil,
+			[]string{"官方安装器"}, []string{private, unconfirmed}},
+		{"installer not started", errors.Join(updater.ErrInstallFailed, errors.New(private)), 1, "internal", false, "install_failed", nil,
+			[]string{"与网络无关"}, []string{private, unconfirmed}},
+		{"installer failed", errors.Join(updater.ErrInstallFailed, errors.New(private), updater.ErrStateUnconfirmed), 1, "internal", false, "install_failed", nil,
+			[]string{"与网络无关", unconfirmed, entries}, []string{private, unchanged}},
+		{"verification", updater.ErrChecksumMismatch, 6, "protocol_changed", false, "verification_failed", nil,
+			[]string{"未通过校验"}, []string{"gateway", unconfirmed}},
+		{"network", errors.New("dial tcp: " + private), 3, "network", true, nil, nil,
+			[]string{"Error: network request failed"}, []string{private, unconfirmed}},
+		{"canceled", context.Canceled, 130, "network", false, nil, nil,
+			[]string{"operation canceled"}, []string{"校验", unconfirmed}},
+		{"canceled while installing", errors.Join(context.Canceled, updater.ErrStateUnconfirmed), 130, "network", false, nil, nil,
+			[]string{"operation canceled", unconfirmed, entries}, []string{unchanged}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := func(args ...string) (int, string, string) {
+				up := &stubUpdater{checkRes: updater.CheckResult{UpdateAvailable: true}, applyErr: tc.err}
+				var stdout, stderr bytes.Buffer
+				exit := Execute(context.Background(), Options{
+					Mode: ModeMeta, Args: append([]string{"update", "-y"}, args...), Updater: up,
+					NewGateway: func(config.Paths) Gateway { return &recordingGateway{} },
+					Out:        &stdout, Err: &stderr,
+				})
+				return exit, stdout.String(), stderr.String()
+			}
+			exit, stdout, stderr := run("--json")
+			env := decodeSingleEnvelope(t, []byte(stdout))
+			wired := env["error"].(map[string]any)
+			details := wired["details"].(map[string]any)
+			if exit != tc.exit || wired["code"] != tc.code || wired["retryable"] != tc.retryable ||
+				details["update_reason"] != tc.reason || details["update_target"] != tc.target {
+				t.Fatalf("exit=%d envelope=%s", exit, stdout)
+			}
+			if strings.Contains(stdout+stderr, "private") {
+				t.Fatalf("JSON mode exposed a local path: %s %s", stdout, stderr)
+			}
+			exit, _, stderr = run()
+			if exit != tc.exit {
+				t.Fatalf("exit=%d stderr=%s", exit, stderr)
+			}
+			for _, want := range tc.human {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("missing %q in %s", want, stderr)
+				}
+			}
+			for _, unwanted := range append(tc.notHuman, "sudo") {
+				if strings.Contains(stderr, unwanted) {
+					t.Errorf("unexpected %q in %s", unwanted, stderr)
+				}
+			}
+		})
+	}
+}
+
+func TestShellQuoteKeepsPathsSafeToPaste(t *testing.T) {
+	cases := map[string]string{
+		"/usr/local/bin/ipgw-meta": "/usr/local/bin/ipgw-meta",
+		"/srv/校园网/bin":             "/srv/校园网/bin",
+		"/srv/a b/$(id)":           "'/srv/a b/$(id)'",
+		"/srv/it's":                `'/srv/it'\''s'`,
+		"/srv/\x1b[2J":             "'/srv/\ufffd[2J'",
+	}
+	if runtime.GOOS == "windows" {
+		cases = map[string]string{
+			`C:\Users\20260001\ipgw-meta`: `C:\Users\20260001\ipgw-meta`,
+			`C:\Program Files\ipgw-meta`:  `"C:\Program Files\ipgw-meta"`,
+			"C:\\a\x1b[2J":                "\"C:\\a\ufffd[2J\"",
+		}
+	}
+	for in, want := range cases {
+		if got := shellQuote(in); got != want {
+			t.Errorf("shellQuote(%q) = %q, want %q", in, got, want)
+		}
+	}
 }
