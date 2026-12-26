@@ -222,7 +222,7 @@ func updateAdvice(reason string, denied *updater.NotWritableError, unconfirmed b
 	case updateUnsafeLayout:
 		lines = append(lines, "无法确认当前安装的目录归属，更新未执行。请使用原来的目录参数运行官方安装器。", manual)
 	case updateInstallFailed:
-		lines = append(lines, "更新在本机安装阶段失败，与网络无关。请检查磁盘空间和安装目录，或用官方安装器离线安装查看具体原因。")
+		lines = append(lines, "更新在本机保存文件或安装时失败，与网络无关。请检查磁盘空间和安装目录，或用官方安装器离线安装查看具体原因。")
 		if !unconfirmed {
 			lines = append(lines, manual)
 		}
@@ -266,7 +266,18 @@ func shellQuote(path string) string {
 		return r
 	}, path)
 	if runtime.GOOS == "windows" {
-		return `"` + path + `"`
+		// PowerShell expands variables and backticks inside double quotes.
+		// Double each single quote, including the smart quotes it recognizes.
+		var quoted strings.Builder
+		quoted.WriteByte('\'')
+		for _, r := range path {
+			if r == '\'' || (r >= '\u2018' && r <= '\u201b') {
+				quoted.WriteRune(r)
+			}
+			quoted.WriteRune(r)
+		}
+		quoted.WriteByte('\'')
+		return quoted.String()
 	}
 	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 }

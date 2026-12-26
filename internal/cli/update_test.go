@@ -157,11 +157,11 @@ func TestUpdateCommandModesAndGuards(t *testing.T) {
 func TestUpdateFailuresAreDistinct(t *testing.T) {
 	const private = "/srv/private user/ipgw"
 	const root, bin = "/opt/private user/ipgw-meta", "/home/private user/bin"
-	quote, admin := "'", "请由管理员确认归属后按原路径更新"
+	admin := "请由管理员确认归属后按原路径更新"
 	if runtime.GOOS == "windows" {
-		quote, admin = `"`, "在管理员 PowerShell 中按原路径更新"
+		admin = "在管理员 PowerShell 中按原路径更新"
 	}
-	quoted := func(path string) string { return quote + path + quote }
+	quoted := func(path string) string { return "'" + path + "'" }
 	managed := func(target updater.UpdateTarget, dir string) error {
 		return &updater.NotWritableError{Target: target, Dir: dir, InstallRoot: root, BinDir: bin}
 	}
@@ -190,7 +190,7 @@ func TestUpdateFailuresAreDistinct(t *testing.T) {
 		{"layout", fmt.Errorf("%w: %s", updater.ErrUnsafeLayout, private), 2, "config", false, "unsafe_layout", nil,
 			[]string{"官方安装器"}, []string{private, unconfirmed}},
 		{"installer not started", errors.Join(updater.ErrInstallFailed, errors.New(private)), 1, "internal", false, "install_failed", nil,
-			[]string{"与网络无关"}, []string{private, unconfirmed}},
+			[]string{"在本机保存文件或安装时失败，与网络无关"}, []string{private, unconfirmed}},
 		{"installer failed", errors.Join(updater.ErrInstallFailed, errors.New(private), updater.ErrStateUnconfirmed), 1, "internal", false, "install_failed", nil,
 			[]string{"与网络无关", unconfirmed, entries}, []string{private, unchanged}},
 		{"verification", updater.ErrChecksumMismatch, 6, "protocol_changed", false, "verification_failed", nil,
@@ -253,8 +253,12 @@ func TestShellQuoteKeepsPathsSafeToPaste(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		cases = map[string]string{
 			`C:\Users\20260001\ipgw-meta`: `C:\Users\20260001\ipgw-meta`,
-			`C:\Program Files\ipgw-meta`:  `"C:\Program Files\ipgw-meta"`,
-			"C:\\a\x1b[2J":                "\"C:\\a\ufffd[2J\"",
+			`C:\Program Files\ipgw-meta`:  `'C:\Program Files\ipgw-meta'`,
+			`C:\Apps\$demo\ipgw`:          `'C:\Apps\$demo\ipgw'`,
+			"C:\\Apps\\`n\\ipgw":          "'C:\\Apps\\`n\\ipgw'",
+			`C:\O'Brien\$(1+1)`:           `'C:\O''Brien\$(1+1)'`,
+			`C:\‘foo’\‚bar‛`:              `'C:\‘‘foo’’\‚‚bar‛‛'`,
+			"C:\\a\x1b[2J":                "'C:\\a\ufffd[2J'",
 		}
 	}
 	for in, want := range cases {
