@@ -25,6 +25,7 @@ type desktopWindowController struct {
 	tray         desktopFrame
 	positionTray func()
 	onQuit       func()
+	upgrade      upgradeHint
 
 	mode           string
 	closing        bool
@@ -77,7 +78,14 @@ func (s *trayClickSequence) double(now time.Time, interval time.Duration) bool {
 func (w *desktopWindowController) bindEvents() {
 	for _, event := range []events.WindowEventType{events.Common.WindowDidMove, events.Common.WindowDidResize, events.Common.WindowShow} {
 		w.main.OnWindowEvent(event, func(*application.WindowEvent) {
-			application.InvokeAsync(w.rememberFullBounds)
+			application.InvokeAsync(func() {
+				// Native reopen events may bypass showMain. On Linux a page
+				// load also emits WindowShow, even for a hidden window.
+				if event == events.Common.WindowShow && !w.closing && w.main.IsVisible() {
+					w.upgrade.setTrayOnly(false)
+				}
+				w.rememberFullBounds()
+			})
 		})
 	}
 	w.main.OnWindowEvent(events.Common.WindowUnFullscreen, func(*application.WindowEvent) {
@@ -227,6 +235,7 @@ func quickUsesVisibleMini(mode string, visible, minimised bool) bool {
 func (w *desktopWindowController) showMain() {
 	w.dismissTray()
 	w.main.Show()
+	w.upgrade.setTrayOnly(false)
 	w.main.UnMinimise()
 	w.main.Focus()
 }
@@ -476,11 +485,16 @@ func (w *desktopWindowController) ToggleMaximise() {
 	})
 }
 
+func (w *desktopWindowController) hideToTray() {
+	w.rememberFullBounds()
+	w.main.Hide()
+	w.upgrade.setTrayOnly(true)
+}
+
 func (w *desktopWindowController) Close() {
 	application.InvokeSync(func() {
 		if w.prefs.Preferences().CloseToTray {
-			w.rememberFullBounds()
-			w.main.Hide()
+			w.hideToTray()
 		} else {
 			w.onQuit()
 		}
