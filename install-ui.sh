@@ -558,8 +558,32 @@ restore_gui() {
   if desktop_session && find_gui && [[ -z "$FOUND_PID" ]] && start_gui; then
     echo "Started IPGW-Meta ${VERSION}."
   else
+    GUI_BLOCKED=1
     echo "IPGW-Meta was installed but restart could not be confirmed. Check the desktop before opening it manually." >&2
   fi
+}
+
+# APT may have waited for authorization. Even when we did not request a
+# restart, a new or different session can now be using the user installation.
+can_retire_legacy_gui() {
+  local legacy="$1" autostart="$2" pids pid path
+  if [[ -e "$autostart" || -L "$autostart" ]]; then
+    [[ -f "$autostart" && ! -L "$autostart" && -O "$autostart" && -r "$autostart" ]] || return 1
+    # Leave custom command lines pointing to the old install intact.
+    if grep -Fq -- "$legacy" "$autostart" &&
+       ! grep -Fqx -e "Exec=$legacy" -e "Exec=\"$legacy\"" "$autostart"; then
+      return 1
+    fi
+  fi
+  pids="$(pgrep -u "$EUID" -x ipgw-gui)" || [[ $? == 1 ]] || return 1
+  for pid in $pids; do
+    [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
+    path="$(readlink "/proc/$pid/exe")" || return 1
+    if [[ "${path% (deleted)}" == "$legacy" || "/proc/$pid/exe" -ef "$legacy" ]]; then
+      return 1
+    fi
+  done
+  return 0
 }
 
 install_gui() {
@@ -649,7 +673,8 @@ install_gui() {
       restore_gui
       if [[ "$GUI_BLOCKED" == 0 && -n "$legacy_id" && "$(stat -c '%d:%i' "$legacy" 2>/dev/null)" == "$legacy_id" &&
             "$(stat -c '%d:%i' "$entry" 2>/dev/null)" == "$entry_id" ]] &&
-         grep -Fqx -e "Exec=$legacy" -e "Exec=\"$legacy\"" "$entry"; then
+         grep -Fqx -e "Exec=$legacy" -e "Exec=\"$legacy\"" "$entry" &&
+         can_retire_legacy_gui "$legacy" "$autostart_file"; then
         if [[ -f "$autostart_file" && ! -L "$autostart_file" && -O "$autostart_file" ]] &&
            grep -Fqx -e "Exec=$legacy" -e "Exec=\"$legacy\"" "$autostart_file"; then
           awk -v old="$legacy" '$0=="Exec="old || $0=="Exec=\""old"\"" {$0="Exec=\"/usr/bin/ipgw-gui\""} {print}' \
@@ -660,6 +685,8 @@ install_gui() {
         if command -v update-desktop-database >/dev/null 2>&1; then
           update-desktop-database "$data_home/applications" >/dev/null 2>&1 || true
         fi
+      elif [[ -n "$legacy_id" ]]; then
+        echo "Kept the previous user installation. Check the desktop and autostart entries before removing it." >&2
       fi
       echo "Installed ipgw-gui package to /usr/bin/ipgw-gui (with desktop entry, icon & AppArmor profile)."
     else

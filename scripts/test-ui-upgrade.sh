@@ -31,6 +31,7 @@ int main(int argc, char **argv) {
     if (!log) return 1;
     fprintf(log, "%d %s %s\n", getpid(), argv[0], argc > 1 ? argv[1] : "");
     fclose(log);
+    if (!access("fail-launch", F_OK)) return 1;
     alarm(45);
     while (!access("starts", F_OK)) {
         if (!access("change", F_OK) && !unlink("change")) {
@@ -86,6 +87,15 @@ case ${0##*/} in
         [[ $1 == env && $2 == DEBIAN_FRONTEND=noninteractive && $3 == apt-get ]]
         touch "$HOME/authorized"
         [[ $CASE != cancel ]] || exit 1
+        if [[ $CASE == late-legacy ]]; then
+            "$HOME/.local/bin/ipgw-gui" </dev/null >/dev/null 2>&1 &
+            echo "$!" >"$HOME/late-pid"
+            for ((i=0; i<100; i++)); do
+                [[ -s $HOME/starts ]] && break
+                sleep .03
+            done
+            [[ -s $HOME/starts ]]
+        fi
         exec "$ROOT/bin/apt-get" "${@:4}" ;;
     apt-get)
         [[ $1 == install && $2 == -y && $3 == "$HOME/tmp/"*/ipgw-gui-linux-amd64.deb ]]
@@ -159,7 +169,7 @@ prepare() {
 }
 start_old() {
     local target="${1:-$legacy}"
-    env -i PATH=/usr/bin:/bin HOME="$HOME" DISPLAY=:815 "$target" &
+    env -i PATH=/usr/bin:/bin HOME="$HOME" DISPLAY="${2:-:815}" "$target" &
     old=$!
     for ((i=0; i<100; i++)); do
         if [[ -s $HOME/starts && /proc/$old/exe -ef $target ]]; then return; fi
@@ -253,6 +263,39 @@ grep -Fq 'restart it manually' "$HOME/output"
 [[ -f $desktop ]]
 stop_old "$legacy"
 echo "ok   concurrent"
+
+# A verified package alone does not make the per-user installation disposable.
+for name in late-legacy other-session failed-launch custom-autostart; do
+    prepare "$name"
+    case $name in
+        late-legacy) [[ ! -e $HOME/starts ]] ;;
+        other-session) start_old "$legacy" :816 ;;
+        failed-launch) start_old; touch "$HOME/fail-launch" ;;
+        custom-autostart) printf '[Desktop Entry]\nExec="%s" --keepalive\n' "$legacy" >"$autostart" ;;
+    esac
+    sha256sum "$legacy" "$desktop" "$autostart" >"$HOME/before"
+    run 0
+    [[ -e $HOME/apt && -x $system && ! -e $HOME/pkill ]]
+    sha256sum --check --quiet "$HOME/before"
+    [[ -x $legacy ]]
+    grep -Fq 'Kept the previous user installation' "$HOME/output"
+    case $name in
+        late-legacy)
+            read -r late <"$HOME/late-pid"
+            [[ $late =~ ^[0-9]+$ && $(wc -l <"$HOME/starts") == 1 && /proc/$late/exe -ef $legacy ]]
+            rm "$HOME/starts" ;;
+        other-session)
+            [[ $(wc -l <"$HOME/starts") == 1 ]]
+            stop_old "$legacy" ;;
+        failed-launch)
+            [[ ! -e /proc/$old && $(wc -l <"$HOME/starts") == 2 ]]
+            read -r new path mode < <(tail -n 1 "$HOME/starts")
+            [[ $path == "$system" && $mode == --show && ! -e /proc/$new/exe ]]
+            grep -Fq 'restart could not be confirmed' "$HOME/output" ;;
+        custom-autostart) [[ ! -e $HOME/starts ]] ;;
+    esac
+    echo "ok   $name"
+done
 
 prepare tar-replacement-failure
 sha256sum "$legacy" "$desktop" "$autostart" >"$HOME/before"
