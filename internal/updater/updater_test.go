@@ -204,6 +204,20 @@ func TestUpdaterCheckAndStandaloneApplyAndRollback(t *testing.T) {
 	}
 }
 
+func TestDownloadDestinationFailureBeforeVerification(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("bundle"))
+	}))
+	defer srv.Close()
+	client := New(Options{HTTPClient: srv.Client(), AllowCustomHosts: true})
+	// The server succeeds, but the local file cannot be created to compute the digest.
+	dest := filepath.Join(t.TempDir(), "missing", "bundle")
+	digest, err := client.downloadFileAndHash(t.Context(), srv.URL, dest, 1024, "")
+	if digest != "" || !errors.Is(err, ErrInstallFailed) || !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("digest = %q, err = %v, want no digest and a local file creation failure", digest, err)
+	}
+}
+
 func TestUpdaterRejectsInsecureURLAndBadChecksum(t *testing.T) {
 	client := New(Options{
 		CurrentVersion:   "v1.4.0",

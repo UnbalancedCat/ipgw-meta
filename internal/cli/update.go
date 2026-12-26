@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"unicode"
 
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
 	"github.com/UnbalancedCat/ipgw-meta/internal/updater"
@@ -92,7 +94,7 @@ func (r commandRuntime) runUpdate(ctx context.Context, args []string) int {
 
 	applied, err := client.Apply(ctx, check)
 	if err != nil {
-		return r.render.failure("update", mapUpdateError(err))
+		return r.updateFailure(err)
 	}
 
 	if r.render.mode == outputHuman {
@@ -158,7 +160,124 @@ func mapUpdateError(err error) error {
 		errors.Is(err, updater.ErrArchiveUnsafe),
 		errors.Is(err, updater.ErrSizeLimitExceeded):
 		return &ipgw.Error{Code: ipgw.CodeProtocolChanged, Message: err.Error(), Cause: err}
+	case errors.As(err, new(*updater.NotWritableError)), errors.Is(err, updater.ErrUnsafeLayout):
+		return &ipgw.Error{Code: ipgw.CodeConfig, Message: err.Error(), Cause: err}
+	case errors.Is(err, updater.ErrInstallFailed):
+		return &ipgw.Error{Code: ipgw.CodeInternal, Message: updater.ErrInstallFailed.Error(), Cause: err}
 	default:
 		return &ipgw.Error{Code: ipgw.CodeNetwork, Message: "update failed: " + err.Error(), Retryable: true, Cause: err}
 	}
+}
+
+// Values of error.details.update_reason.
+const (
+	updateNotWritable   = "not_writable"
+	updateUnsafeLayout  = "unsafe_layout"
+	updateInstallFailed = "install_failed"
+	updateVerification  = "verification_failed"
+)
+
+// updateFailure explains failures that need different handling. Installer
+// output and other causes may contain private paths and are never printed.
+func (r commandRuntime) updateFailure(err error) int {
+	mapped := mapUpdateError(err)
+	var details wireErrorDetails
+	var denied *updater.NotWritableError
+	switch {
+	case errors.As(err, &denied):
+		details.UpdateReason, details.UpdateTarget = updateNotWritable, string(denied.Target)
+	case errors.Is(err, updater.ErrUnsafeLayout):
+		details.UpdateReason = updateUnsafeLayout
+	case errors.Is(err, updater.ErrInstallFailed):
+		details.UpdateReason = updateInstallFailed
+	case ipgw.CodeOf(mapped) == ipgw.CodeProtocolChanged:
+		details.UpdateReason = updateVerification
+	}
+	exit := r.render.failureWithDetails("update", mapped, details)
+	if r.render.mode == outputHuman {
+		for _, line := range updateAdvice(details.UpdateReason, denied, errors.Is(err, updater.ErrStateUnconfirmed)) {
+			_, _ = fmt.Fprintln(r.render.err, line)
+		}
+	}
+	return exit
+}
+
+func updateAdvice(reason string, denied *updater.NotWritableError, unconfirmed bool) []string {
+	const manual = "参考 https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/operations/offline-install.md"
+	var lines []string
+	switch reason {
+	case updateNotWritable:
+		place := map[updater.UpdateTarget]string{
+			updater.TargetInstallRoot: "安装目录",
+			updater.TargetBinDir:      "命令入口目录",
+		}[denied.Target]
+		if place == "" {
+			place = "程序所在目录"
+		}
+		first := "当前用户无法写入" + place + " " + shellQuote(denied.Dir) + "，更新需要该目录的写入权限。"
+		if !unconfirmed {
+			first += "已安装的版本未改动。"
+		}
+		lines = append(lines, first, notWritableAdvice(denied))
+	case updateUnsafeLayout:
+		lines = append(lines, "无法确认当前安装的目录归属，更新未执行。请使用原来的目录参数运行官方安装器。", manual)
+	case updateInstallFailed:
+		lines = append(lines, "更新在本机保存文件或安装时失败，与网络无关。请检查磁盘空间和安装目录，或用官方安装器离线安装查看具体原因。")
+		if !unconfirmed {
+			lines = append(lines, manual)
+		}
+	case updateVerification:
+		lines = append(lines, "发布文件不完整或未通过校验，更新未执行。请稍后重试，反复出现时到项目 Issues 反馈。")
+	}
+	if unconfirmed {
+		lines = append(lines,
+			"更新在安装阶段中断，无法确认原版本是否已完整恢复。请分别运行 ipgw -V、ipgw-meta -V 和 ipgw-legacy -V，核对当前版本和三个入口是否一致。",
+			"若不一致或无法运行，请保留安装目录中的恢复文件，不要手动删除。"+manual)
+	}
+	return lines
+}
+
+// notWritableAdvice never suggests a command to run with more privileges. One
+// directory cannot show that the whole installation belongs to an administrator.
+func notWritableAdvice(denied *updater.NotWritableError) string {
+	check := "请核对该目录的属主和权限"
+	if denied.InstallRoot != "" {
+		check = "请核对安装目录 " + shellQuote(denied.InstallRoot) + " 和命令入口目录 " + shellQuote(denied.BinDir) + " 的属主和权限"
+	}
+	if runtime.GOOS == "windows" {
+		return check + "。若由管理员安装，请由管理员确认归属后，在管理员 PowerShell 中按原路径更新。"
+	}
+	return check + "，由安装时使用的用户更新。若由管理员安装，请由管理员确认归属后按原路径更新。"
+}
+
+// shellQuote keeps ordinary paths readable. Other paths can be pasted into the
+// platform's shell, and control characters cannot affect the terminal.
+func shellQuote(path string) string {
+	plain := strings.IndexFunc(path, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune(`/\:._-+@`, r)
+	}) < 0
+	if plain && (runtime.GOOS == "windows" || !strings.Contains(path, `\`)) {
+		return path
+	}
+	path = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return unicode.ReplacementChar
+		}
+		return r
+	}, path)
+	if runtime.GOOS == "windows" {
+		// PowerShell expands variables and backticks inside double quotes.
+		// Double each single quote, including the smart quotes it recognizes.
+		var quoted strings.Builder
+		quoted.WriteByte('\'')
+		for _, r := range path {
+			if r == '\'' || (r >= '\u2018' && r <= '\u201b') {
+				quoted.WriteRune(r)
+			}
+			quoted.WriteRune(r)
+		}
+		quoted.WriteByte('\'')
+		return quoted.String()
+	}
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 }

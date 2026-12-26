@@ -40,6 +40,13 @@ var (
 	ErrManifestInvalid   = errors.New("release bundle manifest failed verification")
 	ErrArchiveUnsafe     = errors.New("release archive contains unsafe or unexpected entries")
 	ErrSizeLimitExceeded = errors.New("downloaded or extracted update exceeded safe size limit")
+
+	// The remaining errors describe this computer, so another download cannot fix them.
+	ErrUnsafeLayout  = errors.New("refusing CLI self-update")
+	ErrInstallFailed = errors.New("the update could not be installed on this computer")
+	// ErrStateUnconfirmed accompanies another error once files may have changed
+	// and a complete rollback is not known. The previous version may be gone.
+	ErrStateUnconfirmed = errors.New("the installed version could not be confirmed after the failure")
 )
 
 type Options struct {
@@ -257,14 +264,17 @@ func (c *Client) Apply(ctx context.Context, check CheckResult) (ApplyResult, err
 
 	rawExe, resolvedExe, err := c.executablePaths()
 	if err != nil {
-		return ApplyResult{}, err
+		return ApplyResult{}, installError(ctx, err)
 	}
 	layout, err := c.detectInstallerLayout(rawExe, resolvedExe, check.Platform)
 	if err != nil {
-		return ApplyResult{}, err
+		return ApplyResult{}, installError(ctx, err)
 	}
 	if layout != nil && check.installerURL == "" {
 		return ApplyResult{}, ErrAssetNotFound
+	}
+	if err := checkWritable(layout, resolvedExe); err != nil {
+		return ApplyResult{}, err
 	}
 
 	if c.opts.Progress != nil {
@@ -285,7 +295,7 @@ func (c *Client) Apply(ctx context.Context, check CheckResult) (ApplyResult, err
 
 	tmpDir, err := os.MkdirTemp("", "ipgw-meta-update-*")
 	if err != nil {
-		return ApplyResult{}, err
+		return ApplyResult{}, installError(ctx, err)
 	}
 	defer func() { _ = os.RemoveAll(tmpDir) }()
 	_ = os.Chmod(tmpDir, 0o700)
@@ -307,10 +317,10 @@ func (c *Client) Apply(ctx context.Context, check CheckResult) (ApplyResult, err
 	}
 	stageDir := filepath.Join(tmpDir, "stage")
 	if err := os.Mkdir(stageDir, 0o700); err != nil {
-		return ApplyResult{}, err
+		return ApplyResult{}, installError(ctx, err)
 	}
 	if err := extractAndVerifyBundle(archivePath, stageDir, check.LatestVersion, check.Platform, c.opts.GOOS); err != nil {
-		return ApplyResult{}, err
+		return ApplyResult{}, installError(ctx, err)
 	}
 
 	if layout != nil {
@@ -327,7 +337,7 @@ func (c *Client) Apply(ctx context.Context, check CheckResult) (ApplyResult, err
 			return ApplyResult{}, ErrChecksumMismatch
 		}
 		if err := runOfflineInstaller(ctx, c.opts.GOOS, scriptPath, archivePath, actualHash, check.LatestVersion, *layout); err != nil {
-			return ApplyResult{}, err
+			return ApplyResult{}, applyError(ctx, err, layout, resolvedExe)
 		}
 		return ApplyResult{
 			Outcome:        "updated",
@@ -356,7 +366,7 @@ func (c *Client) Apply(ctx context.Context, check CheckResult) (ApplyResult, err
 	}
 	updatedCount, err := applyStandaloneDirectory(filepath.Dir(resolvedExe), stageDir, c.opts.GOOS, c.opts.FailAfterEntry, recheckStandalone)
 	if err != nil {
-		return ApplyResult{}, err
+		return ApplyResult{}, applyError(ctx, err, nil, resolvedExe)
 	}
 	return ApplyResult{
 		Outcome:        "updated",
@@ -416,7 +426,7 @@ func (c *Client) downloadFileAndHash(ctx context.Context, rawURL, destPath strin
 	}
 	f, err := os.OpenFile(destPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
-		return "", err
+		return "", installError(ctx, err)
 	}
 	hasher := sha256.New()
 	limited := io.LimitReader(resp.Body, limit+1)
@@ -439,10 +449,15 @@ func (c *Client) downloadFileAndHash(ctx context.Context, rawURL, destPath strin
 	}
 	closeErr := f.Close()
 	if copyErr != nil {
+		// Only the destination file reports path errors. The rest come from the network.
+		var fileErr *os.PathError
+		if errors.As(copyErr, &fileErr) {
+			return "", installError(ctx, copyErr)
+		}
 		return "", copyErr
 	}
 	if closeErr != nil {
-		return "", closeErr
+		return "", installError(ctx, closeErr)
 	}
 	if written == 0 || written > limit {
 		return "", ErrSizeLimitExceeded

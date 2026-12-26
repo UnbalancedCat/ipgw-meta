@@ -138,6 +138,19 @@ v1.8 起：
 - stderr 可输出脱敏诊断，但脚本不得依赖其内容。
 - JSON envelope 的退出码映射必须与 [`CLI-EXIT-001`](cli.md) 一致。
 
+## update 失败原因
+
+执行更新失败时可增加 `error.details.update_reason`。`--check` 和网络请求失败时省略此字段。响应不包含本机路径或安装器输出，具体目录只在人类模式的 stderr 中显示。
+
+| `update_reason` | `error.code` / 退出码 | 含义 |
+|---|---|---|
+| `not_writable` | `config` / 2 | 当前用户无法写入安装位置。`error.details.update_target` 为 `install_root`（安装目录）、`bin_dir`（命令入口目录）或 `program_dir`（独立解压的程序目录） |
+| `unsafe_layout` | `config` / 2 | 无法确认当前安装的目录归属 |
+| `install_failed` | `internal` / 1 | 本地文件操作或安装失败。例如，校验归档前无法创建临时目录或保存下载文件 |
+| `verification_failed` | `protocol_changed` / 6 | 发布文件不完整或未通过校验 |
+
+以上情况的 `retryable` 均为 `false`。`not_writable` 和 `install_failed` 也可能出现在安装阶段，不能据此认定原版本未改动，请核对三个入口的版本。下载时的网络请求失败返回 `network`（3）且 `retryable=true`，用户取消为 130。
+
 ## 前台保活锁
 
 `keepalive.run` 在 `config`（退出 2）下可增加 `error.details.lock_reason`，值为 `busy`（占用）或 `unavailable`（无法取得锁）。普通配置错误省略此字段。异账号仍为 `session_conflict`（退出 5），认证拒绝仍为 `authentication`（退出 4），可通过 `error.details.help_id` 进一步分类。
