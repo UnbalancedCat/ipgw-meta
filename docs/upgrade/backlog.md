@@ -764,6 +764,8 @@
 
 ### `BL-065` Linux WebKitGTK 下账单与历史弹窗高度塌缩
 
+- **候选复验（2026-12-27）**　Ubuntu 24.04 原生 WebKitGTK 下检查正文、滚动和持久保存提交次数。[隔离桌面记录](../operations/v1.9-cli-verification.md#linux-原生桌面复验)保留了窗口尺寸与计数结果。
+
 - **状态**　`进行中`，见 [#90](https://github.com/UnbalancedCat/ipgw-meta/issues/90)。Ubuntu 24.04、GNOME / X11、WebKitGTK 6.0、`ui-v0.2.3-beta`。
 - **回归记录**　反馈者在 Ubuntu 原生桌面上[验证旧分支 `c1c68c6b` 的弹窗恢复正常](https://github.com/UnbalancedCat/ipgw-meta/issues/90#issuecomment-8036559547)。[候选 #115](https://github.com/UnbalancedCat/ipgw-meta/pull/115) 单列浏览器测试与实机范围。
 - **现象**　修改历史保存范围后点击「应用更改」，确认弹窗的正文被裁切，「取消」「确认」不可见。反馈者用发行包样式隔离复现，正文可见高度仅 40 px。
@@ -785,6 +787,8 @@
 - **验收建议**　仅本机桌面用户主动触发，核对发行来源、完整性、包名、架构和指定版本，由系统图形界面授权。展示进度并避免重复提交。确认安装成功且版本匹配后，以原用户身份显示新版主窗口，保留单实例、配置和历史。取消、校验失败或锁冲突时尽量保留原实例，无可用后端或授权代理时保留脚本和发行页入口。无头 WebUI 和远程请求不能触发系统安装。
 
 ### `BL-068` 安装脚本升级后恢复当前桌面会话中原有的客户端
+
+- **候选复验（2026-12-27）**　Ubuntu APT 和 Debian 用户目录包已在隔离的 X11、Wayland 会话中复验。补修带空格路径的应用菜单和特殊字符的自启动入口。见[原生测试记录](../operations/2026-12-27-desktop-upgrade.md#linux-图形会话复验)。Apple Silicon 原生会话等继续跟踪。
 
 - **状态**　`进行中`，见 [#93](https://github.com/UnbalancedCat/ipgw-meta/issues/93)。与 BL-067 的应用内升级分开跟踪。
 - **维护者接手（2026-12-27）**　整合 [#100](https://github.com/UnbalancedCat/ipgw-meta/pull/100) 的离线客户端、启动选项与自有分支的安装保护。复测双会话、相对路径、窗口恢复、安装失败和竞争实例。参见[脚本升级验收记录](../operations/2026-12-27-desktop-upgrade.md)。真实 APT、X11、Wayland 和 macOS 原生会话仍待验收。

@@ -600,6 +600,29 @@ can_retire_legacy_gui() {
   return 0
 }
 
+# Desktop Entry string escaping is decoded before Exec quoting. Keep the
+# executable a single argument, even for spaces or shell metacharacters.
+linux_gui_command() {
+  local dir="$1" arg="$1/ipgw-gui" prefix= suffix=
+  # GIO checks the executable before expanding %% and the desktop spec
+  # forbids '=' in its name. Pass these directories as data to GNU env.
+  if [[ "$dir" == *[%=]* ]]; then
+    prefix='/usr/bin/env -C '
+    arg="$dir"
+    suffix=' "./ipgw-gui"'
+  fi
+  arg=${arg//\\/\\\\}
+  arg=${arg//\"/\\\"}
+  arg=${arg//\$/\\\$}
+  arg=${arg//\`/\\\`}
+  arg=${arg//\\/\\\\}
+  arg=${arg//%/%%}
+  arg=${arg//$'\t'/\\t}
+  arg=${arg//$'\r'/\\r}
+  arg=${arg//$'\n'/\\n}
+  printf '%s"%s"%s' "$prefix" "$arg" "$suffix"
+}
+
 install_gui() {
   if [[ "$GOOS" == "darwin" ]]; then
     if [[ "$GOARCH" != "arm64" ]]; then
@@ -710,7 +733,9 @@ install_gui() {
         "${data_home}/applications" \
         "${data_home}/icons/hicolor/256x256/apps"
       tar -xzf "${TMP_DIR}/${archive}" -C "$TMP_DIR/gui"
-      BIN_DIR="$(cd -- "$BIN_DIR" && pwd -P)"
+      # Preserve trailing newlines in a directory name across substitution.
+      BIN_DIR="$(CDPATH= cd -P -- "$BIN_DIR" && printf '%s/' "$PWD")"
+      BIN_DIR="${BIN_DIR%/}"
       local staged_gui
       staged_gui="$(mktemp "$BIN_DIR/.ipgw-gui.XXXXXXXX")"
       if ! install -m 0755 "$TMP_DIR/gui/ipgw-gui" "$staged_gui"; then
@@ -726,8 +751,9 @@ install_gui() {
         install -m 0644 "$TMP_DIR/gui/ipgw-meta.png" "${data_home}/icons/hicolor/256x256/apps/ipgw-meta.png"
       fi
       if [[ -f "$TMP_DIR/gui/ipgw-meta.desktop" ]]; then
+        # ENVIRON avoids interpreting the escaped path a second time in awk -v.
         tr -d '\r' < "$TMP_DIR/gui/ipgw-meta.desktop" \
-          | awk -v exec_bin="${BIN_DIR}/ipgw-gui" 'BEGIN{OFS="="} /^Exec=/{print "Exec", exec_bin; next} {print}' \
+          | GUI_EXEC="$(linux_gui_command "$BIN_DIR")" awk '/^Exec=/{print "Exec=" ENVIRON["GUI_EXEC"]; next} {print}' \
           > "${data_home}/applications/ipgw-meta.desktop"
         chmod 0644 "${data_home}/applications/ipgw-meta.desktop"
       fi
