@@ -37,7 +37,7 @@ JSON 模式 stdout 恰好输出一个对象并以一个换行结束：
 
 ### 分发器帮助
 
-在 `v1.9.6` 中，`ipgw help mode --json`、`ipgw mode --help --json` 和 `ipgw mode -h --json` 均返回以下对象。
+从 `v1.9.6` 起，`ipgw help mode --json`、`ipgw mode --help --json` 和 `ipgw mode -h --json` 均返回以下对象。
 
 ```json
 {"schema_version":1,"command":"mode.help","ok":true,"data":{"command":"mode"}}
@@ -80,7 +80,7 @@ v1.8 起：
 
 ### v1.9 CLI 增量
 
-在 `v1.9.6` 中，`ipgw-meta --json doctor --probe` 用于单次匿名检查，`ipgw-meta --json profile import profiles.json` 只生成预览。脚本先判断退出码和 `ok`，再读取对应的可选字段。
+从 `v1.9.6` 起，`ipgw-meta --json doctor --probe` 用于单次匿名检查，`ipgw-meta --json profile import profiles.json` 只生成预览。脚本先判断退出码和 `ok`，再读取对应的可选字段。
 
 | 情况 | 退出码 | 判断依据 |
 |---|---|---|
@@ -140,7 +140,7 @@ v1.8 起：
 
 ## update 失败原因
 
-执行更新失败时可增加 `error.details.update_reason`。`--check` 和网络请求失败时省略此字段。响应不包含本机路径或安装器输出，具体目录只在人类模式的 stderr 中显示。
+从 `v1.9.7` 起，执行更新失败时可增加 `error.details.update_reason`。`--check` 和网络请求失败时省略此字段。响应不包含本机路径或安装器输出，具体目录只在人类模式的 stderr 中显示。
 
 | `update_reason` | `error.code` / 退出码 | 含义 |
 |---|---|---|

@@ -38,3 +38,7 @@ bash scripts/test-ui-upgrade.sh
 | Apple Silicon 桌面 | 用真实应用包核对当前用户的图形会话、应用包替换、显示与托盘恢复。无法识别自定义配置或进程归属时，旧实例应保留并提示手动重启 |
 
 每个平台还需核对首次安装、原先未运行及用户自行退出时默认不启动。凡涉及真实客户端，均需核对界面版本、原配置与保活规则状态。只记录脱敏结论。进程存活不能证明账号已成功登录。
+
+## 整合复核
+
+[#119](https://github.com/UnbalancedCat/ipgw-meta/pull/119) 已合入 `develop`，合并提交为 [`62e7e576`](https://github.com/UnbalancedCat/ipgw-meta/commit/62e7e576134312b78f9dbd7c73b9f996ce36f6a3)。[联合验收](v1.9-cli-verification.md#release-197)另列脚本与上一版公开归档的兼容结果。以上真实桌面矩阵继续按实际环境记录。

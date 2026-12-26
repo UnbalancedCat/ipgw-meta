@@ -50,3 +50,7 @@
 自有分支 [`6060c4da`](https://github.com/UnbalancedCat/ipgw-meta/commit/6060c4dac2530880e29235c5dd479e3e43d3b4d0) 上的旧版 CLI 测试保留为历史记录。上表四个候选的验证均按新提交登记。后续集成时还需核对实际合入的文件树和检查结果，再更新待办状态。
 
 应用内授权升级 [#92](https://github.com/UnbalancedCat/ipgw-meta/issues/92) 与脚本重启 [#93](https://github.com/UnbalancedCat/ipgw-meta/issues/93) 分开跟踪。本轮未测试真实 APT 升级或 macOS 图形会话。历史同步偶发失败和官网构建依赖分别见[待办池](../upgrade/backlog.md)的 BL-071、BL-072。
+
+## 2026-12-27 整合复核
+
+上述四个候选和验收记录已由 [#114](https://github.com/UnbalancedCat/ipgw-meta/pull/114)、[#115](https://github.com/UnbalancedCat/ipgw-meta/pull/115)、[#116](https://github.com/UnbalancedCat/ipgw-meta/pull/116)、[#117](https://github.com/UnbalancedCat/ipgw-meta/pull/117) 和 [#118](https://github.com/UnbalancedCat/ipgw-meta/pull/118) 依次合入 `develop`。自有旧线用[非发行标签](https://github.com/UnbalancedCat/ipgw-meta/tree/archive/fix-issues-90-95-6703932)保留。自定义锁目录、容器重建和终端缩窗的补充证据见[本轮联合验收](v1.9-cli-verification.md#release-197)。

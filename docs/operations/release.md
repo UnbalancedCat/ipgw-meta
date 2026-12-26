@@ -28,7 +28,9 @@ native-install       (六平台原生安装与回滚覆盖：三平台完整套�
 
 ### 双版本发布顺序
 
-本轮 `v1.9.6` 与 `ui-v0.2.3-beta` 由维护者确认在[发布后补验校园网](v1.9-cli-verification.md#release-196)。其他版本按下列常规流程执行。
+本次仅 `v1.9.7` 与 `ui-v0.2.4-beta` 允许把缺少已授权实机或校园网条件的项目留到[发布后补验](v1.9-cli-verification.md#release-197)。保留 `live_unverified` 标记。自动化、离线、打包和资产检查照常执行，已复现的问题须先解决。推送第一个发行标签后，只可单独重试确认不会重复发布的临时失败检查。涉及代码变化、替换资产、变更标签或重新发布时，保留原始产物并暂停后续发布。
+
+上一轮 `v1.9.6` 与 `ui-v0.2.3-beta` 的[校园网补验约定](v1.9-cli-verification.md#release-196)单独保留。其他版本按下列常规流程执行。
 
 1. 复查[待办池](../upgrade/backlog.md)、[升级须知](ui-install.md#升级须知)和[联合验收清单](v1.9-cli-verification.md#6-联合发版必验项)。区分开发版、测试构建与正式标签。保留每项证据对应的提交和平台。
 2. 从 `develop` 发版时，等待该分支的 CI 与原生安装通过，再创建到 `main` 的草稿 PR。使用主线集成分支时，在草稿 PR 上检查同一批任务。涉及 GUI、WebUI、镜像及 Docker Hub 说明的变动还需通过前端测试、跨平台打包、双架构构建、源码镜像检查及说明校验。PR 上的发布任务应跳过。
@@ -66,7 +68,7 @@ git push origin v1.8.2
 ```
 
 4. `.github/workflows/release.yml` 监听 `v*` tag 自动执行测试、静态检查、六平台打包、校验 `SHA256SUMS`，并发布 GitHub Release（附带全部归档、安装脚本与校验和）。
-5. 发版文稿随候选提交审阅。每个 CLI 标签独立使用 `.github/release-notes/<标签>.md`，见本轮 [v1.9.6 文稿](../../.github/release-notes/v1.9.6.md)。工作流只读取与标签同名的文稿，缺失或空文件时停止。新装与升级的默认模式、凭据重绑及认证限制见[配置迁移](config-migration.md)和[认证能力矩阵](../compatibility/auth-capabilities.md)。
+5. 发版文稿随候选提交审阅。每个 CLI 标签独立使用 `.github/release-notes/<标签>.md`，见本轮 [v1.9.7 文稿](../../.github/release-notes/v1.9.7.md)。工作流只读取与标签同名的文稿，缺失或空文件时停止。新装与升级的默认模式、凭据重绑及认证限制见[配置迁移](config-migration.md)和[认证能力矩阵](../compatibility/auth-capabilities.md)。
 
 ## UI 与 Docker 发布
 
@@ -91,7 +93,7 @@ git push origin v1.8.2
 
 ```sh
 python -B -m unittest discover -s scripts -p 'test_*.py'
-python -X utf8 scripts/render-ui-notes.py ui-v0.2.3-beta
+python -X utf8 scripts/render-ui-notes.py ui-v0.2.4-beta
 ```
 
 按[收尾专项](cli-dev-testing.md#收尾专项)构建并回读 Windows 两个 EXE。无标签构建使用 `dev`，发布构建使用实际 UI 标签。GitHub Release 的预发布判断先去掉 `ui-v` 前缀。Docker 工作流在 UI 标签推送时独立执行，发布前应在 PR 完成镜像构建与版本检查。手动触发 Docker 工作流可能推送镜像，离线验收请勿触发。

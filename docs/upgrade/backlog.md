@@ -12,6 +12,8 @@
 
 ## 待办总览
 
+本轮五项 Issue 的候选与补验状态见[联合验收](../operations/v1.9-cli-verification.md#release-197)。未验收的实机项目继续跟踪。
+
 | ID | 状态 | 适用版本线 | 优先级 | 标题 | 记录日期 |
 |---|---|---|---|---|---|
 | `BL-001` | `已处理` | `ui-v*`（GUI / WebUI / Docker） | 中 | 内置协议内核版本 `coreVersion` 硬编码导致版本显示错位，改为内核版本单一来源 | 2026-12-04 |
@@ -84,7 +86,7 @@
 | `BL-068` | `进行中` | UI 安装脚本 | 中 | [#93](https://github.com/UnbalancedCat/ipgw-meta/issues/93) 脚本升级成功后未恢复原先运行的桌面客户端 | 2026-12-27 |
 | `BL-069` | `进行中` | CLI 更新 | 中 | [#94](https://github.com/UnbalancedCat/ipgw-meta/issues/94) 80 列终端下载进度反复换行且速度单位被截断 | 2026-12-24 |
 | `BL-070` | `进行中` | WebUI / Docker | 高 | [#95](https://github.com/UnbalancedCat/ipgw-meta/issues/95) 非 root 进程无法取得保活锁 | 2026-12-24 |
-| `BL-071` | `进行中` | WebUI / CI | 中 | 取消同步时异步回滚与历史库分离竞争，偶发影响归档 | 2026-12-27 |
+| `BL-071` | `已处理` | WebUI / CI | 中 | 取消同步时异步回滚与历史库分离竞争，偶发影响归档 | 2026-12-27 |
 | `BL-072` | `进行中` | 官网构建 | 中 | 更新 SVG 选择器依赖并复核默认分支上的告警 | 2026-12-27 |
 
 ---
@@ -807,15 +809,18 @@
 
 ### `BL-071` Ubuntu 上删除最后一个配置后，历史归档断言偶发失败
 
-- **状态**　`进行中`，已复现取消时的存储异常。与 BL-036 的暂停和重试用例分开跟踪。
+- **状态**　`已处理`。已复现取消时的存储异常并由 [#121](https://github.com/UnbalancedCat/ipgw-meta/pull/121) 修复。与 BL-036 的暂停和重试用例分开跟踪。
 - **首次失败**　2026-12-24，[#96](https://github.com/UnbalancedCat/ipgw-meta/pull/96)（`a747ecd`）的 [Ubuntu 作业](https://github.com/UnbalancedCat/ipgw-meta/actions/runs/51605270787/job/159514454487) 报 `TestHistorySyncAndTransfer` 失败。删除最后一个配置并调用 `reconcileHistory()` 后，另一实例读回的策略未满足 `Archived && !Auto`。[原断言](../../internal/webui/history_test.go#L204) 只输出 `archive`，无法区分哪个字段异常。
 - **复测**　同一提交仅[重跑 Ubuntu 作业](https://github.com/UnbalancedCat/ipgw-meta/actions/runs/51605270787/job/159541059691)通过。另在 WSL Linux 上用主线 `83f0020` 单独运行该用例，30 次均通过。尚无证据表明失败由 #96 引入。
 - **再次出现**　2026-12-26，[#112 的 Ubuntu 作业](https://github.com/UnbalancedCat/ipgw-meta/actions/runs/51877763170/job/160389695949) 在同一断言失败。[同一提交单独重跑](https://github.com/UnbalancedCat/ipgw-meta/actions/runs/51877763170/job/160390787626)通过。根因仍待查。
 - **复现与修复**　在 Linux 重复运行时，发现取消拉取后历史库已进入临时模式。进一步在写事务期间触发取消，捕获到 `DETACH DATABASE vault` 报锁定。原先 `database/sql` 可在后台回滚完成前将事务标为已结束，导致分离失败，后续归档未作用到持久库。现在由同一调用负责回滚和分离，在启动事务、调用回调及提交前检查取消。之前两次 CI 只有归档断言，无法据此给它们逐次定因。
 - **回归**　[取消写入](../../internal/webui/history_storage_test.go)检查回滚、原有持久记录和窗口私有数据。[同步与归档](../../internal/webui/history_test.go)检查归档前存储模式、归档错误、两实例读回、历史保留和调度停止。重新关联后仍需明确授权，见[恢复测试](../../internal/webui/history_recovery_test.go)。
 
+- **整合复核**　取消回归在旧代码上复现，新实现 Windows 和 Linux 各 100 次通过。Linux 改变取消时机的 12,000 次隔离写入未再触发临时模式。归档用例在普通磁盘和内存文件系统各 100 次通过，WebUI 整包连续三次及竞态检查通过。保留首次同步超时和临时模式失败记录。
+
 ### `BL-072` 官网构建工具的传递依赖维护
 
 - **状态**　`进行中`。[官网独立修复 #120](https://github.com/UnbalancedCat/ipgw-meta/pull/120) 对应 [官网锁文件](../../site/package-lock.json) 的六条 Dependabot 告警（编号 24～29，2 高、4 中）。默认分支收到修复后再核实状态。
+- **告警范围**　CVE-2026-145158 和 CVE-2026-145164 至 CVE-2026-145168，六条记录的首个修复版本均为 `4.1.0`。此处由官网静态构建处理仓库内的 SVG。核对依赖树与页面输出时，保留原图和原始告警信息。
 - **处理范围**　Astro 7.5.2 使用的 SVGO 4.1.0 经 `css-select@6.0.0` 引入 `domutils@3.2.2`。在原有 SVGO 覆盖规则内将选择器限定为 7.0.0，保留 `css-what@8.1.0`。重新安装后 `npm --prefix site ls domutils` 仅解析到 4.1.2。
 - **验收**　检查 SVG 的属性匹配、相邻元素顺序和排除条件。官网契约、类型检查、生产构建以及 135 项 Chrome 演示测试通过。保留已有部署条件，按官网预览和正式分支分别核验。
