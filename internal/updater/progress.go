@@ -50,7 +50,11 @@ func (p *progressWriter) render(done bool, end string) {
 	}
 	speed := formatSpeed(p.written, time.Since(p.start).Seconds())
 	frame := progressFrame(columns, p.label, p.written, p.total, done, speed)
-	_, _ = fmt.Fprintf(p.w, "\r\x1b[J%s%s", frame, end)
+	// A terminal such as tmux can resize the pane before its PTY reports
+	// the new width. Clip a stale frame at the edge so the next redraw
+	// still starts on the original row. Re-enable wrapping in this write,
+	// before the next line or any error message.
+	_, _ = fmt.Fprintf(p.w, "\r\x1b[J\x1b[?7l%s\x1b[?7h%s", frame, end)
 }
 
 // progressFrame returns the most detailed layout that fits the terminal. Every

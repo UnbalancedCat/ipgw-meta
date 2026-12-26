@@ -20,6 +20,7 @@ type testScreen struct {
 	columns  int
 	rows     []string
 	row, col int
+	noWrap   bool
 }
 
 func (s *testScreen) Write(b []byte) (int, error) {
@@ -32,6 +33,12 @@ func (s *testScreen) Write(b []byte) (int, error) {
 			s.col = 0
 		case c == '\n':
 			s.row, s.col = s.row+1, 0
+		case bytes.HasPrefix(b[i:], []byte("\x1b[?7l")):
+			s.noWrap = true
+			i += 4
+		case bytes.HasPrefix(b[i:], []byte("\x1b[?7h")):
+			s.noWrap = false
+			i += 4
 		case bytes.HasPrefix(b[i:], []byte("\x1b[J")):
 			s.rows[s.row] = s.rows[s.row][:min(s.col, len(s.rows[s.row]))]
 			s.rows = s.rows[:s.row+1]
@@ -39,6 +46,9 @@ func (s *testScreen) Write(b []byte) (int, error) {
 		case c < ' ' || c > '~':
 			s.t.Fatalf("unexpected byte %q in progress output", c)
 		default:
+			if s.noWrap && s.col == s.columns {
+				s.col--
+			}
 			if s.col == s.columns {
 				s.row, s.col = s.row+1, 0
 				if len(s.rows) <= s.row {
@@ -170,6 +180,30 @@ func TestProgressFollowsResize(t *testing.T) {
 				t.Fatalf("rewrap=%v, %d columns: %q", rewrap, columns, lines)
 			}
 		}
+	}
+}
+
+func TestProgressResizeBeforePTYReportsWidth(t *testing.T) {
+	screen := &testScreen{t: t, columns: 80}
+	_, _ = screen.Write([]byte("[2/3] Downloading\n"))
+	reported := 80
+	pw := &progressWriter{
+		w: screen, columns: func() int { return reported }, label: progressLabel,
+		total: 10 << 20, written: 5 << 20, start: time.Now().Add(-2 * time.Second),
+	}
+	pw.render(false, "\r")
+	screen.resize(40, true)
+	pw.render(false, "\r") // The pane is already narrow while the PTY still reports 80.
+	if screen.noWrap || len(screen.lines()) != 2 {
+		t.Fatalf("stale frame: wrap disabled=%v, lines=%q", screen.noWrap, screen.lines())
+	}
+	reported = 40
+	pw.finish(false)
+	_, _ = screen.Write([]byte(strings.Repeat("x", 40) + "more\n"))
+	lines := screen.lines()
+	if len(lines) != 4 || lines[0] != "[2/3] Downloading" || !strings.Contains(lines[1], "[#####-----]  50%") ||
+		lines[2] != strings.Repeat("x", 40) || lines[3] != "more" {
+		t.Fatalf("after resize and interrupted download: %q", lines)
 	}
 }
 

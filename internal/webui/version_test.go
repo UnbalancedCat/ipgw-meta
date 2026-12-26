@@ -111,7 +111,7 @@ func TestAuthStatusBuildMetadata(t *testing.T) {
 			if envelope.Data["dev_version"] != "0.1.23-beta" || envelope.Data["history_intro"] != tt.bundledIntro {
 				t.Fatal("incorrect development version or history intro")
 			}
-			if envelope.Data["core_version"] != "v1.9.6" {
+			if envelope.Data["core_version"] != "v1.9.7" {
 				t.Fatalf("unexpected installed core version: %v", envelope.Data["core_version"])
 			}
 			source, hasSource := envelope.Data["source_build"]

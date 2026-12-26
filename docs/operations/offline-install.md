@@ -9,7 +9,7 @@ revision: 2026-12-21
 
 ## 选包与安装
 
-在可联网的设备上，从同一 [CLI Release](https://github.com/UnbalancedCat/ipgw-meta/releases/latest) 下载安装脚本、顶层 `SHA256SUMS`，以及与目标系统和 CPU 匹配的归档。将这三个文件一起复制到离线设备。下面示例以 `v1.9.6` 为目标，先确认该标签的安装包可用。使用其他正式版时，将 `--version` 或 `-Version` 改为所下载批次的实际标签。
+在可联网的设备上，从同一 [CLI Release](https://github.com/UnbalancedCat/ipgw-meta/releases/latest) 下载安装脚本、顶层 `SHA256SUMS`，以及与目标系统和 CPU 匹配的归档。将这三个文件一起复制到离线设备。下面示例以 `v1.9.7` 为目标，先确认该标签的安装包可用。使用其他正式版时，将 `--version` 或 `-Version` 改为所下载批次的实际标签。
 
 | 系统 | 归档 |
 |---|---|
@@ -26,7 +26,7 @@ bundle_dir="$HOME/Downloads/ipgw-offline"
 archive=ipgw-meta-linux-amd64.tar.gz
 sha256=$(awk -v archive="$archive" '$2 == archive || $2 == "*" archive {print $1}' "$bundle_dir/SHA256SUMS")
 bash "$bundle_dir/install.sh" --bundle "$bundle_dir/$archive" --bundle-sha256 "$sha256" \
-  --version v1.9.6 --install-root "$HOME/.local/share/ipgw-meta" --bin-dir "$HOME/.local/bin"
+  --version v1.9.7 --install-root "$HOME/.local/share/ipgw-meta" --bin-dir "$HOME/.local/bin"
 ```
 
 安装位置必须对执行安装器的用户可写。使用默认系统路径 `/usr/local/lib/ipgw-meta` 与 `/usr/local/bin` 时，以 `sudo bash` 执行脚本并省略两个目录参数。个人安装后可在 shell 启动文件中添加 `export PATH="$HOME/.local/bin:$PATH"`。
@@ -40,7 +40,7 @@ $bundleDir = Join-Path $env:LOCALAPPDATA 'ipgw-offline'
 $archive = 'ipgw-meta-windows-amd64.zip'
 $pattern = '^([0-9a-fA-F]{64})\s+\*?' + [regex]::Escape($archive) + '$'
 $sha256 = (Select-String -LiteralPath (Join-Path $bundleDir 'SHA256SUMS') -Pattern $pattern -CaseSensitive).Matches.Groups[1].Value
-& (Join-Path $bundleDir 'install.ps1') -BundlePath (Join-Path $bundleDir $archive) -BundleSha256 $sha256 -Version v1.9.6
+& (Join-Path $bundleDir 'install.ps1') -BundlePath (Join-Path $bundleDir $archive) -BundleSha256 $sha256 -Version v1.9.7
 ```
 
 归档、临时目录和安装目录须位于本地固定磁盘，且路径上不能有 junction 或其他 reparse point。自定义 `-InstallRoot` 与 `-BinDir` 须位于同一卷。用 `Get-ExecutionPolicy -List` 查看 PowerShell 脚本策略。若下载的 `.ps1` 被阻止，请核对来源和 SHA-256，遵循本机策略或联系管理员。不要关闭系统防护。

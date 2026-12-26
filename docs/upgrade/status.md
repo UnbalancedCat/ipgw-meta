@@ -1,6 +1,6 @@
 # 实施状态
 
-[发布列表](https://github.com/UnbalancedCat/ipgw-meta/releases)列出可下载的版本。下表中的现网结果只适用于对应的构建和验证环境，后续版本按[验收安排](../operations/v1.9-cli-verification.md#release-196)另行核对。
+[发布列表](https://github.com/UnbalancedCat/ipgw-meta/releases)列出可下载的版本。下表中的现网结果只适用于对应的构建和验证环境，后续版本按[验收安排](../operations/v1.9-cli-verification.md#release-197)另行核对。
 
 | 里程碑 | 状态 | 说明 |
 |---|---|---|
@@ -23,7 +23,9 @@
 | v1.9.6 CLI / SDK | 已发布 [`v1.9.6`](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.9.6) | 安装器提示优先命中的旧入口及新入口路径。两种模式的帮助均列出分发器命令，支持 [`ipgw help mode`](../reference/cli.md#分发模式与帮助)。公共 SDK 接口不变 |
 | ui-v0.2.3-beta | 已发布 [`ui-v0.2.3-beta` 公开测试版](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/ui-v0.2.3-beta) | 内置 `v1.9.6`。移动 WebUI 支持[玻璃底栏拖动切换、标题滚动及安全区适配](../reference/webui.md#手机导航)。独立 WebUI 打包时逐个检查[构建信息](../operations/release.md#独立-webui-构建信息) |
 
-2026-12-21，两枚签名标签均指向 [`ec1eebd`](https://github.com/UnbalancedCat/ipgw-meta/commit/ec1eebdc4a4333076a35c553a90fccbac1254af0)。[CLI](https://github.com/UnbalancedCat/ipgw-meta/actions/runs/50819866442) 的六个归档和 [UI](https://github.com/UnbalancedCat/ipgw-meta/actions/runs/50820727342) 的八个程序包均通过校验。四个平台的独立 WebUI 均为 `vcs.modified=false`。GHCR 与 Docker Hub 的 [`0.2.3-beta` 镜像](https://github.com/UnbalancedCat/ipgw-meta/actions/runs/50820727505)在 Linux amd64 和 arm64 上均已核对分层摘要和内置版本。
+本轮候选 `v1.9.7` 与 `ui-v0.2.4-beta` 的[离线结果与补验入口](../operations/v1.9-cli-verification.md#release-197)单列，公开版本以发行资产为准。
+
+2026-12-21，`v1.9.6` 与 `ui-v0.2.3-beta` 两枚签名标签均指向 [`ec1eebd`](https://github.com/UnbalancedCat/ipgw-meta/commit/ec1eebdc4a4333076a35c553a90fccbac1254af0)。[CLI](https://github.com/UnbalancedCat/ipgw-meta/actions/runs/50819866442) 的六个归档和 [UI](https://github.com/UnbalancedCat/ipgw-meta/actions/runs/50820727342) 的八个程序包均通过校验。四个平台的独立 WebUI 均为 `vcs.modified=false`。GHCR 与 Docker Hub 的 [`0.2.3-beta` 镜像](https://github.com/UnbalancedCat/ipgw-meta/actions/runs/50820727505)在 Linux amd64 和 arm64 上均已核对分层摘要和内置版本。
 
 移动导航最初随[官网 26w52a 演示](../../site/src/content/docs/changelog/site.md#26w52a)提供。演示使用虚构数据。此次联合发版的校园网现网另行补验，[BL-036 与 BL-044](backlog.md#待办总览)的离线复查未复现原故障，两项继续跟踪。
 

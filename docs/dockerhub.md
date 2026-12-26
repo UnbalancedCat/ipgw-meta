@@ -69,7 +69,7 @@ docker compose up -d
 |---|---|
 | `beta` | 预发布浮动标签，自动指向最新 `ui-v*` 预发布版本（正式版发布时不会更新 `beta`） |
 | `latest` / `X.Y` | 正式版浮动标签（正式版发布后启用） |
-| `0.2.3-beta` | 固定版本示例，对应 `ui-v0.2.3-beta` 和内核 `v1.9.6`。请在所选仓库的标签列表中确认镜像已经发布后再使用 |
+| `0.2.4-beta` | 固定版本示例，对应 `ui-v0.2.4-beta` 和内核 `v1.9.7`。请在所选仓库的标签列表中确认镜像已经发布后再使用 |
 | `sha-<7位提交>` | 按 Git 提交精确锚定的不可变标签 |
 
 从 [Docker Hub 的标签列表](https://hub.docker.com/r/unbalancedcat/ipgw-meta/tags) 选择已发布标签，写入 `.env` 的 `IPGW_IMAGE_TAG`。若使用浮动标签，升级时手动拉取并重建容器。保留原来的数据卷。
@@ -114,7 +114,9 @@ docker compose pull && docker compose up -d
   （旧版 `0.1.0-beta.3` 可执行 `chown -R ipgw:ipgw /data && chmod 700 /data`。）
 
 ### 3. 自动重连规则显示「无法取得保活锁」
-`0.2.0-beta` 至 `0.2.3-beta` 镜像未设置可写的锁目录，降权运行后规则会全部暂停。可更新到包含修复的镜像，或在 Compose 的 `environment` 中加入 `XDG_CONFIG_HOME: /data/.config` 并重建容器。仍有提示时，检查 `/data` 所在文件系统是否支持文件锁。
+`0.2.0-beta` 至 `0.2.3-beta` 镜像未设置可写的锁目录，降权运行后规则会全部暂停。继续使用这些版本时，在 Compose 的 `environment` 中加入 `XDG_CONFIG_HOME: /data/.config` 并重建容器。
+
+从 `0.2.4-beta` 起，镜像默认使用 `/data/.config`。请先确认拉到的版本，原来显式设置的路径可以保留。自定义目录需要允许运行用户创建私有锁目录。仍有提示时，检查 `/data` 所在文件系统是否支持文件锁。
 
 ### 4. Docker 容器无系统钥匙串（`keyring`）
 容器新增账号默认使用「每次输入」，仅保存账号及偏好。需要自动重连或自动同步时，另选以下来源并明确选择统一身份认证密码（CAS）。

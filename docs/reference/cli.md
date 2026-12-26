@@ -5,7 +5,7 @@ revision: 2026-12-21
 
 # CLI 参考
 
-本文以 `v1.9.6` 为准。首次使用可先执行 `ipgw-meta status` 查询网关，或用 `ipgw-meta doctor` 做离线检查。`doctor --probe` 只增加一次匿名网关检查，不验证凭据。
+本文以 `v1.9.7` 为准。首次使用可先执行 `ipgw-meta status` 查询网关，或用 `ipgw-meta doctor` 做离线检查。`doctor --probe` 只增加一次匿名网关检查，不验证凭据。
 
 | 场景 | 命令 | 使用前确认 |
 |---|---|---|

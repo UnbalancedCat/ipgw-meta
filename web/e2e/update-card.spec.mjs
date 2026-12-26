@@ -30,7 +30,7 @@ for (const mode of ["upgrade", "dev"]) {
     await expect(firstNote).toBeVisible();
     expect((await card.boundingBox()).y).toBeLessThan((await firstNote.boundingBox()).y);
     await expect(card).not.toContainText("新功能");
-    await expect(dialog).toContainText("液态玻璃");
+    await expect(dialog).toContainText("升级脚本");
     await expect(dialog.getByRole("link", { name: /详情/ })).toHaveCount(dev ? 0 : 1);
     expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     expect(acknowledgements).toEqual([]);
@@ -52,7 +52,7 @@ for (const mode of ["upgrade", "dev"]) {
 test("an upgrade does not promote history when already enabled", async ({ app, page }) => {
   await app.start({ mode: "upgrade", accounts: ["demo"] });
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("手机顶部标题");
+  await expect(dialog).toContainText("保活锁");
   await expect(dialog.getByRole("button", { name: settings })).toHaveCount(0);
 });
 
@@ -77,17 +77,17 @@ test("only requested history is fetched, folded and deduplicated without replaci
     },
   });
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("手机顶部标题");
-  await expect(dialog).toContainText("ui-v0.2.3-beta");
+  await expect(dialog).toContainText("保活锁");
+  await expect(dialog).toContainText("ui-v0.2.4-beta");
   await expect(dialog).not.toContainText("官网入口");
   expect(requests).toBe(0);
   await dialog.getByRole("button", { name: "查看历史版本" }).click();
   await expect(dialog).toContainText("网络不可用");
-  await expect(dialog).toContainText("手机顶部标题");
+  await expect(dialog).toContainText("保活锁");
   await dialog.getByRole("button", { name: "重试" }).click();
   const row = dialog.getByRole("button", { name: older.tag_name });
   await expect(row).toHaveAttribute("aria-expanded", "false");
-  await expect(dialog.getByRole("button", { name: /0\.2\.3-beta/ })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: /0\.2\.4-beta/ })).toHaveCount(0);
   await expect(dialog).not.toContainText("旧版说明");
   await row.press("Enter");
   await expect(dialog.locator("strong")).toHaveText("旧版说明");
@@ -95,7 +95,7 @@ test("only requested history is fetched, folded and deduplicated without replaci
   await expect(dialog).not.toContainText("当前在线正文");
   await row.press("Space");
   await expect(row).toHaveAttribute("aria-expanded", "false");
-  await expect(dialog).toContainText("手机顶部标题");
+  await expect(dialog).toContainText("保活锁");
   await expect(dialog).not.toContainText("官网入口");
   expect(requests).toBe(2);
 });
