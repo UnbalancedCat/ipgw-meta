@@ -18,14 +18,14 @@ description: 安装命令行客户端，完成首次登录、网络诊断、前�
 
 Windows、Linux 和 macOS 均提供 x64 和 ARM64 版本。在首页[下载与安装](/#install)选择「命令行 CLI」和目标平台。检查命令来源后，在目标设备上运行。安装脚本会按本机架构下载并校验安装包。
 
-需要先检查脚本时，请下载对应平台的脚本和同版本的 `SHA256SUMS`，按[校验指南](/guides/verify/#核对下载)核对脚本后，在下载目录运行下方命令。示例使用 [v1.9.6](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.9.6)，版本参数要与脚本一致。目标设备无法联网时，还需准备安装包，按 [CLI 离线安装步骤](/guides/verify/#cli-离线安装)操作。
+需要先检查脚本时，请下载对应平台的脚本和同版本的 `SHA256SUMS`，按[校验指南](/guides/verify/#核对下载)核对脚本后，在下载目录运行下方命令。示例使用 [v1.9.7](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.9.7)，版本参数要与脚本一致。目标设备无法联网时，还需准备安装包，按 [CLI 离线安装步骤](/guides/verify/#cli-离线安装)操作。
 
 ### Windows PowerShell
 
 默认安装到当前用户目录。
 
 ```powershell
-.\install.ps1 -Version v1.9.6
+.\install.ps1 -Version v1.9.7
 ```
 
 ### Linux 与 macOS
@@ -33,7 +33,7 @@ Windows、Linux 和 macOS 均提供 x64 和 ARM64 版本。在首页[下载与�
 以下命令安装到当前用户目录。请确认 `~/.local/bin` 已加入 `PATH`。
 
 ```bash
-bash ./install.sh --version v1.9.6 \
+bash ./install.sh --version v1.9.7 \
   --install-root "$HOME/.local/share/ipgw-meta" --bin-dir "$HOME/.local/bin"
 ```
 
@@ -100,7 +100,7 @@ ipgw-meta profile add campus --username 20260001 --credential-provider prompt --
 
 旧版 Windows 用户若曾在 `v1.5.0` 至 `v1.8.1` 用过内置自更新，请先按原路径用新版安装器覆盖安装一次，详见[旧版安装恢复](/guides/verify/#旧版-windows-恢复)。
 
-只想查看可用版本时运行 `ipgw-meta update --check`。执行 `ipgw-meta update` 并确认后，客户端会校验发布包，整体替换三个入口，失败时回滚。查看 [CLI 自更新规范（ADR-0030）](https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/architecture/decisions/ADR-0030-self-update-trust-and-atomic-apply.md)。
+只想查看可用版本时运行 `ipgw-meta update --check`。执行 `ipgw-meta update` 并确认后，客户端会校验发布包，整体更新三个入口。若更新中断或提示回滚失败，先[检查目录和三个入口的版本](/cli/update/#更新时提示目录不可写)。查看 [CLI 自更新规范（ADR-0030）](https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/architecture/decisions/ADR-0030-self-update-trust-and-atomic-apply.md)。
 
 脚本可用 `ipgw-meta --json status` 获取结构化结果。参数、退出码及集成方式详见 [CLI 参考](/cli/commands/)、[JSON CLI 契约](/developer/json/)和 [Go SDK 参考](/developer/sdk/)。
 

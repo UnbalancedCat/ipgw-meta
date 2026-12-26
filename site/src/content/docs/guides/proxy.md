@@ -33,7 +33,7 @@ Clash 或 Mihomo 的 TUN 模式可以接管系统连接。`DIRECT` 决定连接�
 
 1. 备份原配置，在代理客户端查看上表中相关域名实际命中的规则。
 2. 确实需要直连时，把相关域名的 `DIRECT` 规则放在更宽泛的匹配规则之前。
-3. 若还需要真实的 DNS 地址，先核对 `fake-ip-filter-mode`。不同模式的例外规则写法不同，详见[按模式调整 DNS](https://github.com/UnbalancedCat/ipgw-meta/blob/v1.9.6/docs/runbooks/tun-troubleshooting.md)。
+3. 若还需要真实的 DNS 地址，先核对 `fake-ip-filter-mode`。不同模式的例外规则写法不同，详见[按模式调整 DNS](https://github.com/UnbalancedCat/ipgw-meta/blob/v1.9.7/docs/runbooks/tun-troubleshooting.md)。
 
 每次只改一项，刷新 DNS 缓存后复查。没有改善就恢复原配置。
 

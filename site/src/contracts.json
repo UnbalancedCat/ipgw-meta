@@ -1,25 +1,25 @@
 {
   "versions": {
-    "cli": "v1.9.6",
-    "ui": "ui-v0.2.3-beta",
-    "docker": "0.2.3-beta"
+    "cli": "v1.9.7",
+    "ui": "ui-v0.2.4-beta",
+    "docker": "0.2.4-beta"
   },
   "sources": {
-    "v1.9.6": {
+    "v1.9.7": {
       "operations/offline-install": {
-        "blob": "325b4056112275641cb3f30b3802adeb7eee85a0"
+        "blob": "a3c3f27b58be43f90ca9d09655b8aea71b75a56a"
       },
       "operations/config-migration": {
-        "blob": "ac646c96879415934a115085900f7fdf086113bb"
+        "blob": "49ba9efe3de51a6c8b21935a5ee033601b3ac2d0"
       },
       "reference/cli": {
-        "blob": "6056540a9dd24119aefd44f8f82ed19baaeab3c8"
+        "blob": "fb4081346f4099d5759a1f3e2261515305a1eecc"
       },
       "reference/json-cli": {
-        "blob": "f662115c30f875f66affd9e9373ef68fdef3244e"
+        "blob": "1f096556f6e7b2dcd38fb15dbe9caa45d39375bf"
       },
       "reference/go-sdk": {
-        "blob": "f056935b5a88d0636818a064dd8a3445420d8a96"
+        "blob": "3f7e10cad0c3a64cac61d10ce5ac2597d2b1faa3"
       },
       "runbooks/tun-troubleshooting": {
         "blob": "4d3e3d87f94e9532c508ebdc698db6b05cb195ab"
@@ -31,24 +31,24 @@
         "blob": "77574a17ef2689096647fbd2fdef95443ce783f1"
       },
       "compatibility/auth-capabilities": {
-        "blob": "a77108c0d61642fe0818437c5bd16332d7d5dfe2"
+        "blob": "42812ee92fc288fe8cc069233e3329ecf5c885a3"
       },
       "architecture/security": {
         "blob": "38a0f60307871cff913ba384e7445213e506a925"
       }
     },
-    "ui-v0.2.3-beta": {
+    "ui-v0.2.4-beta": {
       "architecture/security": {
         "blob": "38a0f60307871cff913ba384e7445213e506a925"
       },
       "operations/ui-install": {
-        "blob": "0f37d89678ef0a88017ccacf0196e4f4f66bb9fb"
+        "blob": "ec55900161973dfb2b691140c36f8631df90b009"
       },
       "reference/webui": {
-        "blob": "82bf9bb2b33c3942b911fcd715760a61627e3346"
+        "blob": "627a052a7037da5cbdec4f50bb5d850c7a986f79"
       },
       "dockerhub": {
-        "blob": "e425354cd22a2b1e5f1dfd34c22877d5fc6d7391"
+        "blob": "bfcaf76fe99421eb5044f613738dd964ae19fcc7"
       }
     },
     "ui-v0.2.0-beta": {
@@ -298,5 +298,5 @@
     "status",
     "update_progress"
   ],
-  "implementation": "049f35fb0f2298d02837dda7faed1f66d49b7be3"
+  "implementation": "433cb0c24f054754daef2f9f663dbbf5e252fd59"
 }

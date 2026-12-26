@@ -72,7 +72,7 @@ test("FAQ retains deep links, independent answers, same-anchor navigation and mo
   const shared = "宿舍路由器或多设备环境下如何避免误踢或断网";
   await page.goto("/faq/#" + encodeURIComponent(offline));
   await expect(page.locator(body + " h2")).toHaveCount(5);
-  await expect(page.locator(".ipgw-question")).toHaveCount(16);
+  await expect(page.locator(".ipgw-question")).toHaveCount(17);
   const install = question(page, offline);
   await expect(install).toHaveAttribute("aria-expanded", "true");
   await expect(install).toBeInViewport();
@@ -96,6 +96,43 @@ test("FAQ retains deep links, independent answers, same-anchor navigation and mo
     const copy = el.closest("figure").querySelector(".copy button");
     return copy.getBoundingClientRect().bottom <= el.getBoundingClientRect().top;
   })).toBe(true);
+  await noOverflow(page);
+});
+
+test("the mobile reconnect FAQ distinguishes a lock failure from a busy exit", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const id = "规则为什么显示已暂停";
+  await page.goto("/faq/#" + encodeURIComponent(id));
+  await expect(question(page, id)).toHaveAttribute("aria-expanded", "true");
+  const answer = page.locator("#answer-" + id);
+  await expect(answer).toContainText("XDG_CONFIG_HOME=/data/.config");
+  await noOverflow(page);
+  await answer.getByRole("link", { name: "容器保活锁", exact: true }).click();
+  await expect(page.locator("h3#排查保活锁")).toBeInViewport();
+  const article = page.locator(body);
+  await expect(article).toContainText("0.2.0-beta 至 0.2.3-beta");
+  await expect(article).toContainText("XDG_CONFIG_HOME: /data/.config");
+  await expect(article).toContainText("/data/.config/ipgw-meta-locks");
+  await expect(article).toContainText("出口被占用");
+  await noOverflow(page);
+});
+
+test("the mobile update FAQ explains write access and links to JSON failure reasons", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/faq/");
+  const permission = page.locator(".ipgw-question").filter({ hasText: "为什么加了 -y 还是无法更新" });
+  await permission.click();
+  await expect(permission).toHaveAttribute("aria-expanded", "true");
+  const answer = page.locator(".ipgw-answer").filter({ hasText: "ipgw update -y" });
+  await expect(answer).toContainText("只跳过确认，不会提升权限");
+  await noOverflow(page);
+  await answer.getByRole("link", { name: "逐个检查三个命令入口", exact: true }).click();
+  await expect(page.locator("h2#更新时提示目录不可写")).toBeInViewport();
+  await page.locator(body).getByRole("link", { name: "更新失败原因", exact: true }).click();
+  await expect(page.locator("h2#更新失败原因")).toBeInViewport();
+  const reasons = page.locator(body + " table").filter({ hasText: "update_reason" });
+  const row = reasons.locator("tr").filter({ hasText: "not_writable" });
+  await expect(row.locator("td")).toHaveText(["not_writable", "config", "2", "按 update_target 检查写入权限"]);
   await noOverflow(page);
 });
 

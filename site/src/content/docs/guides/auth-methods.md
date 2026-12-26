@@ -39,7 +39,7 @@ ipgw-meta login -m qr                       # 默认使用智慧东大 App
 ipgw-meta login -m qr --qr-provider wechat  # 微信 / 企业微信
 ```
 
-终端显示不完整时，可在可信的交互环境下追加 `--qr-image`。CLI 会把二维码暂存为仅当前用户可访问的 PNG，登录完成、失败或取消后自动删除。请在本机打开，不要转发二维码。详见[扫码与短信交互规范（ADR-0032）](https://github.com/UnbalancedCat/ipgw-meta/blob/v1.9.6/docs/architecture/decisions/ADR-0032-qr-providers-temp-image-and-sms-interaction.md)。
+终端显示不完整时，可在可信的交互环境下追加 `--qr-image`。CLI 会把二维码暂存为仅当前用户可访问的 PNG，登录完成、失败或取消后自动删除。请在本机打开，不要转发二维码。详见[扫码与短信交互规范（ADR-0032）](https://github.com/UnbalancedCat/ipgw-meta/blob/v1.9.7/docs/architecture/decisions/ADR-0032-qr-providers-temp-image-and-sms-interaction.md)。
 
 ## 短信验证码
 
@@ -57,7 +57,7 @@ ipgw-meta login -m qr --qr-provider wechat  # 微信 / 企业微信
 ipgw-meta --profile campus-key login -m key
 ```
 
-请像保管密码一样保管 IPGW Key。无头服务器可用环境变量或受限文件（Unix 权限 `0600`），桌面端可用系统凭据库。详见 [IPGW Key 规范（ADR-0029）](https://github.com/UnbalancedCat/ipgw-meta/blob/v1.9.6/docs/architecture/decisions/ADR-0029-gateway-key-auth.md)。
+请像保管密码一样保管 IPGW Key。无头服务器可用环境变量或受限文件（Unix 权限 `0600`），桌面端可用系统凭据库。详见 [IPGW Key 规范（ADR-0029）](https://github.com/UnbalancedCat/ipgw-meta/blob/v1.9.7/docs/architecture/decisions/ADR-0029-gateway-key-auth.md)。
 
 IPGW Key 只能用于网关登录和 [CLI 前台保活](/guides/network-and-reconnect/#在终端里保活)。桌面端和 WebUI 的自动重连、账单自动同步都需要 CAS 密码。要查[在线设备或账单](/guides/devices-and-billing/)，请另选自助服务支持的认证方式。
 
