@@ -24,12 +24,16 @@
   <a href="CONTRIBUTING.md">参与贡献</a>
 </p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/ui-v0.2.4-beta/overview-dark.png">
-  <img src="docs/assets/screenshots/ui-v0.2.4-beta/overview.png" width="100%" alt="IPGW-Meta 桌面首页，查看校园网在线状态、流量、余额和两张网卡的自动重连规则">
-</picture>
+<p align="center">
+  <a href="https://ipgw-meta.unbalancedcat.cn/#demo">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/ui-v0.2.4-beta/readme-dark.png">
+      <img src="docs/assets/screenshots/ui-v0.2.4-beta/readme.png" width="100%" alt="在线体验 IPGW-Meta，左侧为命令行，中间为桌面客户端，右侧为手机 WebUI">
+    </picture>
+  </a>
+</p>
 
-<p align="center"><sub>桌面客户端 · 所有截图均使用虚构的账号、网络和账单数据</sub></p>
+<p align="center"><sub><a href="https://ipgw-meta.unbalancedcat.cn/#demo">在线体验</a> · 命令行、桌面客户端和手机 WebUI，演示数据均为虚构。</sub></p>
 
 ## 选择适合你的版本
 

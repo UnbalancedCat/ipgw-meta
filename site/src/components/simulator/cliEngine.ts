@@ -5,7 +5,7 @@ import { randomStyle, styles, usage, type LogoStyle, type Parsed, type Style } f
 export { randomStyle, parseCommand, previewInput, shortcuts, TAB_COMPLETIONS, type Parsed } from "./cliParser";
 export type { Reply };
 
-import { cliVersion as VERSION } from "../../releases";
+import { cliVersion as VERSION, repository } from "../../releases";
 import banners from "./cliBanner.generated.json";
 export { VERSION };
 // Index by release so a version bump fails typecheck until the ANSI data is refreshed
@@ -138,7 +138,11 @@ const help = {
   "输出": "--json  ·  --output human|json  ·  clear",
   "帮助": "help <命令>  ·  Tab 补全  ·  ↑ ↓ 历史记录  ·  Ctrl+C 停止",
 };
-const update = { current_version: VERSION, latest_version: VERSION, platform: "linux/amd64", update_available: false };
+const update = {
+  current_version: VERSION, latest_version: VERSION, update_available: false,
+  platform: "linux-amd64", asset_name: "ipgw-meta-linux-amd64.tar.gz",
+  release_url: repository + "/releases/tag/" + VERSION,
+};
 export function renderCommand(parsed: Parsed, reply?: Reply, error?: string): string | DisplayLine[] {
   const { command, json } = parsed;
   const topic = command === "unknown" ? parsed.topic ?? "cli" : command;

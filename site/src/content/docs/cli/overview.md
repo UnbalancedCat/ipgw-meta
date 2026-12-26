@@ -21,7 +21,7 @@ ipgw-meta help login
 ipgw-meta profile edit --help
 ```
 
-本版的版本信息是 `IPGW-Meta v1.9.6`。如果显示旧版本，先[检查终端实际调用的程序](/getting-started/cli/#升级后仍显示旧版本)。
+本版的版本信息是 `IPGW-Meta v1.9.7`。如果显示旧版本，先[检查终端实际调用的程序](/getting-started/cli/#升级后仍显示旧版本)。
 
 后两条命令分别列出登录和编辑配置的选项。任何一级子命令后面都可以加 `-h` 或 `--help`。查看帮助和版本无需联网。
 

@@ -1774,6 +1774,20 @@ test.describe("offline terminal", () => {
     await run("ipgw-meta network list", "10.10.24.108");
   });
 
+  test("update check describes the offline Linux release without downloading it", async ({ page, site }) => {
+    const run = await openCli(page, site);
+    const external = [];
+    page.on("request", request => {
+      const host = new URL(request.url()).hostname;
+      if (host === "github.com" || host.endsWith(".github.com") || host.endsWith(".githubusercontent.com")) external.push(host);
+    });
+    await run("ipgw-meta update --check", /up_to_date[\s\S]*linux-amd64/);
+    await run("ipgw-meta update --check --json", /"update_available":\s*false[\s\S]*"platform":\s*"linux-amd64"[\s\S]*"asset_name":\s*"ipgw-meta-linux-amd64\.tar\.gz"/);
+    const output = page.locator(".terminal-window .xterm-accessibility-tree");
+    await expect(output).toContainText("https://github.com/UnbalancedCat/ipgw-meta/releases/tag/" + downloads.cli);
+    expect(external).toEqual([]);
+  });
+
   test("launcher help aliases are read-only and distinct from ipgw-meta commands", async ({ page, site }) => {
     const run = await openCli(page, site);
     await run("ipgw help", /ipgw help mode[\s\S]*ipgw mode set <meta\|legacy>/);
