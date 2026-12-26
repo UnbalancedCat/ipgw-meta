@@ -265,9 +265,13 @@ stop_old "$legacy"
 echo "ok   concurrent"
 
 # A verified package alone does not make the per-user installation disposable.
-for name in late-legacy other-session failed-launch custom-autostart; do
+for name in late-legacy other-session failed-launch custom-autostart mixed-autostart custom-menu; do
     prepare "$name"
     case $name in
+        mixed-autostart)
+            printf '[Desktop Action Background]\nExec="%s" --keepalive\n' "$legacy" >>"$autostart" ;;
+        custom-menu)
+            printf '[Desktop Entry]\nExec=/other/gui\n[Desktop Action Client]\nExec=%s\n' "$legacy" >"$desktop" ;;
         late-legacy) [[ ! -e $HOME/starts ]] ;;
         other-session) start_old "$legacy" :816 ;;
         failed-launch) start_old; touch "$HOME/fail-launch" ;;
@@ -278,7 +282,7 @@ for name in late-legacy other-session failed-launch custom-autostart; do
     [[ -e $HOME/apt && -x $system && ! -e $HOME/pkill ]]
     sha256sum --check --quiet "$HOME/before"
     [[ -x $legacy ]]
-    grep -Fq 'Kept the previous user installation' "$HOME/output"
+    if [[ "$name" != custom-menu ]]; then grep -Fq 'Kept the previous user installation' "$HOME/output"; fi
     case $name in
         late-legacy)
             read -r late <"$HOME/late-pid"
@@ -292,7 +296,7 @@ for name in late-legacy other-session failed-launch custom-autostart; do
             read -r new path mode < <(tail -n 1 "$HOME/starts")
             [[ $path == "$system" && $mode == --show && ! -e /proc/$new/exe ]]
             grep -Fq 'restart could not be confirmed' "$HOME/output" ;;
-        custom-autostart) [[ ! -e $HOME/starts ]] ;;
+        custom-autostart|mixed-autostart|custom-menu) [[ ! -e $HOME/starts ]] ;;
     esac
     echo "ok   $name"
 done

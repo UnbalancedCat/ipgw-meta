@@ -563,6 +563,20 @@ restore_gui() {
   fi
 }
 
+# A Desktop Action can mention this client while the main launcher belongs to
+# another program. Only migrate the simple, single-command entries we write.
+simple_gui_entry() {
+  GUI_LEGACY_PATH="$1" awk '
+    BEGIN { old = ENVIRON["GUI_LEGACY_PATH"] }
+    /^\[/ { if ($0 != "[Desktop Entry]" || seen++) custom = 1 }
+    /^Exec[[:space:]]*=/ {
+      commands++
+      if ($0 != "Exec=" old && $0 != "Exec=\"" old "\"") custom = 1
+    }
+    END { exit (custom || commands != 1) }
+  ' "$2"
+}
+
 # APT may have waited for authorization. Even when we did not request a
 # restart, a new or different session can now be using the user installation.
 can_retire_legacy_gui() {
@@ -571,7 +585,7 @@ can_retire_legacy_gui() {
     [[ -f "$autostart" && ! -L "$autostart" && -O "$autostart" && -r "$autostart" ]] || return 1
     # Leave custom command lines pointing to the old install intact.
     if grep -Fq -- "$legacy" "$autostart" &&
-       ! grep -Fqx -e "Exec=$legacy" -e "Exec=\"$legacy\"" "$autostart"; then
+       ! simple_gui_entry "$legacy" "$autostart"; then
       return 1
     fi
   fi
@@ -655,7 +669,7 @@ install_gui() {
       # remove arbitrary same-named executables or redirect unrelated entries.
       if [[ -f "$legacy" && ! -L "$legacy" && -O "$legacy" &&
             -f "$entry" && ! -L "$entry" && -O "$entry" ]] &&
-         grep -Fqx -e "Exec=$legacy" -e "Exec=\"$legacy\"" "$entry"; then
+         simple_gui_entry "$legacy" "$entry"; then
         legacy_id="$(stat -c '%d:%i' "$legacy")"
         entry_id="$(stat -c '%d:%i' "$entry")"
         remember_gui /usr/bin/ipgw-gui "$legacy"
@@ -673,11 +687,11 @@ install_gui() {
       restore_gui
       if [[ "$GUI_BLOCKED" == 0 && -n "$legacy_id" && "$(stat -c '%d:%i' "$legacy" 2>/dev/null)" == "$legacy_id" &&
             "$(stat -c '%d:%i' "$entry" 2>/dev/null)" == "$entry_id" ]] &&
-         grep -Fqx -e "Exec=$legacy" -e "Exec=\"$legacy\"" "$entry" &&
+         simple_gui_entry "$legacy" "$entry" &&
          can_retire_legacy_gui "$legacy" "$autostart_file"; then
         if [[ -f "$autostart_file" && ! -L "$autostart_file" && -O "$autostart_file" ]] &&
-           grep -Fqx -e "Exec=$legacy" -e "Exec=\"$legacy\"" "$autostart_file"; then
-          awk -v old="$legacy" '$0=="Exec="old || $0=="Exec=\""old"\"" {$0="Exec=\"/usr/bin/ipgw-gui\""} {print}' \
+           simple_gui_entry "$legacy" "$autostart_file"; then
+          awk '/^Exec=/ {$0="Exec=\"/usr/bin/ipgw-gui\""} {print}' \
             "$autostart_file" > "$TMP_DIR/autostart.desktop"
           install -m 0644 "$TMP_DIR/autostart.desktop" "$autostart_file"
         fi
