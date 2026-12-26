@@ -11,8 +11,8 @@ export const platforms = [
 ];
 export const products = [
   { name: '桌面客户端', icon: Monitor, binary: 'ipgw-gui', platforms: [0, 2, 4], guide: 'desktop-gui/' },
-  { name: '独立 WebUI', icon: Server, binary: 'ipgw-web', platforms: [0, 2, 4, 5], guide: 'web-docker/#直接安装纯-go-webui',
-    note: '在服务器上安装，通过浏览器管理。跨设备访问前请配置管理令牌与 HTTPS。' },
+  { name: '独立 WebUI', icon: Server, binary: 'ipgw-web', platforms: [0, 2, 4, 5], guide: 'web-docker/#安装独立-webui',
+    note: '用浏览器管理运行 WebUI 的设备。跨设备访问前请配置管理令牌和 HTTPS。' },
   { name: 'Docker', icon: Container, binary: 'Docker', platforms: [], guide: 'web-docker/',
     note: '拉取镜像后，请按部署指南配置管理令牌、网络与数据卷。' },
   { name: '命令行 CLI', icon: Terminal, binary: 'ipgw-meta', platforms: [0, 1, 2, 3, 4, 5], guide: 'cli/',

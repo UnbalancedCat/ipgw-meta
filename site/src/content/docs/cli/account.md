@@ -1,30 +1,36 @@
 ---
 title: 流量与账单
-description: 查询本人套餐、使用记录、月账单和缴费记录。
+description: 查询套餐余额和已用流量，按页核对上网记录、月账单和缴费记录。
 ---
+
+想知道还剩多少余额，用 `account summary` 查看套餐。想核对某笔扣费或充值，直接查[月账单或缴费记录](#分页查询)。下文的 `campus` 请换成自己的[账号配置名](/cli/profiles/)。
 
 ## 套餐概览
 
 ```bash
-ipgw-meta account summary --profile campus --method qr
+ipgw-meta account summary --profile campus
 ```
 
-`account` 等同于 `account summary`。结果可包含余额与已用流量，例如余额 12.00 元、已用 3 GB。空缺表示当前数据不可用。使用密码、扫码或短信认证，扫码支持 `--qr-provider` 和 `--qr-image`。Gateway Key 无法建立自助服务会话。
+`account` 与 `account summary` 等效。先核对 `Username`，再看已用流量 `Used Traffic` 和余额 `Balance`。如果没有显示余额，说明本次查询没有拿到这项数据，不能据此认定余额为零。
+
+查询校园网自助服务默认使用统一身份认证（CAS）密码。IPGW Key 只能登录网关。
+
+命令行查询套餐和历史记录时，也可以选择扫码（`-m qr`）或短信验证码登录（`-m sms`）。两种方式都要求交互终端，不能加 `--json`，且当前版本尚未完成校园网自助服务实测。建议优先使用 CAS 密码。扫码渠道和临时图片选项见[登录与注销](/cli/login/#登录当前出口)。
 
 ## 分页查询
 
-以下命令分别读取用量、账单和缴费记录。按需运行单条，显式指定 `--profile` 可避免使用默认账号。
+下面三条命令分别查上网记录、月账单和缴费记录。每次只需运行你要查的那一条。
 
 ```bash
-ipgw-meta account usage --page 1
-ipgw-meta account bills --page 2
-ipgw-meta account recharges --page 1
+ipgw-meta account usage --profile campus --page 1
+ipgw-meta account bills --profile campus --page 2
+ipgw-meta account recharges --profile campus --page 1
 ```
 
-| 命令 | 结果示意 | 解读 |
-| --- | --- | --- |
-| `usage` | 某次连接 600 秒 | 查看分次使用情况 |
-| `bills` | 某月结算 10 元 | 按账期核对费用 |
-| `recharges` | 某日入账 20 元 | 仅查询，无支付功能 |
+| 命令 | 可以核对的内容 |
+| --- | --- |
+| `usage` | 每次连接的起止时间、用量和时长。时间按 UTC 显示 |
+| `bills` | 各账期的费用 |
+| `recharges` | 已入账的缴费记录。该命令不能付款 |
 
-`--page` 从 1 开始，默认第一页。空页时先核对页码，避免把空结果当作零费用。认证失败先确认方法，需要人工操作请回到交互终端。长期对照请看[账单与历史](/guides/web-service/#账单与历史)。
+`--page` 从 `1` 开始，省略时读取第一页。示例中的 `bills` 读取第二页，如果没有记录，先回第一页核对。需要在本机长期保存和对比数据时，请看 WebUI 的[账单与历史](/guides/web-service/#账单与历史)。

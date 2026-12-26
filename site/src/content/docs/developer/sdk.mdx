@@ -1,10 +1,32 @@
 ---
 title: Go SDK
-description: 初始化客户端，查询网关，复用自助服务会话，按错误码处理失败。
+description: 在 Go 模块中安装 SDK，查询网关状态，按用途查找已发布版本的公开方法。
 ---
 
 import { Code } from '@astrojs/starlight/components';
 import spec from '../../../contracts.json';
+
+export const signatures = (() => {
+  const groups = {
+    create: /^func (NewClient|With\w+)\(/,
+    gateway: /^func \(c \*Client\) (Status|Login|Logout)\(/,
+    network: /^func \(c \*Client\) ListInterfaces\(/,
+    dashboard: /^func \(c \*Client\) (OpenDashboard|AccountSummary|ListDailyTraffic|ListSessions|ListUsageHistory|ListBills|ListRecharges|KickSessions)\(/,
+    session: /^func \(s \*DashboardSession\) /,
+    errors: /^func ((CodeOf|IsCode|BusinessHelpIDOf)\(|\(e \*Error\) )/,
+    traffic: /^func ((BillingMonth|CompareTrafficSnapshots)\(|\(s Status\) TrafficSnapshot\()/,
+    callbacks: /^func \((f (CredentialProviderFunc|ObserverFunc|InteractionHandlerFunc)|details InteractionDetails|Credential|QRCodePrompt|SMSCaptchaPrompt|SMSCaptchaResponse|SMSCodeResponse)\) /,
+  };
+  const result = Object.fromEntries(Object.keys(groups).map(key => [key, []]));
+  for (const signature of spec.sdk) {
+    const matches = Object.keys(groups).filter(key => groups[key].test(signature));
+    if (matches.length !== 1) throw new Error('Review SDK grouping for ' + signature);
+    result[matches[0]].push(signature);
+  }
+  return Object.fromEntries(Object.entries(result).map(([key, lines]) => [key, lines.join('\n')]));
+})();
+
+第一次接入时，用 `Status` 查询当前出口即可，无需提供账号。确认能读到网关状态后，再按需要接入登录、设备管理或账单查询。
 
 ## 在已有 Go 模块中安装
 
@@ -13,6 +35,8 @@ go get github.com/UnbalancedCat/ipgw-meta@v1.9.6
 ```
 
 ### 查询当前出口
+
+下面的程序给查询留出 10 秒，只打印会话状态或错误码。
 
 ```go
 package main
@@ -42,23 +66,65 @@ func main() {
 }
 ```
 
-这次查询不需要账号。输出示例为 `网关会话状态 offline`。网络异常可能输出 `查询失败 network`。按 [错误类型](/developer/errors/)处理，避免记录身份信息。`Status` 的 `Network` 和 `Session` 要分别判断，`Summary` 可能为空。
+看到 `网关会话状态 offline` 时，查询已完成，当前出口处于离线状态。看到 `查询失败 network` 时，请先检查网络。实际接入时分别读取 `Network` 和 `Session`，并处理 `Summary` 为空的情况。
 
 ## 选择调用
 
-- `WithBindIP` 指定已分配给本机的地址。`ListInterfaces` 枚举本地接口。先选择出口，再在同一客户端复查状态。
-- `Login` 要求显式目标账号。通过 `LoginRequest` 提供符合认证方式的输入，按 `Outcome` 和 `Status` 核对[登录结果](/guides/security/)。`Logout` 结束当前出口会话。遇到人工交互要求应交还用户处理。
-- `AccountSummary`、`ListSessions`、`ListBills` 等需要自助服务认证。只查一次可调用 Client 的便捷方法，连续查询用 `OpenDashboard`，成功后立即安排 `defer session.Close()`。`PageRequest` 按页读取。Gateway Key 只适用于网关。
-- `TrafficSnapshot` 采集流量快照，`CompareTrafficSnapshots` 比较两个快照。保留原始字节数，缺失记录不折算为零。
+| 需要做什么 | 从哪里开始 |
+| --- | --- |
+| 指定出口、查询或切换在线状态 | [客户端方法](#客户端方法)中的 `WithBindIP`、`Status`、`Login` 和 `Logout` |
+| 只查一次套餐或设备 | 直接调用 `Client.AccountSummary` 或 `Client.ListSessions` |
+| 连续读取多页账单 | 用 `OpenDashboard` 建立[自助服务会话](#自助服务会话)，通过 `PageRequest` 逐页读取 |
+| 比较流量、处理认证错误 | 查看[错误和辅助函数](#错误和辅助函数) |
 
 ## 客户端方法
 
-<Code code={spec.sdk.filter(s => s.includes('*Client') || s.startsWith('func With')).join('\n')} lang="go" title="Client" />
+### 创建客户端和设置选项
+
+将需要的选项传给 `NewClient`。多网卡设备可用 `WithBindIP` 指定本机已分配的 IPv4 地址。当前版本保留了 `WithProtocolStateStore`，调用它不会启用持久化协议缓存。
+
+<Code code={signatures.create} lang="go" title="NewClient 和选项" />
+
+### 查询、登录和注销
+
+在 `LoginRequest` 中明确指定目标账号。收到结果后，按 `Outcome` 和 `Status` 核对[登录是否成功](/guides/security/#登录成功的判断)。需要用户验证时暂停自动流程。`Logout` 会结束当前出口的会话。
+
+<Code code={signatures.gateway} lang="go" title="Client · 网关" />
+
+### 枚举本机网卡
+
+`ListInterfaces` 只读取本机已启用的非回环 IPv4 接口。选好出口后，用绑定该地址的客户端调用 `Status` 探测网关。
+
+<Code code={signatures.network} lang="go" title="Client · 网络接口" />
+
+### 访问自助服务
+
+访问自助服务时，建议使用统一身份认证（CAS）密码。SDK 也提供扫码和短信验证码登录接口，这两种方式的自助服务流程尚未完成校园网实测。扫码可选智慧东大 App 或微信 / 企业微信。IPGW Key 仅用于网关登录。
+
+<Code code={signatures.dashboard} lang="go" title="Client · 自助服务" />
 
 ## 自助服务会话
 
-<Code code={spec.sdk.filter(s => s.startsWith('func (s *DashboardSession)')).join('\n')} lang="go" title="DashboardSession" />
+`OpenDashboard` 成功后，立即安排 `defer session.Close()`。在同一会话中可以连续查询套餐、设备、流量和账单。下线设备前，请先用 `ListSessions` 核对最新会话编号。`KickAllSessions` 会影响该账号下的全部设备。
+
+<Code code={signatures.session} lang="go" title="DashboardSession" />
 
 ## 错误和辅助函数
 
-<Code code={spec.sdk.filter(s => !s.includes('*Client') && !s.startsWith('func With') && !s.startsWith('func (s *DashboardSession)')).join('\n')} lang="go" title="Go" />
+### 判断错误类型
+
+用 `CodeOf` 或 `IsCode` 选择[恢复步骤](/developer/errors/)。遇到认证错误时，可用 `BusinessHelpIDOf` 查找帮助编号。空字符串表示没有匹配的编号，请勿据此推断密码错误。
+
+<Code code={signatures.errors} lang="go" title="错误处理" />
+
+### 比较流量快照
+
+`Status.TrafficSnapshot` 的第二个返回值表示是否取得快照。只有账号、来源和计费月一致时，才能按时间先后比较两次读数。计费月按北京时间每月 1 日零点切换。保留原始字节数，缺失的读数不能按零计算。
+
+<Code code={signatures.traffic} lang="go" title="流量与计费月" />
+
+### 处理交互和观测事件
+
+用回调提供凭据、展示扫码提示或接收操作进度。验证内容仅供当前交互使用，切勿写入日志或持久保存。
+
+<Code code={signatures.callbacks} lang="go" title="回调和相关类型" />
