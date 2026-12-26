@@ -45,6 +45,17 @@ Linux x64 和 ARM64 可用 [Docker Compose 部署](#用-docker-compose-部署)�
 
 默认从 Docker Hub 拉取 `unbalancedcat/ipgw-meta:beta`。如需使用 GHCR，把 Compose 的 `image` 改为 `ghcr.io/unbalancedcat/ipgw-meta/ipgw-web:${IPGW_IMAGE_TAG:-beta}`。用 `IPGW_WEB_PORT` 可以同时更改监听端口和容器健康检查端口。
 
+### 排查保活锁
+
+如果多张网卡都提示「无法取得保活锁」，先核对容器实际运行的镜像版本。
+
+- **`0.2.4-beta` 及以上** 默认把保活锁放在 `/data/.config/ipgw-meta-locks`。保留原来的 `/data` 挂载即可。已显式设置 `XDG_CONFIG_HOME: /data/.config` 的部署可以保留这行。
+- **`0.2.0-beta` 至 `0.2.3-beta`** 在 Compose 服务的 `environment` 下加入 `XDG_CONFIG_HOME: /data/.config`，然后[重建容器](#更新-docker-镜像)。
+
+若仍然暂停，检查运行用户能否在配置目录创建文件，以及文件系统是否支持文件锁。自定义 `XDG_CONFIG_HOME` 时请使用容器内的绝对路径。同一出口的任务应共用锁目录。修好后手动重试，网络变化不会自动恢复这类暂停。
+
+看到「出口被占用」时，先确认是否已经有其他任务在管理这个出口，详见[恢复重连规则](/guides/network-and-reconnect/#规则暂停后怎么恢复)。
+
 ## 为跨设备访问配置 HTTPS
 
 1. 用 Caddy、Nginx 或 Nginx Proxy Manager 提供 HTTPS 入口。限制 WebUI 后端端口，只允许受信任的代理访问。
