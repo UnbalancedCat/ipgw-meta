@@ -3,11 +3,15 @@ title: CLI 与 Go SDK 更新日志
 description: 命令行工具与 Go SDK 的版本历史、升级说明和下载入口。
 ---
 
+按版本查看命令、安装方式和 Go SDK 的变化。升级桌面端或 WebUI 请看[界面更新日志](/changelog/ui/)。
+
 ## 命令行 CLI 与 Go SDK
 
 ### v1.9.6
 
 2026-12-21 · [发布说明与下载](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.9.6) · [命令行安装](/getting-started/cli/) · [Go SDK 参考](/developer/sdk/)
+
+新增旧版路径冲突提示，修复 `ipgw help mode`。
 
 - 安装脚本发现旧版 `ipgw` 在 `PATH` 中排在新版前面时，会显示两个入口的路径和[调整方法](/getting-started/cli/#升级后仍显示旧版本)，保留旧程序和配置。
 - 在现代和兼容模式下，`ipgw help` 和 `ipgw --help` 都会列出[查看和切换默认模式的命令](/cli/legacy/)。
@@ -17,7 +21,7 @@ description: 命令行工具与 Go SDK 的版本历史、升级说明和下载�
 
 2026-12-18 · [发布说明与下载](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.9.5) · [命令行安装](/getting-started/cli/) · [Go SDK 参考](/developer/sdk/)
 
-- [前台保活](/guides/network-and-reconnect/#在终端里保活)支持 IPGW Key 和 CAS 密码，Linux 可生成 systemd 用户服务模板。
+- [前台保活](/guides/network-and-reconnect/#在终端里保活)支持 IPGW Key 和统一身份认证（CAS）密码，Linux 可生成 systemd 用户服务模板。
 - 支持[跨机导入导出账号配置](/getting-started/migration/)，凭据及引用留在原机。
 - `doctor --probe` 可区分网关连接的失败阶段，认证失败时提供对应处理建议。
 - 修复 Windows 首次启动与多个客户端同时保存配置时的权限错误。
@@ -40,7 +44,7 @@ description: 命令行工具与 Go SDK 的版本历史、升级说明和下载�
 
 2026-12-03 · [发布说明与下载](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.7.0)
 
-CLI 扫码默认使用智慧东大 App，仍可选择微信或企业微信。新增 `--qr-image` 导出私有临时 PNG，流程结束后自动清理。新增支持人工图形验证码的短信登录。查看[扫码与短信交互设计（ADR-0032）](https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/architecture/decisions/ADR-0032-qr-providers-temp-image-and-sms-interaction.md)。
+CLI 扫码默认使用智慧东大 App，也可选择微信 / 企业微信。加上 `--qr-image` 可将二维码临时保存为仅自己可读的 PNG，流程结束后自动清理。新增短信验证码登录，需手动输入图形验证码。查看[扫码与短信交互设计（ADR-0032）](https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/architecture/decisions/ADR-0032-qr-providers-temp-image-and-sms-interaction.md)。
 
 ### v1.6.0
 
@@ -66,7 +70,7 @@ CLI 扫码默认使用智慧东大 App，仍可选择微信或企业微信。新
 
 2026-12-02 · [发布说明与下载](https://github.com/UnbalancedCat/ipgw-meta/releases/tag/v1.3.0)
 
-加入官方 `ipgw-key` 网关登录。随这版交付 `:8800` 自助服务支持，可查看与下线在线设备，并查询套餐、上网明细、结算账单和缴费记录。查看[官方网关 Key 认证设计（ADR-0029）](https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/architecture/decisions/ADR-0029-gateway-key-auth.md)。
+新增 IPGW Key 网关登录。通过 `:8800` 自助服务可以查看和下线在线设备，也能查询套餐、上网明细、结算账单和缴费记录。使用自助服务需另选认证方式。查看 [IPGW Key 认证设计（ADR-0029）](https://github.com/UnbalancedCat/ipgw-meta/blob/main/docs/architecture/decisions/ADR-0029-gateway-key-auth.md)。
 
 ### v1.0.0
 
