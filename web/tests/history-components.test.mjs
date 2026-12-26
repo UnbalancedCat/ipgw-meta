@@ -247,25 +247,25 @@ test("directory badge distinguishes first use, invalid permissions and write err
 
 test("local notes use short labels and previews offer neither release pages nor history", async () => {
   const Modal = await component("WhatsNewModal");
-  const view = (preview, configured = false, version = "ui-v0.2.3-beta") => render(Modal, { open: true, configured, preview,
+  const view = (preview, configured = false, version = "ui-v0.2.4-beta") => render(Modal, { open: true, configured, preview,
     changelog: {mode: "existing", current_version: version, releases:[]},
     onSettings: () => {}, onLoadAll: () => {}, onClose: () => {} });
   const live = view(undefined);
-  for (const item of ["本版新内容", ">改进</span>", ">修复</span>", "液态玻璃", "手机顶部标题",
-    "降低透明度", "全屏", "浅色主题", "独立 WebUI", "v1.9.6", "查看历史版本", "前往设置"]) {
+  for (const item of ["本版新内容", ">改进</span>", ">修复</span>", "升级脚本", "保活锁",
+    "托盘", "确认框", "滚动", "临时存储", "v1.9.7", "查看历史版本", "前往设置"]) {
     assert.ok(live.includes(item), item);
   }
   assert.doesNotMatch(live, /新功能/);
   const count = live.match(/<li\b/g)?.length;
   assert.ok(count >= 4 && count <= 6);
-  assert.match(live, /href="https:\/\/github.com\/UnbalancedCat\/ipgw-meta\/releases\/tag\/ui-v0\.2\.3-beta"/);
+  assert.match(live, /href="https:\/\/github.com\/UnbalancedCat\/ipgw-meta\/releases\/tag\/ui-v0\.2\.4-beta"/);
   for (const version of ["dev", "dev-local", "0.1.23-beta · dev · abcdef12", "ui-v0.2.0-dev", "ui-v0.2.0/path"]) {
     assert.doesNotMatch(view(undefined, true, version), /\/releases\/tag\//);
   }
   assert.doesNotMatch(view(undefined, true), /前往设置/);
   assert.match(view("fresh"), /校园网未连接/);
   assert.match(view("billing"), /保存和同步账单历史/);
-  assert.match(view("upgrade"), /液态玻璃/);
+  assert.match(view("upgrade"), /升级脚本/);
   for (const mode of ["fresh","billing","upgrade","startup"]) {
     assert.doesNotMatch(view(mode), /查看历史版本|\/releases\/tag\//);
   }

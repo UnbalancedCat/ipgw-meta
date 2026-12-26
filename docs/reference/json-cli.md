@@ -37,7 +37,7 @@ JSON 模式 stdout 恰好输出一个对象并以一个换行结束：
 
 ### 分发器帮助
 
-在 `v1.9.6` 中，`ipgw help mode --json`、`ipgw mode --help --json` 和 `ipgw mode -h --json` 均返回以下对象。
+从 `v1.9.6` 起，`ipgw help mode --json`、`ipgw mode --help --json` 和 `ipgw mode -h --json` 均返回以下对象。
 
 ```json
 {"schema_version":1,"command":"mode.help","ok":true,"data":{"command":"mode"}}
@@ -80,7 +80,7 @@ v1.8 起：
 
 ### v1.9 CLI 增量
 
-在 `v1.9.6` 中，`ipgw-meta --json doctor --probe` 用于单次匿名检查，`ipgw-meta --json profile import profiles.json` 只生成预览。脚本先判断退出码和 `ok`，再读取对应的可选字段。
+从 `v1.9.6` 起，`ipgw-meta --json doctor --probe` 用于单次匿名检查，`ipgw-meta --json profile import profiles.json` 只生成预览。脚本先判断退出码和 `ok`，再读取对应的可选字段。
 
 | 情况 | 退出码 | 判断依据 |
 |---|---|---|
@@ -137,6 +137,19 @@ v1.8 起：
 - 同一调用不得输出多个 envelope、进度行或 ANSI 控制码到 stdout。
 - stderr 可输出脱敏诊断，但脚本不得依赖其内容。
 - JSON envelope 的退出码映射必须与 [`CLI-EXIT-001`](cli.md) 一致。
+
+## update 失败原因
+
+从 `v1.9.7` 起，执行更新失败时可增加 `error.details.update_reason`。`--check` 和网络请求失败时省略此字段。响应不包含本机路径或安装器输出，具体目录只在人类模式的 stderr 中显示。
+
+| `update_reason` | `error.code` / 退出码 | 含义 |
+|---|---|---|
+| `not_writable` | `config` / 2 | 当前用户无法写入安装位置。`error.details.update_target` 为 `install_root`（安装目录）、`bin_dir`（命令入口目录）或 `program_dir`（独立解压的程序目录） |
+| `unsafe_layout` | `config` / 2 | 无法确认当前安装的目录归属 |
+| `install_failed` | `internal` / 1 | 本地文件操作或安装失败。例如，校验归档前无法创建临时目录或保存下载文件 |
+| `verification_failed` | `protocol_changed` / 6 | 发布文件不完整或未通过校验 |
+
+以上情况的 `retryable` 均为 `false`。`not_writable` 和 `install_failed` 也可能出现在安装阶段，不能据此认定原版本未改动，请核对三个入口的版本。下载时的网络请求失败返回 `network`（3）且 `retryable=true`，用户取消为 130。
 
 ## 前台保活锁
 

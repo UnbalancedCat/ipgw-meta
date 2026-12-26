@@ -13,6 +13,8 @@ on:
       - ".dockerignore"
       - "docker-compose.yml"
       - "scripts/docker-entrypoint.sh"
+      - "scripts/test-docker-keepalive.sh"
+      - "internal/keepalive/**"
       - "docs/dockerhub.md"
       - ".github/workflows/release-web-docker.yml"
   workflow_dispatch:
@@ -99,6 +101,9 @@ jobs:
           push: false
           tags: ipgw-web:source-smoke
           cache-from: type=gha
+      - name: Check reconnect locks as the default non-root user
+        timeout-minutes: 3
+        run: bash scripts/test-docker-keepalive.sh ipgw-web:source-smoke
       - name: Check default source image metadata
         shell: bash
         timeout-minutes: 2
@@ -112,7 +117,7 @@ jobs:
             --listen 127.0.0.1:19234 >/dev/null
           for ((attempt=0; attempt<30; attempt++)); do
             if status="$(docker exec "$container" wget -T 1 -qO- http://127.0.0.1:19234/api/v1/auth/status)"; then
-              jq -e '.data | .version == "dev" and .core_version == "v1.9.6" and .dev_version == "0.1.23-beta" and (.history_intro == false) and
+              jq -e '.data | .version == "dev" and .core_version == "v1.9.7" and .dev_version == "0.1.23-beta" and (.history_intro == false) and
                 .source_build == true and (has("build_revision") | not)' <<< "$status"
               exit 0
             fi

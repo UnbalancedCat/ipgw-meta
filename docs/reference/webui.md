@@ -15,26 +15,26 @@ revision: 2026-12-21
 
 ## 界面一览
 
-以下为 `ui-v0.2.3-beta` 的界面示例。账号、地址、账单和活动记录均为虚构数据。历史设置图中的示例账号已开启持久保存，自动同步仍关闭。
+以下为 `ui-v0.2.4-beta` 的界面示例。账号、地址、账单和活动记录均为虚构数据。历史设置图中的示例账号已开启持久保存，自动同步仍关闭。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../assets/screenshots/ui-v0.2.3-beta/overview-dark.png">
-  <img src="../assets/screenshots/ui-v0.2.3-beta/overview.png" width="100%" alt="桌面端在线首页，展示流量、余额、自动重连规则和近期活动">
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screenshots/ui-v0.2.4-beta/overview-dark.png">
+  <img src="../assets/screenshots/ui-v0.2.4-beta/overview.png" width="100%" alt="桌面端在线首页，展示流量、余额、自动重连规则和近期活动">
 </picture>
 
 | 网络网卡 | 自动重连 |
 |---|---|
-| ![分别检查各网卡出口](../assets/screenshots/ui-v0.2.3-beta/network.png) | ![在线、已暂停和已关闭的规则](../assets/screenshots/ui-v0.2.3-beta/reconnect.png) |
+| ![分别检查各网卡出口](../assets/screenshots/ui-v0.2.4-beta/network.png) | ![在线、已暂停和已关闭的规则](../assets/screenshots/ui-v0.2.4-beta/reconnect.png) |
 | **全年用量** | **结算趋势** |
-| ![上网明细的日历热力图](../assets/screenshots/ui-v0.2.3-beta/heatmap.png) | ![各笔结算账单的流量](../assets/screenshots/ui-v0.2.3-beta/bills.png) |
+| ![上网明细的日历热力图](../assets/screenshots/ui-v0.2.4-beta/heatmap.png) | ![各笔结算账单的流量](../assets/screenshots/ui-v0.2.4-beta/bills.png) |
 | **通用偏好** | **账单与历史** |
-| ![窗口、启动和外观设置](../assets/screenshots/ui-v0.2.3-beta/settings.png) | ![按账号选择持久保存类别、期限和同步来源](../assets/screenshots/ui-v0.2.3-beta/history-settings.png) |
+| ![窗口、启动和外观设置](../assets/screenshots/ui-v0.2.4-beta/settings.png) | ![按账号选择持久保存类别、期限和同步来源](../assets/screenshots/ui-v0.2.4-beta/history-settings.png) |
 | **运行日志** | **系统托盘** |
-| ![按级别和来源筛选日志](../assets/screenshots/ui-v0.2.3-beta/logs.png) | <img src="../assets/screenshots/ui-v0.2.3-beta/tray.png" width="260" alt="托盘快捷面板"> |
+| ![按级别和来源筛选日志](../assets/screenshots/ui-v0.2.4-beta/logs.png) | <img src="../assets/screenshots/ui-v0.2.4-beta/tray.png" width="260" alt="托盘快捷面板"> |
 
 | 手机端首页 | 手机端账单 | 手机端关于页 |
 |---|---|---|
-| ![手机端登录与重连](../assets/screenshots/ui-v0.2.3-beta/mobile-overview.png) | ![结算账单中的日期范围筛选](../assets/screenshots/ui-v0.2.3-beta/mobile-billing.png) | ![官网入口、界面和协议内核版本](../assets/screenshots/ui-v0.2.3-beta/mobile-about.png) |
+| ![手机端登录与重连](../assets/screenshots/ui-v0.2.4-beta/mobile-overview.png) | ![结算账单中的日期范围筛选](../assets/screenshots/ui-v0.2.4-beta/mobile-billing.png) | ![官网入口、界面和协议内核版本](../assets/screenshots/ui-v0.2.4-beta/mobile-about.png) |
 
 <details>
 <summary>维护者复拍说明</summary>
@@ -58,7 +58,7 @@ Edge 视口采用桌面 1328 × 728、托盘 332 × 360、手机 390 × 844，�
 
 ## 一键安装（GUI / WebUI）
 
-桌面端与 WebUI 共用 `ui-v*` 版本线。请从 [GitHub Releases](https://github.com/UnbalancedCat/ipgw-meta/releases) 选择所需版本。`ui-v0.2.3-beta` 内置 `v1.9.6` 内核，升级前请查看[选包、校验和兼容性提醒](../operations/ui-install.md)。
+桌面端与 WebUI 共用 `ui-v*` 版本线。请从 [GitHub Releases](https://github.com/UnbalancedCat/ipgw-meta/releases) 选择所需版本。`ui-v0.2.4-beta` 内置 `v1.9.7` 内核，升级前请查看[选包、校验和兼容性提醒](../operations/ui-install.md)。
 
 从桌面或宽屏 WebUI 的「设置与安全」进入「版本与安全更新」，手机端从「系统 → 关于」进入。点击「[IPGW-Meta 官网 ↗](https://ipgw-meta.unbalancedcat.cn/)」可查看文档和下载。桌面端用系统浏览器打开，WebUI 用新标签页打开。若页面未打开，点击「复制网址」即可复制 `https://ipgw-meta.unbalancedcat.cn/`。官网在线演示只提示「已在官网」。
 
@@ -76,8 +76,10 @@ Edge 视口采用桌面 1328 × 728、托盘 332 × 360、手机 390 × 844，�
   # 安装桌面客户端（默认 gui；可传 --component web 或 all）
   curl -fsSL https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.sh | bash
   ```
-  - Debian / Ubuntu 桌面环境（未显式传 `--bin-dir` 时）默认下载校验 `ipgw-gui-linux-amd64.deb` 并通过 `apt-get install` 安装至 `/usr/bin/ipgw-gui`，自动补齐 GTK4 / WebKitGTK 运行时依赖并写入 `/etc/apparmor.d/ipgw-gui`（适配 Ubuntu 24.04+ 默认 AppArmor 非特权 `userns` 限制），同时自动清理可能遮蔽应用菜单的旧用户级 `~/.local/share/applications/ipgw-meta.desktop` 与 `~/.local/bin/ipgw-gui` 残留；`--uninstall` 同步支持卸载 `ipgw-gui` `.deb` 包。
+  - Debian / Ubuntu 桌面环境（未显式传 `--bin-dir` 时）默认下载校验 `ipgw-gui-linux-amd64.deb` 并通过 `apt-get install` 安装至 `/usr/bin/ipgw-gui`，自动补齐 GTK4 / WebKitGTK 运行时依赖并写入 `/etc/apparmor.d/ipgw-gui`（适配 Ubuntu 24.04+ 默认 AppArmor 非特权 `userns` 限制），本分支的脚本只在旧用户级桌面项明确指向相应可执行文件且通过归属和迁移检查时才清理这两个文件；`--uninstall` 同步支持卸载 `ipgw-gui` `.deb` 包。
   - 非 Debian 发行版、显式传 `--bin-dir` 或安装历史不含 `.deb` 的旧版标签时回退为 `.tar.gz` 用户级安装。
+
+  - 本分支的 `install-ui.sh` 在成功升级后尝试恢复同一桌面会话的唯一目标实例。可用 `--no-launch` 保持原进程，或用 `--launch` 请求在原先未运行时启动。详见[安装与手动恢复](../operations/ui-install.md#linux-和-macos-脚本升级后恢复桌面客户端)。上面的 `main` 命令以线上脚本的 `--help` 为准。这些选项不适用于独立 WebUI、卸载或应用内更新。
 
 ### Linux 托盘快控
 
@@ -99,6 +101,7 @@ Edge 视口采用桌面 1328 × 728、托盘 332 × 360、手机 390 × 844，�
 | `--clickjacking-protection` | `IPGW_WEB_CLICKJACKING_PROTECTION` | `true` | 是否输出 `X-Frame-Options: DENY` 与 CSP `frame-ancestors 'none'` |
 | — | `IPGW_WEB_PORT` | `19234` | Docker 镜像与 Compose 端口变量（同时用于容器健康检查） |
 | — | `PUID` / `PGID` | `1000` / `1000` | Docker 镜像运行 UID/GID（禁止为 `0`），启动时自动修正 `/data` 属主与 `0700` 权限后降权运行 |
+| — | `XDG_CONFIG_HOME` | `/data/.config` | Docker 镜像内当前用户的配置根目录，保活锁位于其下的 `ipgw-meta-locks`，与 `IPGW_CONFIG` 位置无关 |
 | `--keepalive` | — | `false` | 启动时自动开启后台自动重连 |
 | `--keepalive-profile` | — | 默认 Profile | 自动重连目标配置名 |
 | `--keepalive-interval` | — | `60` | 网关 `Status()` 探测间隔（秒，最小 `15`） |
@@ -126,7 +129,7 @@ docker compose up -d
 ```
 
 **镜像标签与升级**：
-- 预发布阶段默认使用浮动标签 `beta`，自动指向最新 `ui-v*` 预发布版本。发布正式版时不会更新 `beta`。正式版发布后可切换为 `latest` / `X.Y`。如需锁定具体版本，请先确认目标标签（如 `0.2.3-beta`）已在所选镜像仓库发布。
+- 预发布阶段默认使用浮动标签 `beta`，自动指向最新 `ui-v*` 预发布版本。发布正式版时不会更新 `beta`。正式版发布后可切换为 `latest` / `X.Y`。如需锁定具体版本，请先确认目标标签（如 `0.2.4-beta`）已在所选镜像仓库发布。
 - Docker 不会自动替换本地缓存的浮动标签，升级时执行：
   ```bash
   docker compose pull && docker compose up -d
@@ -153,6 +156,7 @@ docker run -d --name ipgw-web \
 1. **勿直接粘贴 `$(openssl rand -hex 24)`**：图形化 Compose 界面不会执行 shell 命令替换，请先在终端生成随机字符串再粘贴真实值。修改后重建容器。
 2. **`/data` 权限自动修正与兜底**：容器入口脚本会按 `PUID`/`PGID`（默认 `1000:1000`，拒绝 `0`）自动对 `/data` 执行 `chown` + `chmod 700` 再降权运行。若使用旧版镜像或显式 `--user` 触发 `open config: config directory is not owned by the current user`，可在容器 `root` 终端执行 `chown -R 1000:1000 /data && chmod 700 /data`（旧版 `0.1.0-beta.3` 为 `chown -R ipgw:ipgw /data && chmod 700 /data`）。
 3. **Docker 容器无系统钥匙串（`keyring`）**：无头容器内不支持 `keyring`，新增 Profile 请选 **`file`**（自动存为 `/data/secrets/` 下 `0600` 权限受限文件）或 **`env`**（通过环境变量托管）。
+4. **规则均显示「无法取得保活锁」**：`0.2.0-beta` 至 `0.2.3-beta` 镜像降权后没有可写的锁目录。确认镜像仓库已提供 `0.2.4-beta` 后可升级，已有配置可以保留。继续使用旧镜像时，在 `environment` 中设置 `XDG_CONFIG_HOME: /data/.config` 并重建容器。
 
 ### 反向代理与 NAS 远程访问配置（极空间 / 群晖 / Nginx Proxy Manager / Caddy）
 

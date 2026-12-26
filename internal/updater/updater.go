@@ -40,6 +40,13 @@ var (
 	ErrManifestInvalid   = errors.New("release bundle manifest failed verification")
 	ErrArchiveUnsafe     = errors.New("release archive contains unsafe or unexpected entries")
 	ErrSizeLimitExceeded = errors.New("downloaded or extracted update exceeded safe size limit")
+
+	// The remaining errors describe this computer, so another download cannot fix them.
+	ErrUnsafeLayout  = errors.New("refusing CLI self-update")
+	ErrInstallFailed = errors.New("the update could not be installed on this computer")
+	// ErrStateUnconfirmed accompanies another error once files may have changed
+	// and a complete rollback is not known. The previous version may be gone.
+	ErrStateUnconfirmed = errors.New("the installed version could not be confirmed after the failure")
 )
 
 type Options struct {
@@ -50,9 +57,10 @@ type Options struct {
 	ExecutablePath   string
 	InvokedPath      string // optional invocation path, validated against the executable
 	HTTPClient       *http.Client
-	Progress         io.Writer // optional stderr writer for human TTY progress; nil disables progress output
-	AllowCustomHosts bool      // for synthetic httptest.NewTLSServer unit tests only
-	FailAfterEntry   int       // 0 disables failpoint; 1..3 injects standalone apply failure for rollback tests
+	Progress         io.Writer  // optional stderr writer for human TTY progress; nil disables progress output
+	ProgressColumns  func() int // current terminal width of Progress; nil or a non-positive result means unknown
+	AllowCustomHosts bool       // for synthetic httptest.NewTLSServer unit tests only
+	FailAfterEntry   int        // 0 disables failpoint; 1..3 injects standalone apply failure for rollback tests
 }
 
 type CheckResult struct {
@@ -257,14 +265,17 @@ func (c *Client) Apply(ctx context.Context, check CheckResult) (ApplyResult, err
 
 	rawExe, resolvedExe, err := c.executablePaths()
 	if err != nil {
-		return ApplyResult{}, err
+		return ApplyResult{}, installError(ctx, err)
 	}
 	layout, err := c.detectInstallerLayout(rawExe, resolvedExe, check.Platform)
 	if err != nil {
-		return ApplyResult{}, err
+		return ApplyResult{}, installError(ctx, err)
 	}
 	if layout != nil && check.installerURL == "" {
 		return ApplyResult{}, ErrAssetNotFound
+	}
+	if err := checkWritable(layout, resolvedExe); err != nil {
+		return ApplyResult{}, err
 	}
 
 	if c.opts.Progress != nil {
@@ -285,7 +296,7 @@ func (c *Client) Apply(ctx context.Context, check CheckResult) (ApplyResult, err
 
 	tmpDir, err := os.MkdirTemp("", "ipgw-meta-update-*")
 	if err != nil {
-		return ApplyResult{}, err
+		return ApplyResult{}, installError(ctx, err)
 	}
 	defer func() { _ = os.RemoveAll(tmpDir) }()
 	_ = os.Chmod(tmpDir, 0o700)
@@ -307,10 +318,10 @@ func (c *Client) Apply(ctx context.Context, check CheckResult) (ApplyResult, err
 	}
 	stageDir := filepath.Join(tmpDir, "stage")
 	if err := os.Mkdir(stageDir, 0o700); err != nil {
-		return ApplyResult{}, err
+		return ApplyResult{}, installError(ctx, err)
 	}
 	if err := extractAndVerifyBundle(archivePath, stageDir, check.LatestVersion, check.Platform, c.opts.GOOS); err != nil {
-		return ApplyResult{}, err
+		return ApplyResult{}, installError(ctx, err)
 	}
 
 	if layout != nil {
@@ -327,7 +338,7 @@ func (c *Client) Apply(ctx context.Context, check CheckResult) (ApplyResult, err
 			return ApplyResult{}, ErrChecksumMismatch
 		}
 		if err := runOfflineInstaller(ctx, c.opts.GOOS, scriptPath, archivePath, actualHash, check.LatestVersion, *layout); err != nil {
-			return ApplyResult{}, err
+			return ApplyResult{}, applyError(ctx, err, layout, resolvedExe)
 		}
 		return ApplyResult{
 			Outcome:        "updated",
@@ -356,7 +367,7 @@ func (c *Client) Apply(ctx context.Context, check CheckResult) (ApplyResult, err
 	}
 	updatedCount, err := applyStandaloneDirectory(filepath.Dir(resolvedExe), stageDir, c.opts.GOOS, c.opts.FailAfterEntry, recheckStandalone)
 	if err != nil {
-		return ApplyResult{}, err
+		return ApplyResult{}, applyError(ctx, err, nil, resolvedExe)
 	}
 	return ApplyResult{
 		Outcome:        "updated",
@@ -416,7 +427,7 @@ func (c *Client) downloadFileAndHash(ctx context.Context, rawURL, destPath strin
 	}
 	f, err := os.OpenFile(destPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
-		return "", err
+		return "", installError(ctx, err)
 	}
 	hasher := sha256.New()
 	limited := io.LimitReader(resp.Body, limit+1)
@@ -424,91 +435,34 @@ func (c *Client) downloadFileAndHash(ctx context.Context, rawURL, destPath strin
 	var copyErr error
 	if c.opts.Progress != nil && progressLabel != "" {
 		pw := &progressWriter{
-			w:      c.opts.Progress,
-			label:  progressLabel,
-			total:  resp.ContentLength,
-			start:  time.Now(),
-			lastAt: time.Now().Add(-time.Second),
+			w:       c.opts.Progress,
+			columns: c.opts.ProgressColumns,
+			label:   progressLabel,
+			total:   resp.ContentLength,
+			start:   time.Now(),
+			lastAt:  time.Now().Add(-time.Second),
 		}
 		written, copyErr = io.Copy(io.MultiWriter(f, hasher, pw), limited)
-		if copyErr == nil {
-			pw.finish()
-		}
+		pw.finish(copyErr == nil)
 	} else {
 		written, copyErr = io.Copy(io.MultiWriter(f, hasher), limited)
 	}
 	closeErr := f.Close()
 	if copyErr != nil {
+		// Only the destination file reports path errors. The rest come from the network.
+		var fileErr *os.PathError
+		if errors.As(copyErr, &fileErr) {
+			return "", installError(ctx, copyErr)
+		}
 		return "", copyErr
 	}
 	if closeErr != nil {
-		return "", closeErr
+		return "", installError(ctx, closeErr)
 	}
 	if written == 0 || written > limit {
 		return "", ErrSizeLimitExceeded
 	}
 	return hex.EncodeToString(hasher.Sum(nil)), nil
-}
-
-type progressWriter struct {
-	w       io.Writer
-	label   string
-	total   int64
-	written int64
-	start   time.Time
-	lastAt  time.Time
-}
-
-func (p *progressWriter) Write(b []byte) (int, error) {
-	n := len(b)
-	p.written += int64(n)
-	now := time.Now()
-	if now.Sub(p.lastAt) >= 100*time.Millisecond {
-		p.lastAt = now
-		p.render(false)
-	}
-	return n, nil
-}
-
-func (p *progressWriter) finish() {
-	p.render(true)
-}
-
-func (p *progressWriter) render(done bool) {
-	elapsed := time.Since(p.start).Seconds()
-	speedStr := formatSpeed(p.written, elapsed)
-	curMB := float64(p.written) / (1024 * 1024)
-	suffix := "\r"
-	if done {
-		suffix = "\n"
-	}
-	if p.total > 0 {
-		pct := int(float64(p.written) * 100.0 / float64(p.total))
-		if pct > 100 || done {
-			pct = 100
-		}
-		filled := pct / 5
-		bar := strings.Repeat("#", filled) + strings.Repeat("-", 20-filled)
-		totMB := float64(p.total) / (1024 * 1024)
-		_, _ = fmt.Fprintf(p.w, "\r  %s [%s] %3d%% (%.2f / %.2f MB) %s   %s", p.label, bar, pct, curMB, totMB, speedStr, suffix)
-	} else {
-		_, _ = fmt.Fprintf(p.w, "\r  %s (%.2f MB) %s   %s", p.label, curMB, speedStr, suffix)
-	}
-}
-
-func formatSpeed(bytes int64, seconds float64) string {
-	if seconds <= 0.05 {
-		return ""
-	}
-	bps := float64(bytes) / seconds
-	switch {
-	case bps >= 1024*1024:
-		return fmt.Sprintf("%.2f MB/s", bps/(1024*1024))
-	case bps >= 1024:
-		return fmt.Sprintf("%.0f KB/s", bps/1024)
-	default:
-		return fmt.Sprintf("%.0f B/s", bps)
-	}
 }
 
 func readBounded(r io.Reader, limit int64) ([]byte, error) {
