@@ -83,6 +83,17 @@ jobs:
           cache: true
       - name: Run tests
         run: go test ./...
+      - name: Test desktop installer with offline clients
+        if: runner.os != 'Windows'
+        run: |
+          bash -n install-ui.sh
+          bash -n scripts/test-install-ui.sh
+          bash scripts/test-install-ui.sh
+      - name: Test package migration and rollback with offline fixtures
+        if: runner.os == 'Linux'
+        run: |
+          bash -n scripts/test-ui-upgrade.sh
+          bash scripts/test-ui-upgrade.sh
 
   race:
     name: Race detector
