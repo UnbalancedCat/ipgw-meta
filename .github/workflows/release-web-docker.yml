@@ -13,6 +13,8 @@ on:
       - ".dockerignore"
       - "docker-compose.yml"
       - "scripts/docker-entrypoint.sh"
+      - "scripts/test-docker-keepalive.sh"
+      - "internal/keepalive/**"
       - "docs/dockerhub.md"
       - ".github/workflows/release-web-docker.yml"
   workflow_dispatch:
@@ -99,6 +101,9 @@ jobs:
           push: false
           tags: ipgw-web:source-smoke
           cache-from: type=gha
+      - name: Check reconnect locks as the default non-root user
+        timeout-minutes: 3
+        run: bash scripts/test-docker-keepalive.sh ipgw-web:source-smoke
       - name: Check default source image metadata
         shell: bash
         timeout-minutes: 2
