@@ -36,6 +36,7 @@ type sampleDashboard struct {
 	billCalls  int
 	pages      []int
 	block      chan struct{}
+	reading    chan<- struct{}
 }
 
 func (d *sampleDashboard) AccountSummary(context.Context) (ipgw.AccountSummary, error) {
@@ -55,6 +56,10 @@ func (d *sampleDashboard) ListRecharges(context.Context, ipgw.PageRequest) ([]ip
 func (d *sampleDashboard) Close() error { return nil }
 func (d *sampleDashboard) ListUsageHistory(ctx context.Context, p ipgw.PageRequest) ([]ipgw.UsageRecord, error) {
 	if d.block != nil {
+		select {
+		case d.reading <- struct{}{}:
+		default:
+		}
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -189,11 +194,45 @@ func TestHistorySyncAndTransfer(t *testing.T) {
 	req.Action = ""
 	req.Revision = y.Policy.Revision
 	d.block = make(chan struct{})
-	if _, e = s.startHistory(x, req, "test", false); e != nil {
+	reading := make(chan struct{}, 1)
+	d.reading = reading
+	started, e := s.startHistory(x, req, "test", false)
+	if e != nil {
 		t.Fatal(e)
 	}
+	// A durable job renews its lease in several write transactions before
+	// fetching a page. Wait until it holds the lease but no SQLite write lock.
+	defer func() {
+		for _, instance := range []*Server{s, other} {
+			instance.stopHistory(x.ID)
+			instance.history.wg.Wait()
+			instance.closeHistory()
+		}
+	}()
+	select {
+	case <-reading:
+	case <-time.After(10 * time.Second):
+		t.Fatal("first sync did not reach the blocked usage request")
+	}
+	t.Run("competing writer", func(t *testing.T) {
+		// Keep a real write transaction open past the contender's retry
+		// budget. It cannot inspect the lease until the writer releases it.
+		var startErr error
+		if err := s.historyTx(false, func(*sql.Tx) error {
+			_, startErr = other.startHistory(y, req, "test", false)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if startErr != errHistoryBusy || other.archive.temporary.Load() {
+			t.Fatalf("during write: err=%v temporary=%t", startErr, other.archive.temporary.Load())
+		}
+	})
 	if _, e = other.startHistory(y, req, "test", false); e != errInProgress {
-		t.Fatal(e)
+		t.Fatalf("after write, while lease is held: got %v, want %v", e, errInProgress)
+	}
+	if got := other.historyJobs("test")[x.ID]; got.ID != started.(historyProgress).ID || got.State != "running" {
+		t.Fatal("the second instance did not observe the original running job")
 	}
 	s.stopHistory(x.ID)
 	s.history.wg.Wait()
