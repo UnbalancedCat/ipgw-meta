@@ -48,19 +48,19 @@ wait_ready() {
 }
 
 start() {
-  container="$(docker create --network none --volume "$volume:/data" \
+  container="$(docker create --network none --volume "$volume:/data" "$@" \
     "$image" --keepalive --listen 127.0.0.1:19234)"
   docker start "$container" >/dev/null || fail "the container did not start"
   wait_ready "$base"
   # docker exec defaults to root, so check the server's real and effective UIDs.
   docker exec "$container" awk '/^Uid:/ {ok = ($2 == 1000 && $3 == 1000)} END {exit !ok}' /proc/1/status ||
     fail "ipgw-web must use the default UID 1000"
-  docker exec "$container" sh -c 'test "$XDG_CONFIG_HOME" = /data/.config' ||
-    fail "the default configuration directory must be on the data volume"
+  [ "$(docker exec "$container" printenv XDG_CONFIG_HOME)" = "$config_home" ] ||
+    fail "the image must use $config_home as the configuration directory"
 }
 
 check_lock_dir() {
-  local dir=/data/.config/ipgw-meta-locks
+  local dir="$config_home/ipgw-meta-locks"
   [ "$(docker exec "$container" stat -c '%u:%a' "$dir")" = 1000:700 ] ||
     fail "the lock directory must be private to UID 1000 (0700)"
   docker exec "$container" sh -c 'test -f "$1/admission.lock"' sh "$dir" ||
@@ -85,30 +85,45 @@ expect() {
 two_exits='[.data.rules[] | select(.rule.bind_ip // "" | startswith("192.0.2."))]
   | length == 2 and all(.rule.enabled and (has("lock_reason") | not))'
 
-volume="$(docker volume create)"
-start
-# The built-in default-route rule overlaps every exit in other processes.
-api --header 'Content-Type: application/json' \
-  --post-data '{"id":"default","enabled":false,"interval_seconds":60}' "$base/keepalive/rules" >/dev/null
-add_rule "$base" first 192.0.2.1
-add_rule "$base" second 192.0.2.2
-expect "$base" "$two_exits" "two different exits must both be scheduled"
-check_lock_dir
+check_competitor() {
+  # A separate process with its own configuration still honors the same locks.
+  docker exec --detach "$container" su-exec 1000:1000 env IPGW_CONFIG=/tmp/other/config.yaml \
+    ipgw-web --keepalive --listen 127.0.0.1:19235
+  wait_ready "$second"
+  add_rule "$second" same 192.0.2.1
+  expect "$second" '.data.rules[] | select(.rule.id == "same") | .lock_reason == "busy"' \
+    "another process must not share an occupied exit"
+  add_rule "$second" free 192.0.2.3
+  expect "$second" '.data.rules[] | select(.rule.id == "free") | has("lock_reason") | not' \
+    "another process must still get an unused exit"
+}
 
-# A separate process with its own configuration still honors the same locks.
-docker exec --detach "$container" su-exec 1000:1000 env IPGW_CONFIG=/tmp/other/config.yaml \
-  ipgw-web --keepalive --listen 127.0.0.1:19235
-wait_ready "$second"
-add_rule "$second" same 192.0.2.1
-expect "$second" '.data.rules[] | select(.rule.id == "same") | .lock_reason == "busy"' \
-  "another process must not share an occupied exit"
-add_rule "$second" free 192.0.2.3
-expect "$second" '.data.rules[] | select(.rule.id == "free") | has("lock_reason") | not' \
-  "another process must still get an unused exit"
+check_volume() {
+  local config_home=$1
+  shift
+  volume="$(docker volume create)"
+  start "$@"
+  # The built-in default-route rule overlaps every exit in other processes.
+  api --header 'Content-Type: application/json' \
+    --post-data '{"id":"default","enabled":false,"interval_seconds":60}' "$base/keepalive/rules" >/dev/null
+  add_rule "$base" first 192.0.2.1
+  add_rule "$base" second 192.0.2.2
+  expect "$base" "$two_exits" "two different exits must both be scheduled"
+  check_lock_dir
+  check_competitor
 
-# Recreate the container on the same volume. The new container gets a new ID.
-remove_container
-start
-expect "$base" "$two_exits" "enabled rules must resume after the container is recreated"
-check_lock_dir
-echo "Reconnect locks work for the default container user."
+  # A lock file surviving recreation does not prove that the new process holds it.
+  remove_container
+  start "$@"
+  expect "$base" "$two_exits" "enabled rules must resume after the container is recreated"
+  check_lock_dir
+  check_competitor
+  remove_container
+  docker volume rm "$volume" >/dev/null
+  volume=""
+  echo "Reconnect locks work for the default container user with $config_home."
+}
+
+# Never set the variable for the default case. Each case uses a fresh /data.
+check_volume /data/.config
+check_volume /data/custom --env XDG_CONFIG_HOME=/data/custom
