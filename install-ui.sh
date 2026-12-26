@@ -14,6 +14,7 @@ APP_DIR="${IPGW_UI_APP_DIR:-$HOME/Applications}"
 UNINSTALL=0
 PURGE_UI_DATA=0
 INSTALLED_BIN=0
+LAUNCH="auto"
 
 usage() {
   cat <<'EOF'
@@ -21,7 +22,7 @@ IPGW-Meta GUI / WebUI Installer & Uninstaller (macOS & Linux)
 
 Usage:
   install-ui.sh [--component gui|web|all] [--version ui-vX.Y.Z[-beta.N]]
-                [--bin-dir DIR] [--app-dir DIR]
+                [--bin-dir DIR] [--app-dir DIR] [--launch|--no-launch]
   install-ui.sh --uninstall [--component gui|web|all] [--purge-ui-data]
 
 Options:
@@ -29,6 +30,9 @@ Options:
   --version        UI release tag (e.g. ui-v0.1.0-beta.3); defaults to latest ui-v* release
   --bin-dir        Directory for executables (default: ~/.local/bin)
   --app-dir        macOS Applications directory for IPGW-Meta.app (default: ~/Applications)
+  --launch         Open the desktop client after installing, even if it was not running
+  --no-launch      Never start or restart the desktop client
+                   (default: restart it only if it was running in this desktop session)
   --uninstall      Uninstall installed GUI/WebUI binaries, shortcuts, and autostart entries
   --purge-ui-data  With --uninstall: also remove webui-state.json & logs (preserves config.yaml & keyring)
   --help           Show this help message
@@ -65,6 +69,16 @@ while (($# > 0)); do
       APP_DIR="$2"
       shift 2
       ;;
+    --launch|--no-launch)
+      mode=always
+      if [[ "$1" == --no-launch ]]; then mode=never; fi
+      if [[ "$LAUNCH" != auto && "$LAUNCH" != "$mode" ]]; then
+        echo "--launch and --no-launch are mutually exclusive." >&2
+        exit 2
+      fi
+      LAUNCH="$mode"
+      shift
+      ;;
     --uninstall)
       UNINSTALL=1
       shift
@@ -92,6 +106,11 @@ case "$COMPONENT" in
     exit 2
     ;;
 esac
+
+if [[ "$LAUNCH" != auto && ( "$COMPONENT" == web || "$UNINSTALL" == 1 ) ]]; then
+  echo "Launch options require a desktop installation." >&2
+  exit 2
+fi
 
 OS_RAW="$(uname -s)"
 ARCH_RAW="$(uname -m)"
@@ -239,6 +258,348 @@ download_and_verify() {
   echo "Verified SHA256 for ${archive}."
 }
 
+# Record a single desktop client, never a list of processes to terminate.
+GUI_PID=
+GUI_ID=
+GUI_DIR=
+GUI_ARGS=()
+GUI_ENV=()
+GUI_TARGETS=()
+GUI_MAC_PIDS=
+GUI_PREVIOUS=
+GUI_WINDOW=--show
+GUI_BLOCKED=0
+
+manual_restart() {
+  GUI_BLOCKED=1
+  echo "IPGW-Meta may still be running the previous version. Please restart it manually in its desktop session." >&2
+}
+
+# Return the PID start time used by the desktop's tray-only hint. Linux comm
+# may contain spaces and ')' so count from the final closing parenthesis.
+gui_start() {
+  if [[ "$GOOS" == darwin ]]; then
+    LC_ALL=C ps -p "$1" -o lstart= | sed 's/^ *//;s/ *$//'
+  else
+    local line
+    line="$(cat "/proc/$1/stat")" || return 1
+    awk '{print $20}' <<< "${line##*) }"
+  fi
+}
+
+gui_identity() {
+  local pid="$1" start key
+  start="$(gui_start "$pid")" && [[ -n "$start" ]] || return 1
+  if [[ "$GOOS" == darwin ]]; then
+    local exe="$GUI_PROGRAM"
+    if [[ "$pid" == "$GUI_PID" && -n "$GUI_PREVIOUS" ]]; then exe="$GUI_PREVIOUS"; fi
+    # The bundle can move during replacement. Match its mapped executable,
+    # not just the name printed by ps or a previous process with this PID.
+    [[ "$(lsof -nP -a -p "$pid" -d txt -t "$exe" 2>/dev/null)" == "$pid" ]] || return 1
+    key="$(stat -f '%d:%i' "$exe")" || return 1
+  else
+    key="$(stat -Lc '%d:%i' "/proc/$pid/exe")" || return 1
+  fi
+  [[ -n "$key" ]] && printf '%s:%s' "$start" "$key"
+}
+
+desktop_session() {
+  [[ "$EUID" != 0 && -z "${SSH_CONNECTION:-}${SSH_TTY:-}${SSH_CLIENT:-}" ]] || return 1
+  if [[ "$GOOS" == darwin ]]; then
+    [[ "$(launchctl managername 2>/dev/null)" == Aqua ]] || return 1
+    # Ask the calling user's graphical workspace, not the global process list.
+    GUI_MAC_PIDS="$(osascript -l JavaScript -e 'ObjC.import("AppKit");
+      var apps = $.NSWorkspace.sharedWorkspace.runningApplications, pids = [];
+      for (var i = 0; i < apps.count; ++i) pids.push(apps.objectAtIndex(i).processIdentifier);
+      pids.join("\n")' 2>/dev/null)" || return 1
+  else
+    [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] || return 1
+  fi
+}
+
+# Return 1 for a different session, 2 if we cannot safely tell.
+gui_session() {
+  local pid="$1" env_file="/proc/$1/environ"
+  if [[ "$GOOS" == darwin ]]; then
+    grep -Fxq "$pid" <<< "$GUI_MAC_PIDS" || return 2
+    return 0
+  fi
+  [[ -r "$env_file" ]] || return 2
+  if [[ -n "${XDG_SESSION_ID:-}" ]] && grep -zq '^XDG_SESSION_ID=' "$env_file"; then
+    grep -Fzxq "XDG_SESSION_ID=$XDG_SESSION_ID" "$env_file" || return 1
+  fi
+  if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+    grep -zq '^WAYLAND_DISPLAY=.' "$env_file" || return 2
+    grep -Fzxq "WAYLAND_DISPLAY=$WAYLAND_DISPLAY" "$env_file" || return 1
+    if [[ -n "${XDG_RUNTIME_DIR:-}" ]]; then
+      grep -Fzxq "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" "$env_file" || return 2
+    fi
+  else
+    grep -zq '^WAYLAND_DISPLAY=.' "$env_file" && return 1
+    grep -zq '^DISPLAY=.' "$env_file" || return 2
+    grep -Fzxq "DISPLAY=$DISPLAY" "$env_file" || return 1
+  fi
+  return 0
+}
+
+# Include the already identified process across an atomic replacement. Reject
+# ambiguous matches and any change of identity before sending a signal.
+find_gui() {
+  local pid path target pids matches
+  FOUND_PID=
+  FOUND_ID=
+  pids="$(pgrep -u "$EUID" -x ipgw-gui)" || [[ $? == 1 ]] || return 1
+  for pid in $pids; do
+    [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
+    if [[ "$GOOS" == darwin ]]; then
+      path="$(ps -ww -p "$pid" -o comm=)" || return 1
+    else
+      path="$(readlink "/proc/$pid/exe")" || return 1
+      path="${path% (deleted)}"
+    fi
+    matches=0
+    for target in "${GUI_TARGETS[@]}"; do
+      if [[ "$target" == "$path" || "$target" -ef "$path" ]]; then matches=1; break; fi
+    done
+    if [[ "$matches" == 0 && "$pid" != "$GUI_PID" ]]; then continue; fi
+    if gui_session "$pid"; then
+      [[ -z "$FOUND_PID" ]] || return 1
+      if [[ "$GOOS" == linux && "$pid" != "$GUI_PID" && ! "/proc/$pid/exe" -ef "$target" ]]; then
+        return 1
+      fi
+      FOUND_ID="$(gui_identity "$pid" 2>/dev/null)" || return 1
+      FOUND_PID="$pid"
+    elif [[ $? != 1 ]]; then
+      return 1
+    fi
+  done
+}
+
+# Do not copy the old process environment. Keep only the client's launch
+# settings and the user's config location. Never evaluate argument text.
+read_gui_options() {
+  local pid="$1" entry rest arg next=skip
+  local -a args
+  args=()
+  if [[ "$GOOS" == darwin ]]; then
+    # ps cannot unambiguously reconstruct arbitrary argv. Only accept the
+    # default launch, LaunchServices metadata and simple boolean switches.
+    rest="$(ps -ww -p "$pid" -o command=)" || return 1
+    [[ "$rest" == "$GUI_PROGRAM" || "$rest" == "$GUI_PROGRAM "* ]] || return 1
+    # Detect an environment override without printing or retaining ps's
+    # environment output. LaunchServices cannot replay the old working dir.
+    LC_ALL=C ps eww -p "$pid" -o command= | awk '
+      /(^| )IPGW_CONFIG=./ { custom=1 }
+      /(^| )HOME=\// { known=1 }
+      END { exit (custom || !known) }
+    ' || return 1
+    rest="${rest#"$GUI_PROGRAM"}"
+    read -r -a args <<< "$rest"
+    next=
+  else
+    GUI_DIR="$(readlink "/proc/$pid/cwd")" && [[ -d "$GUI_DIR" && -x "$GUI_DIR" ]] || return 1
+    [[ -r "/proc/$pid/cmdline" && -r "/proc/$pid/environ" ]] || return 1
+    while IFS= read -r -d '' entry; do
+      case "$entry" in
+        IPGW_CONFIG=*|XDG_CONFIG_HOME=*) GUI_ENV+=("$entry") ;;
+      esac
+    done < "/proc/$pid/environ" || return 1
+    while IFS= read -r -d '' arg; do
+      args+=("$arg")
+    done < "/proc/$pid/cmdline" || return 1
+    ((${#args[@]})) || return 1
+  fi
+  for arg in ${args[@]+"${args[@]}"}; do
+    if [[ -n "$next" ]]; then
+      if [[ "$next" == config ]]; then GUI_ARGS+=("$arg"); fi
+      next=
+      continue
+    fi
+    case "$arg" in
+      -show|--show|-show=*|--show=*|-minimized|--minimized|-minimized=*|--minimized=*|-psn_*) ;;
+      -wait-pid|--wait-pid) next=skip ;;
+      -wait-pid=*|--wait-pid=*) ;;
+      -keepalive|--keepalive|-keepalive=*|--keepalive=*) GUI_ARGS+=("$arg") ;;
+      -config|--config|-config=*|--config=*)
+        [[ "$GOOS" == linux ]] || return 1
+        GUI_ARGS+=("$arg")
+        if [[ "$arg" != *=* ]]; then next=config; fi ;;
+      *) return 1 ;;
+    esac
+  done
+  [[ -z "$next" ]]
+}
+
+# A private, per-launch hint is useful even on Wayland and macOS. Older X11
+# builds can be identified by the window manager. Unknown means visible.
+gui_window_mode() {
+  local pid="$1" cache="${XDG_CACHE_HOME:-$HOME/.cache}" dir file start parent mode dmode fmode
+  local clients id prop
+  GUI_WINDOW=--show
+  if [[ "$GOOS" == darwin ]]; then cache="$HOME/Library/Caches"; fi
+  dir="$cache/ipgw-meta/upgrade"
+  file="$dir/tray-$pid"
+  if [[ -e "$file" || -L "$file" ]]; then
+    [[ "$cache" == /* && ! -L "$cache" && ! -L "$cache/ipgw-meta" &&
+       -d "$dir" && ! -L "$dir" && -O "$dir" && -f "$file" && ! -L "$file" && -O "$file" ]] || return 0
+    for parent in "$cache" "$cache/ipgw-meta"; do
+      [[ -d "$parent" && -O "$parent" ]] || return 0
+      if [[ "$GOOS" == darwin ]]; then
+        mode="$(stat -f %Lp "$parent")" || return 0
+      else
+        mode="$(stat -c %a "$parent")" || return 0
+      fi
+      (( (8#$mode & 0022) == 0 )) || return 0
+    done
+    if [[ "$GOOS" == darwin ]]; then
+      dmode="$(stat -f %Lp "$dir")" || return 0
+      fmode="$(stat -f '%Lp:%l' "$file")" || return 0
+    else
+      dmode="$(stat -c %a "$dir")" || return 0
+      fmode="$(stat -c '%a:%h' "$file")" || return 0
+    fi
+    [[ "$dmode:$fmode" == 700:600:1 ]] || return 0
+    start="$(gui_start "$pid")" || return 0
+    if [[ -n "$start" ]] && cmp -s "$file" <(printf '%s\n' "$start"); then GUI_WINDOW=--minimized; fi
+    return 0
+  fi
+  [[ "$GOOS" == linux && -z "${WAYLAND_DISPLAY:-}" && -n "${DISPLAY:-}" ]] || return 0
+  command -v xprop >/dev/null 2>&1 || return 0
+  clients="$(xprop -display "$DISPLAY" -root _NET_CLIENT_LIST 2>/dev/null)" || return 0
+  [[ "$clients" == "_NET_CLIENT_LIST(WINDOW)"* ]] || return 0
+  for id in $(printf '%s\n' "$clients" | grep -Eo '0x[0-9a-fA-F]+' || true); do
+    prop="$(xprop -display "$DISPLAY" -id "$id" _NET_WM_PID 2>/dev/null)" || return 0
+    [[ "$prop" =~ ^_NET_WM_PID\(CARDINAL\)[[:space:]]=[[:space:]][0-9]+$ ]] || return 0
+    if [[ "$prop" == *" = $pid" ]]; then return 0; fi
+  done
+  GUI_WINDOW=--minimized
+}
+
+remember_gui() {
+  GUI_PROGRAM="$1"
+  GUI_TARGETS=("$@")
+  GUI_BLOCKED=1
+  if [[ "$LAUNCH" == never ]] || ! desktop_session || ! find_gui; then return 0; fi
+  GUI_PID="$FOUND_PID"
+  if [[ -n "$GUI_PID" ]]; then
+    GUI_ID="$FOUND_ID"
+    read_gui_options "$GUI_PID" || return 0
+  fi
+  GUI_BLOCKED=0
+}
+
+start_gui() {
+  local i
+  if [[ "$GOOS" == darwin ]]; then
+    open -n "$APP_DIR/IPGW-Meta.app" --args ${GUI_WINDOW:+"$GUI_WINDOW"} ${GUI_ARGS[@]+"${GUI_ARGS[@]}"} || return 1
+  else
+    (
+      if [[ -n "$GUI_DIR" ]]; then
+        cd -- "$GUI_DIR" || exit 1
+        unset IPGW_CONFIG XDG_CONFIG_HOME
+        if ((${#GUI_ENV[@]})); then export "${GUI_ENV[@]}"; fi
+      fi
+      local -a cmd
+      cmd=("$GUI_PROGRAM" ${GUI_WINDOW:+"$GUI_WINDOW"} ${GUI_ARGS[@]+"${GUI_ARGS[@]}"})
+      if [[ "$session_cmd" == /* ]]; then cmd=("$session_cmd" "${cmd[@]}"); fi
+      exec "$nohup_cmd" "${cmd[@]}"
+    ) </dev/null >/dev/null 2>&1 &
+  fi
+  # A successful open(1) or an already running instance is not evidence that
+  # the new program stayed up. Confirm the actual executable in this session.
+  for ((i=0; i<25; i++)); do
+    sleep 0.2
+    if desktop_session && find_gui && [[ -n "$FOUND_PID" ]]; then
+      if [[ "$GOOS" == linux && ! "/proc/$FOUND_PID/exe" -ef "$GUI_PROGRAM" ]]; then return 1; fi
+      local started="$FOUND_PID" identity="$FOUND_ID"
+      sleep 0.5
+      desktop_session && find_gui && [[ "$FOUND_PID" == "$started" && "$FOUND_ID" == "$identity" ]] && return 0
+    fi
+  done
+  return 1
+}
+
+restore_gui() {
+  local i help_text nohup_cmd session_cmd
+  if ((GUI_BLOCKED)); then manual_restart; return 0; fi
+  if [[ -z "$GUI_PID" && "$LAUNCH" != always ]]; then return 0; fi
+  if [[ ! -f "$GUI_PROGRAM" || ! -x "$GUI_PROGRAM" || -L "$GUI_PROGRAM" ]]; then
+    manual_restart
+    return 0
+  fi
+  if [[ -n "$GUI_PID" ]]; then gui_window_mode "$GUI_PID"; fi
+  if [[ "$GOOS" == linux ]]; then
+    nohup_cmd="$(type -P nohup || true)"
+    session_cmd="$(type -P setsid || true)"
+    [[ "$nohup_cmd" == /* ]] || { manual_restart; return 0; }
+  fi
+  help_text="$("$GUI_PROGRAM" --help </dev/null 2>&1)" || { manual_restart; return 0; }
+  if [[ "$help_text" != *"-${GUI_WINDOW#--}"* ]]; then GUI_WINDOW=; fi
+  if ! desktop_session || ! find_gui || [[ "$FOUND_PID" != "$GUI_PID" ]]; then
+    manual_restart
+    return 0
+  fi
+  if [[ -n "$GUI_PID" ]]; then
+    if [[ "$FOUND_ID" != "$GUI_ID" ]] ||
+       [[ -n "$GUI_DIR" && ( ! -x "$GUI_DIR" || ! "$GUI_DIR" -ef "/proc/$GUI_PID/cwd" ) ]] ||
+       [[ ! -x "$GUI_PROGRAM" || -L "$GUI_PROGRAM" ]] ||
+       [[ "$(gui_identity "$GUI_PID" 2>/dev/null)" != "$GUI_ID" ]] ||
+       ! kill -TERM "$GUI_PID" 2>/dev/null; then
+      manual_restart
+      return 0
+    fi
+    for ((i=0; i<50; i++)); do
+      if ! kill -0 "$GUI_PID" 2>/dev/null; then break; fi
+      sleep 0.2
+    done
+    if ((i == 50)); then manual_restart; return 0; fi
+  fi
+  GUI_PID=
+  if desktop_session && find_gui && [[ -z "$FOUND_PID" ]] && start_gui; then
+    echo "Started IPGW-Meta ${VERSION}."
+  else
+    GUI_BLOCKED=1
+    echo "IPGW-Meta was installed but restart could not be confirmed. Check the desktop before opening it manually." >&2
+  fi
+}
+
+# A Desktop Action can mention this client while the main launcher belongs to
+# another program. Only migrate the simple, single-command entries we write.
+simple_gui_entry() {
+  GUI_LEGACY_PATH="$1" awk '
+    BEGIN { old = ENVIRON["GUI_LEGACY_PATH"] }
+    /^\[/ { if ($0 != "[Desktop Entry]" || seen++) custom = 1 }
+    /^Exec[[:space:]]*=/ {
+      commands++
+      if ($0 != "Exec=" old && $0 != "Exec=\"" old "\"") custom = 1
+    }
+    END { exit (custom || commands != 1) }
+  ' "$2"
+}
+
+# APT may have waited for authorization. Even when we did not request a
+# restart, a new or different session can now be using the user installation.
+can_retire_legacy_gui() {
+  local legacy="$1" autostart="$2" pids pid path
+  if [[ -e "$autostart" || -L "$autostart" ]]; then
+    [[ -f "$autostart" && ! -L "$autostart" && -O "$autostart" && -r "$autostart" ]] || return 1
+    # Leave custom command lines pointing to the old install intact.
+    if grep -Fq -- "$legacy" "$autostart" &&
+       ! simple_gui_entry "$legacy" "$autostart"; then
+      return 1
+    fi
+  fi
+  pids="$(pgrep -u "$EUID" -x ipgw-gui)" || [[ $? == 1 ]] || return 1
+  for pid in $pids; do
+    [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
+    path="$(readlink "/proc/$pid/exe")" || return 1
+    if [[ "${path% (deleted)}" == "$legacy" || "/proc/$pid/exe" -ef "$legacy" ]]; then
+      return 1
+    fi
+  done
+  return 0
+}
+
 install_gui() {
   if [[ "$GOOS" == "darwin" ]]; then
     if [[ "$GOARCH" != "arm64" ]]; then
@@ -251,16 +612,42 @@ install_gui() {
     fi
     local archive="ipgw-gui-darwin-arm64.zip"
     download_and_verify "$archive"
-    pkill -x ipgw-gui >/dev/null 2>&1 || true
     mkdir -p "$TMP_DIR/gui" "$APP_DIR"
+    APP_DIR="$(cd -- "$APP_DIR" && pwd -P)"
     unzip -qo "${TMP_DIR}/${archive}" -d "$TMP_DIR/gui"
-    rm -rf "${APP_DIR}/IPGW-Meta.app"
-    mv "$TMP_DIR/gui/IPGW-Meta.app" "${APP_DIR}/IPGW-Meta.app"
-    if command -v xattr >/dev/null 2>&1; then
-      xattr -dr com.apple.quarantine "${APP_DIR}/IPGW-Meta.app" >/dev/null 2>&1 || true
+    local app="$APP_DIR/IPGW-Meta.app" stage new_id
+    [[ -x "$TMP_DIR/gui/IPGW-Meta.app/Contents/MacOS/ipgw-gui" ]] || { echo "Invalid GUI archive." >&2; return 1; }
+    stage="$(mktemp -d "$APP_DIR/.ipgw-upgrade.XXXXXXXX")"
+    mv "$TMP_DIR/gui/IPGW-Meta.app" "$stage/new.app"
+    new_id="$(stat -f '%d:%i' "$stage/new.app/Contents/MacOS/ipgw-gui")"
+    remember_gui "$app/Contents/MacOS/ipgw-gui"
+    if [[ -e "$app" ]]; then
+      mv "$app" "$stage/previous.app"
+      GUI_PREVIOUS="$stage/previous.app/Contents/MacOS/ipgw-gui"
+      GUI_TARGETS+=("$GUI_PREVIOUS")
     fi
-    echo "Installed IPGW-Meta.app to ${APP_DIR}/IPGW-Meta.app"
-    echo "Launch with: open \"${APP_DIR}/IPGW-Meta.app\""
+    if [[ -e "$app" || -L "$app" ]] || ! mv "$stage/new.app" "$app"; then
+      if [[ -e "$app" || -L "$app" ]]; then
+        echo "Another application appeared during installation. Check $stage." >&2
+      elif [[ -e "$stage/previous.app" ]] && ! mv "$stage/previous.app" "$app"; then
+        echo "Could not restore the previous app. Recovery files are in $stage." >&2
+      else
+        echo "Application replacement failed. Check $stage." >&2
+      fi
+      return 1
+    fi
+    if [[ "$(stat -f '%d:%i' "$GUI_PROGRAM" 2>/dev/null)" != "$new_id" ]]; then
+      echo "Could not verify the replacement app. Recovery files are in $stage." >&2
+      return 1
+    fi
+    if command -v xattr >/dev/null 2>&1; then
+      xattr -dr com.apple.quarantine "$app" >/dev/null 2>&1 || true
+    fi
+    echo "Installed IPGW-Meta.app to $app"
+    restore_gui
+    rm -rf "$stage/previous.app"
+    rmdir "$stage"
+    echo "Launch with: open \"$app\""
   else
     if [[ "$GOARCH" != "amd64" ]]; then
       echo "Linux Desktop GUI prebuilt package currently targets amd64." >&2
@@ -273,52 +660,68 @@ install_gui() {
     if command -v dpkg >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1 && \
        ((BIN_DIR_EXPLICIT == 0)) && has_checksum_asset "$deb_archive"; then
       download_and_verify "$deb_archive"
-      pkill -x ipgw-gui >/dev/null 2>&1 || true
+      local expected_version legacy="$BIN_DIR/ipgw-gui" entry="$data_home/applications/ipgw-meta.desktop"
+      local legacy_id= entry_id= autostart_file="$cfg_home/autostart/ipgw-meta.desktop"
+      expected_version="$(dpkg-deb -f "$TMP_DIR/$deb_archive" Version)"
+      [[ -n "$expected_version" ]] || return 1
+
+      # A matching desktop entry identifies an earlier user install. Do not
+      # remove arbitrary same-named executables or redirect unrelated entries.
+      if [[ -f "$legacy" && ! -L "$legacy" && -O "$legacy" &&
+            -f "$entry" && ! -L "$entry" && -O "$entry" ]] &&
+         simple_gui_entry "$legacy" "$entry"; then
+        legacy_id="$(stat -c '%d:%i' "$legacy")"
+        entry_id="$(stat -c '%d:%i' "$entry")"
+        remember_gui /usr/bin/ipgw-gui "$legacy"
+      else
+        remember_gui /usr/bin/ipgw-gui
+      fi
       echo "Installing ${deb_archive} via apt-get (includes runtime dependencies & AppArmor profile)..."
       run_privileged env DEBIAN_FRONTEND=noninteractive apt-get install -y "${TMP_DIR}/${deb_archive}"
-
-      # Remove stale user-level install/desktop entry that would shadow /usr/share/applications/ipgw-meta.desktop.
-      local cleaned_legacy=0
-      if [[ -e "${BIN_DIR}/ipgw-gui" || -e "${BIN_DIR}/ipgw-gui.old" ]]; then
-        rm -f "${BIN_DIR}/ipgw-gui" "${BIN_DIR}/ipgw-gui.old"
-        cleaned_legacy=1
+      if [[ "$(dpkg-query -W -f='${Status}' ipgw-gui)" != "install ok installed" ||
+            "$(dpkg-query -W -f='${Version}' ipgw-gui)" != "$expected_version" ||
+            ! -f /usr/bin/ipgw-gui || ! -x /usr/bin/ipgw-gui ]]; then
+        echo "Could not verify the installed ipgw-gui package. Check it manually." >&2
+        return 1
       fi
-      if [[ -e "${data_home}/applications/ipgw-meta.desktop" ]]; then
-        rm -f "${data_home}/applications/ipgw-meta.desktop"
-        cleaned_legacy=1
-      fi
-      if [[ -e "${data_home}/icons/hicolor/256x256/apps/ipgw-meta.png" ]]; then
-        rm -f "${data_home}/icons/hicolor/256x256/apps/ipgw-meta.png"
-        cleaned_legacy=1
-      fi
-      if ((cleaned_legacy == 1)); then
+      restore_gui
+      if [[ "$GUI_BLOCKED" == 0 && -n "$legacy_id" && "$(stat -c '%d:%i' "$legacy" 2>/dev/null)" == "$legacy_id" &&
+            "$(stat -c '%d:%i' "$entry" 2>/dev/null)" == "$entry_id" ]] &&
+         simple_gui_entry "$legacy" "$entry" &&
+         can_retire_legacy_gui "$legacy" "$autostart_file"; then
+        if [[ -f "$autostart_file" && ! -L "$autostart_file" && -O "$autostart_file" ]] &&
+           simple_gui_entry "$legacy" "$autostart_file"; then
+          awk '/^Exec=/ {$0="Exec=\"/usr/bin/ipgw-gui\""} {print}' \
+            "$autostart_file" > "$TMP_DIR/autostart.desktop"
+          install -m 0644 "$TMP_DIR/autostart.desktop" "$autostart_file"
+        fi
+        rm -f "$legacy" "$entry"
         if command -v update-desktop-database >/dev/null 2>&1; then
-          update-desktop-database "${data_home}/applications" >/dev/null 2>&1 || true
+          update-desktop-database "$data_home/applications" >/dev/null 2>&1 || true
         fi
-        if command -v gtk-update-icon-cache >/dev/null 2>&1; then
-          gtk-update-icon-cache -f -t "${data_home}/icons/hicolor" >/dev/null 2>&1 || true
-        fi
-        echo "Cleaned up legacy user-level ipgw-gui files & desktop entry so the system package is used."
-      fi
-
-      local autostart_file="${cfg_home}/autostart/ipgw-meta.desktop"
-      if [[ -f "$autostart_file" ]] && grep -Eq '^Exec=.*ipgw-gui' "$autostart_file" && \
-         ! grep -Eq '^Exec="?/usr/bin/ipgw-gui"?([[:space:]]|$)' "$autostart_file"; then
-        awk 'BEGIN{OFS="="} /^Exec=/{print "Exec", "\"/usr/bin/ipgw-gui\""; next} {print}' \
-          "$autostart_file" > "${TMP_DIR}/autostart.desktop"
-        install -m 0644 "${TMP_DIR}/autostart.desktop" "$autostart_file"
-        echo "Updated autostart entry ${autostart_file} to launch /usr/bin/ipgw-gui."
+      elif [[ -n "$legacy_id" ]]; then
+        echo "Kept the previous user installation. Check the desktop and autostart entries before removing it." >&2
       fi
       echo "Installed ipgw-gui package to /usr/bin/ipgw-gui (with desktop entry, icon & AppArmor profile)."
     else
       local archive="ipgw-gui-linux-amd64.tar.gz"
       download_and_verify "$archive"
-      pkill -x ipgw-gui >/dev/null 2>&1 || true
       mkdir -p "$TMP_DIR/gui" "$BIN_DIR" \
         "${data_home}/applications" \
         "${data_home}/icons/hicolor/256x256/apps"
       tar -xzf "${TMP_DIR}/${archive}" -C "$TMP_DIR/gui"
-      install -m 0755 "$TMP_DIR/gui/ipgw-gui" "${BIN_DIR}/ipgw-gui"
+      BIN_DIR="$(cd -- "$BIN_DIR" && pwd -P)"
+      local staged_gui
+      staged_gui="$(mktemp "$BIN_DIR/.ipgw-gui.XXXXXXXX")"
+      if ! install -m 0755 "$TMP_DIR/gui/ipgw-gui" "$staged_gui"; then
+        rm -f "$staged_gui"
+        return 1
+      fi
+      remember_gui "$BIN_DIR/ipgw-gui"
+      if ! mv -fT "$staged_gui" "$BIN_DIR/ipgw-gui"; then
+        rm -f "$staged_gui"
+        return 1
+      fi
       if [[ -f "$TMP_DIR/gui/ipgw-meta.png" ]]; then
         install -m 0644 "$TMP_DIR/gui/ipgw-meta.png" "${data_home}/icons/hicolor/256x256/apps/ipgw-meta.png"
       fi
@@ -334,6 +737,7 @@ install_gui() {
       if command -v gtk-update-icon-cache >/dev/null 2>&1; then
         gtk-update-icon-cache -f -t "${data_home}/icons/hicolor" >/dev/null 2>&1 || true
       fi
+      restore_gui
       INSTALLED_BIN=1
       echo "Installed ipgw-gui to ${BIN_DIR}/ipgw-gui (with desktop entry & icon)"
       if [[ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] && \
