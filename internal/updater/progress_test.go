@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -130,6 +131,27 @@ func TestProgressUsesOneRow(t *testing.T) {
 			t.Fatalf("%d columns, total %d:\n got %q\nwant %q", tc.columns, tc.total, got, want)
 		}
 	}
+}
+
+func TestProgressClearsShorterSpeed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		screen := &testScreen{t: t, columns: 40}
+		pw := &progressWriter{
+			w: screen, columns: func() int { return screen.columns }, label: progressLabel,
+			total: -1, written: 1 << 20, start: time.Now().Add(-time.Second),
+		}
+		pw.render(false, "\r")
+		if got := screen.lines(); len(got) != 1 || got[0] != "    1.00 MB 1.00 MB/s" {
+			t.Fatalf("initial progress: %q", got)
+		}
+
+		// A stalled download lowers the average speed without changing the byte count.
+		time.Sleep(7 * time.Second)
+		pw.finish(false)
+		if got := screen.lines(); len(got) != 1 || got[0] != "    1.00 MB 128 KB/s" {
+			t.Fatalf("after speed shortened: %q", got)
+		}
+	})
 }
 
 func TestProgressFollowsResize(t *testing.T) {
