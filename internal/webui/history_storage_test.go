@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	ipgw "github.com/UnbalancedCat/ipgw-meta"
@@ -30,6 +31,46 @@ func storageCall(s *Server, op string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, req)
 	return w
+}
+
+func TestHistoryStorageCanceledWriteKeepsVault(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := testBillServer(t, privateTestDir(t), newFakeStore(), &fakeGateway{})
+		defer s.closeHistory()
+		if err := s.historyTx(true, func(tx *sql.Tx) error {
+			_, err := tx.Exec("INSERT INTO vault.migrations VALUES('before'); INSERT INTO closed_windows VALUES('kept',?)", time.Now().Add(time.Hour).Unix())
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		err := s.historyWrite(ctx, false, func(tx *sql.Tx) error {
+			if _, err := tx.Exec("INSERT INTO vault.migrations VALUES('canceled'); DELETE FROM closed_windows"); err != nil {
+				return err
+			}
+			cancel()
+			// Allow any background rollback to run before the callback returns.
+			synctest.Wait()
+			return nil
+		})
+		if !errors.Is(err, context.Canceled) || s.archive.temporary.Load() {
+			t.Fatalf("canceled write: err=%v temporary=%t", err, s.archive.temporary.Load())
+		}
+		if err := s.historyRead(context.Background(), func(tx *sql.Tx) error {
+			var saved, canceled, private int
+			err := tx.QueryRow(`SELECT
+				(SELECT count(*) FROM vault.migrations WHERE id='before'),
+				(SELECT count(*) FROM vault.migrations WHERE id='canceled'),
+				(SELECT count(*) FROM closed_windows WHERE win='kept')`).Scan(&saved, &canceled, &private)
+			if err == nil && (saved != 1 || canceled != 0 || private != 1) {
+				t.Errorf("after cancellation: saved=%d canceled=%d private=%d", saved, canceled, private)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestHistoryStorageLockProcess(t *testing.T) {

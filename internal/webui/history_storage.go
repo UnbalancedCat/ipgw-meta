@@ -272,8 +272,15 @@ func (s *Server) historyAttempt(ctx context.Context, m historyMode, fn func(*sql
 	if _, err = c.ExecContext(ctx, "PRAGMA vault.secure_delete=ON"); err != nil {
 		return err
 	}
+	// Own rollback here. With a cancelable BeginTx, database/sql can mark
+	// the transaction done before its background rollback releases the
+	// vault. DETACH would then race that rollback and discard the session.
+	// Keep cancellation checks around the callback and the commit instead.
+	if err = ctx.Err(); err != nil {
+		return err
+	}
 	// modernc uses the configured lock mode only for write transactions.
-	tx, err := c.BeginTx(ctx, &sql.TxOptions{ReadOnly: !m.write})
+	tx, err := c.BeginTx(context.WithoutCancel(ctx), &sql.TxOptions{ReadOnly: !m.write})
 	if err != nil {
 		return err
 	}
@@ -304,7 +311,13 @@ func (s *Server) historyAttempt(ctx context.Context, m historyMode, fn func(*sql
 			return err
 		}
 	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
 	if err = fn(tx); err != nil {
+		return err
+	}
+	if err = ctx.Err(); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {
