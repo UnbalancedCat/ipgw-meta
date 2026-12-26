@@ -771,7 +771,7 @@
 ### `BL-066` CLI 系统级更新将本地目录权限不足误报为网络失败
 
 - **状态**　`进行中`，见 [#91](https://github.com/UnbalancedCat/ipgw-meta/issues/91)。反馈来自 Linux 普通用户从 `v1.8.2` 更新至 `v1.9.6`。
-- **进展**　自有分支的 [旧实现](https://github.com/UnbalancedCat/ipgw-meta/commit/6060c4dac2530880e29235c5dd479e3e43d3b4d0) 已在 WSL 验证。本轮跟踪[候选 #117](https://github.com/UnbalancedCat/ipgw-meta/pull/117)，检查下载前拒写、下载期间失权、错误分类和回滚状态。
+- **进展**　自有分支的 [旧实现](https://github.com/UnbalancedCat/ipgw-meta/commit/6060c4dac2530880e29235c5dd479e3e43d3b4d0) 已在 WSL 验证。本轮跟踪[候选 #117](https://github.com/UnbalancedCat/ipgw-meta/pull/117)，检查下载前拒写、下载期间失权、错误分类和回滚状态。补修已覆盖 Windows 可创建但无法删除文件的目录、PowerShell 路径引用和校验前的本地存储错误。待集成后复核。
 - **原现象**　下载完成后仅提示网络失败。反馈者独立运行权限预检发现安装根不可写。[错误映射](../../internal/cli/update.go)默认将未分类错误标为可重试的网络失败。
 - **验收建议**　下载大文件前分别检查安装根与命令入口目录，应用更新时再次检查。区分权限、网络、校验和本地安装错误，权限不足时给出保留原路径的指引并校正 JSON 分类及重试标志。覆盖用户级安装、仅检查和失败后三入口及活动版本不变。同步帮助与 FAQ，说明 `-y` 只跳过确认，不自动提权。
 - [维护者候选的提交、验证结果和剩余检查](../operations/2026-12-26-maintainer-acceptance.md)
