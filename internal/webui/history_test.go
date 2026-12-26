@@ -197,11 +197,23 @@ func TestHistorySyncAndTransfer(t *testing.T) {
 	}
 	s.stopHistory(x.ID)
 	s.history.wg.Wait()
+	if s.archive.temporary.Load() {
+		t.Fatal("canceling the pull put history storage in temporary mode before archival")
+	}
 	delete(store.cfg.Profiles, "campus")
-	s.reconcileHistory()
-	y = activeHistory(t, other)
-	if !y.Policy.Archived || y.Policy.Auto {
-		t.Fatal("archive")
+	if _, err := s.reconcileSourcesContext(context.Background(), "", "", false); err != nil {
+		t.Fatalf("archive after deleting last profile: %v", err)
+	}
+	for _, reader := range []struct {
+		name string
+		s    *Server
+	}{{"second instance", other}, {"writer", s}} {
+		got := activeHistory(t, reader.s)
+		if !got.Policy.Archived || got.Policy.Auto || got.Policy.Next != 0 || got.Count < y.Count {
+			t.Fatalf("%s after archive: archived=%t auto=%t scheduled=%t records=%d (previously %d) temporary=%t",
+				reader.name, got.Policy.Archived, got.Policy.Auto, got.Policy.Next != 0,
+				got.Count, y.Count, reader.s.archive.temporary.Load())
+		}
 	}
 }
 func TestHistoryEndpoints(t *testing.T) {
