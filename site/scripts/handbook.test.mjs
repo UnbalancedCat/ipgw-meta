@@ -10,11 +10,12 @@ test('HTTP operations and named SSE events have individual descriptions', () => 
   const operations = read('developer/http.md').split(/^### /m).slice(1);
   assert.deepEqual(operations.map(row=>row.split('\n')[0]).sort(), spec.routes);
   for (const row of operations) {
-    assert.match(row, /\*\*(公开|鉴权|通用|内部|兼容|桌面)\*\* · .+\n\n- 输入　.+\n- 返回　.+/);
+    assert.match(row, /\*\*(公开|鉴权|通用|内部|兼容|桌面)\*\* · .+\n\n- \*\*输入\*\* .+\n- \*\*返回\*\* .+/);
     if (row.includes('/api/v1/desktop/')) assert.match(row, /\*\*桌面\*\*/);
   }
   const events = read('developer/events.md');
-  assert.deepEqual(fields(events.split('\n').filter(s => s.startsWith('| `')).join('\n')).sort(),spec.events);
+  const eventNames = [...events.matchAll(/^\| `([a-z_]+)` \|/gm)].map(m => m[1]);
+  assert.deepEqual(eventNames.sort(), spec.events);
   const wire = JSON.parse(events.match(/^data: (.+)$/m)[1]);
   assert.equal(wire.type,'status');
   assert.ok(wire.timestamp && wire.data.session);
@@ -33,6 +34,7 @@ test('examples and error handling match CLI v1 envelopes', () => {
   for (const [n, explanation] of Object.entries(spec.exits)) {
     const row = errors.split('\n').find(s=>s.startsWith('| '+n+' |'));
     assert.ok(row,n);
+    assert.equal(row.split('|').slice(1,-1).length, 4, 'Separate HTTP status and advice for exit ' + n);
     for (const code of fields(explanation)) assert.ok(row.includes(code),code);
   }
 });

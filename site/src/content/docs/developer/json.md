@@ -1,7 +1,9 @@
 ---
 title: CLI JSON
-description: 解析单条结构化输出，区分查询成功、在线状态和人工验证。
+description: 在脚本中解析 CLI 输出，核对在线状态，处理需要人工确认的错误。
 ---
+
+在脚本中运行 `status` 时，要分开判断命令是否执行成功、当前出口是否在线，以及在线账号是否符合预期。下面从一条只读查询开始。
 
 ## 请求与输出
 
@@ -9,9 +11,11 @@ description: 解析单条结构化输出，区分查询成功、在线状态和�
 ipgw-meta --json status
 ```
 
-`--output json` 与 `--json` 等效。标准输出写一个对象并以换行结束。把诊断提示留在标准错误，不要混入解析器。保活进程只在结束时输出结果。
+`--output json` 与 `--json` 等效。CLI 在标准输出中写入一个 JSON 对象，以换行结束。只把标准输出交给解析器，诊断提示留在标准错误中。前台保活要等到进程结束才会输出最终结果。
 
 ## 成功示例
+
+下面的虚构结果表示查询成功，当前出口在线，在线用户名为 `20260001`。
 
 ```json
 {
@@ -28,7 +32,9 @@ ipgw-meta --json status
 }
 ```
 
-先检查 `schema_version`，再看 `ok`。`command` 使用规范命令名，参数解析前出错可能是 `cli`。离线时 `ok` 仍可为真，不能假设 `username`、`online_ip` 或 `summary` 存在。流量按字节、时长按秒、金额按 `currency` 和 `minor_units` 读取，未知值保留为空。
+1. 先检查 `schema_version` 是否为整数 `1`，再核对 `command`。参数解析阶段出错时，命令名可能是 `cli`。
+2. 当 `ok` 为 `true` 时，从 `data` 读取结果。查询到离线也是一次成功的查询，此时 `session` 为 `offline`，`username`、`online_ip` 或 `summary` 可能缺失。
+3. 读取用量和账单时，流量按字节、时长按秒计算。金额要结合 `currency` 和 `minor_units` 解读。缺失的值保留为未知，避免计入零值。
 
 ## 失败示例
 
@@ -36,7 +42,9 @@ ipgw-meta --json status
 {"schema_version":1,"command":"login","ok":false,"error":{"code":"interaction_required","message":"需要人工确认","retryable":false}}
 ```
 
-`data` 和 `error` 只出现一个。按 `error.code` 分支，`message` 仅用于展示。`details` 可补充 `protocol_part`、`help_id` 或 `lock_reason`，允许将来增加字段。上例退出码 7，停止重试并通知用户。
+这次登录需要用户确认，进程返回退出码 7。脚本应暂停重试并通知用户。
+
+成功时只有 `data`，失败时只有 `error`。根据 `error.code` 选择处理方式，将 `message` 留给用户阅读。`error.details` 可能给出失败阶段 `protocol_part`、帮助编号 `help_id` 或文件锁信息 `lock_reason`。解析器应允许出现新字段。
 
 ## 分发器帮助
 
@@ -44,19 +52,28 @@ ipgw-meta --json status
 ipgw help mode --json
 ```
 
-`ipgw mode --help --json` 和 `ipgw mode -h --json` 返回相同的结果。成功时 `command` 是 `mode.help`，`data.command` 是 `mode`。要读取当前模式，用 `ipgw mode --json`，它的 `command` 是 `mode`。只有 `ipgw mode set` 会保存默认选择，成功时返回 `mode.set`。详见[入口与旧版兼容](/cli/legacy/)。
+`ipgw mode --help --json` 和 `ipgw mode -h --json` 也会查询帮助。要区分帮助、读取和修改操作，请看返回的 `command`。
+
+| 操作 | 成功时的 `command` | 结果 |
+| --- | --- | --- |
+| `ipgw help mode --json` | `mode.help` | `data.command` 为 `mode` |
+| `ipgw mode --json` | `mode` | 读取当前启动模式 |
+| `ipgw mode set` 加目标模式和 `--json` | `mode.set` | 保存默认启动模式 |
+
+启动模式和适用场景见[入口与旧版兼容](/cli/legacy/)。
 
 ## 在脚本中判断
 
+下面的 Shell 片段需要 `jq`。查询成功后，它只打印当前出口是否在线，避免把账号和地址写入日志。查询失败时，它将 CLI 退出码传给调用方。
+
 ```bash
-result=$(ipgw-meta --json status)
-rc=$?
-if [ "$rc" -eq 0 ]; then
+if result=$(ipgw-meta --json status); then
   printf '%s\n' "$result" | jq -e '.schema_version == 1 and .ok and .data.session == "online"'
 else
+  rc=$?
   printf '查询失败，退出码 %s\n' "$rc" >&2
   exit "$rc"
 fi
 ```
 
-示例依赖 `jq`，只输出布尔判断。需要确认特定账号时还要在进程内比较用户名。参考[退出码及恢复方式](/developer/errors/)。
+`jq -e` 在判断为 `false` 时返回 1。若要确认特定账号，请在进程内同时比较 `data.username` 与目标用户名，要求两者完全一致。验证刚发起的登录还应检查[网关业务结果](/guides/security/#登录成功的判断)。CLI 返回错误时，请按[退出码及恢复方式](/developer/errors/)处理。

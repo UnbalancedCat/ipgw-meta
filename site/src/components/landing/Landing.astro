@@ -8,16 +8,16 @@ import FeatureWave from './FeatureWave.astro';
 import './landing.css';
 
 const guides = [
-  { icon: BookOpen, title: '第一次登录', href: '/guides/auth-methods/', text: '临时使用可以扫码。需要断线重连时，再添加账号配置并授权。' },
-  { icon: ShieldCheck, title: '登录成功的判断', href: '/guides/security/#登录成功的判断', text: '网关确认登录后，客户端还会复查在线状态，核对账号是否与目标完全一致。' },
-  { icon: Code2, title: '接入 Go SDK', href: '/developer/sdk/', text: '在自己的 Go 项目中查询状态、管理在线设备，或用 CLI 的 JSON 输出对接脚本。' },
+  { icon: BookOpen, title: '选择登录方式', href: '/guides/auth-methods/', text: '临时上网可以直接扫码。想在断线后自动重连，再保存账号配置并单独授权。' },
+  { icon: ShieldCheck, title: '确认登录结果', href: '/guides/security/#登录成功的判断', text: '网关确认登录成功后，客户端会在同一出口复查在线状态，逐字核对目标账号。' },
+  { icon: Code2, title: '接入 Go SDK', href: '/developer/sdk/', text: '在 Go 项目里查询连接状态、管理在线设备。编写脚本时，也可以直接读取 CLI 的 JSON 输出。' },
 ];
 const faq = [
-  ['为什么开启代理后连不上校园网？', '先确认已接入校园网，再用 ipgw-meta doctor --probe 检查网络。若使用 TUN 或 Fake-IP，请对照指南检查校园网域名的直连和 DNS 设置。', '/guides/proxy/', '查看排查步骤'],
-  ['手机可以用吗？', '可以用手机浏览器访问你部署的 WebUI。登录校园网的是运行服务的设备。远程访问前请配置管理鉴权和 HTTPS。', '/getting-started/web-docker/', '部署 WebUI'],
-  ['可以用 IPGW Key 自动重连吗？', '桌面端和 WebUI 的自动重连规则需要授权使用 CAS 密码。命令行的前台保活也支持 IPGW Key。', '/guides/network-and-reconnect/', '了解重连规则'],
-  ['流量和账单历史保存在什么地方？', '默认不开启持久保存和自动同步，两项可以按账号分别授权。保存后，历史文件位于运行客户端或 WebUI 服务的机器上，未加密，同一实例的管理员可查看。', '/guides/devices-and-billing/', '管理账单与历史'],
-  ['目标设备没有外网，怎么安装？', '用能上网的设备下载对应平台的安装包和同版本 SHA256SUMS，复制到目标设备后核对校验值。CLI 离线安装还需带上同版本安装脚本。', '/faq/#无法访问-github-时如何离线安装', '查看离线安装步骤'],
+  ['开启代理后为什么登录超时？', '先在运行客户端的设备上用 ipgw-meta doctor --probe 检查网关连接。如果开启了 TUN 或 Fake-IP，再分别检查路由和 DNS 设置。', '/guides/proxy/', '排查代理问题'],
+  ['能用手机管理 NAS 的校园网连接吗？', '可以。在 NAS 上部署 WebUI，设置管理令牌和 HTTPS 后，用手机浏览器打开服务地址即可。登录校园网的是 NAS。', '/getting-started/web-docker/', '部署 WebUI'],
+  ['可以用 IPGW Key 自动重连吗？', '命令行的前台保活支持 IPGW Key。桌面端和 WebUI 的自动重连需要单独授权使用统一身份认证（CAS）密码。', '/guides/network-and-reconnect/', '设置自动重连'],
+  ['流量和账单历史保存在哪里？', '开启持久保存后，记录会写入运行客户端或 WebUI 的设备。历史文件未加密，实例管理员可以查看。持久保存和自动同步默认都关闭，可按账号分别开启。', '/guides/devices-and-billing/#保存和自动同步', '管理账单与历史'],
+  ['设备无法访问外网，怎么安装？', '在联网设备上下载适合目标平台的安装包和同一版本的 SHA256SUMS。安装 CLI 还需要同版本的安装脚本。把文件转到目标设备，核对校验值后再安装。', '/guides/verify/', '查看离线安装步骤'],
 ];
 ---
 <div class="ipgw-landing not-content">
@@ -50,7 +50,7 @@ const faq = [
       <div class="art calendar-art" data-feature="heatmap"></div>
       <div>
         <h2>哪天用的流量最多？</h2>
-        <p>点选一天查看用量，或切换到周小计、月累计。试着找找看，这学期哪几个周末的流量最高？</p>
+        <p>点开热力图上的一天，查看当天的流量。切换到周小计或月累计，还能比较不同周、不同月的用量。</p>
         <a href="#demo" data-scene="account" data-detail>查看明细 <ArrowUpRight size={17}/></a>
         <a href="/guides/devices-and-billing/#看懂全年流量与结算趋势">了解统计方式 <ChevronRight size={16}/></a>
       </div>
@@ -68,7 +68,7 @@ const faq = [
       <div class="art tray-art" data-feature="tray"></div>
       <div>
         <h2>用快控面板切换账号</h2>
-        <p>打开快控面板即可查看连接状态。选好已保存的账号后点登录，也可以暂时关闭所有网卡的自动重连。</p>
+        <p>在快控面板查看连接状态，选择已保存的账号登录，也可以暂时关闭所有网卡的自动重连。</p>
         <a href="#demo" data-scene="tray">打开完整演示 <ArrowUpRight size={17}/></a>
         <a href="/getting-started/desktop-gui/">阅读桌面端指南 <ChevronRight size={16}/></a>
       </div>
