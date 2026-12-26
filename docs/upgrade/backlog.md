@@ -81,7 +81,7 @@
 | `BL-065` | `进行中` | UI（Linux 桌面端） | 高 | [#90](https://github.com/UnbalancedCat/ipgw-meta/issues/90) WebKitGTK 下账单与历史弹窗正文和按钮被裁切 | 2026-12-24 |
 | `BL-066` | `进行中` | CLI 更新 | 高 | [#91](https://github.com/UnbalancedCat/ipgw-meta/issues/91) 系统安装目录不可写时误报网络失败 | 2026-12-24 |
 | `BL-067` | `待处理` | UI（Debian / Ubuntu） | 中 | [#92](https://github.com/UnbalancedCat/ipgw-meta/issues/92) 支持在桌面端授权升级 `.deb` 并自动重启 | 2026-12-22 |
-| `BL-068` | `进行中` | UI 安装脚本 | 中 | [#93](https://github.com/UnbalancedCat/ipgw-meta/issues/93) 脚本升级成功后未恢复原先运行的桌面客户端 | 2026-12-24 |
+| `BL-068` | `进行中` | UI 安装脚本 | 中 | [#93](https://github.com/UnbalancedCat/ipgw-meta/issues/93) 脚本升级成功后未恢复原先运行的桌面客户端 | 2026-12-27 |
 | `BL-069` | `进行中` | CLI 更新 | 中 | [#94](https://github.com/UnbalancedCat/ipgw-meta/issues/94) 80 列终端下载进度反复换行且速度单位被截断 | 2026-12-24 |
 | `BL-070` | `进行中` | WebUI / Docker | 高 | [#95](https://github.com/UnbalancedCat/ipgw-meta/issues/95) 非 root 进程无法取得保活锁 | 2026-12-24 |
 | `BL-071` | `待处理` | WebUI / CI | 中 | Ubuntu 上删除最后一个配置后，历史归档断言偶发失败 | 2026-12-24 |
@@ -785,7 +785,8 @@
 ### `BL-068` 安装脚本升级后恢复当前桌面会话中原有的客户端
 
 - **状态**　`进行中`，见 [#93](https://github.com/UnbalancedCat/ipgw-meta/issues/93)。与 BL-067 的应用内升级分开跟踪。
-- **独立验证**　[自有分支的实现](https://github.com/UnbalancedCat/ipgw-meta/commit/d3fecc4a34b87f3df7c880bca4798bb7837c0c7b) 只作为备选，未纳入本轮四个修复。WSL 离线用例覆盖 Linux 压缩包、模拟 APT 成功、取消和版本不符，同名进程与身份变化、托盘状态、终端挂断信号，以及模拟 macOS 启动与替换失败回滚。真实 APT 和 macOS 图形会话待验。
+- **维护者接手（2026-12-27）**　整合 [#100](https://github.com/UnbalancedCat/ipgw-meta/pull/100) 的离线客户端、启动选项与自有分支的安装保护。复测双会话、相对路径、窗口恢复、安装失败和竞争实例。参见[脚本升级验收记录](../operations/2026-12-27-desktop-upgrade.md)。真实 APT、X11、Wayland 和 macOS 原生会话仍待验收。
+- **此前独立验证**　[自有分支的实现](https://github.com/UnbalancedCat/ipgw-meta/commit/d3fecc4a34b87f3df7c880bca4798bb7837c0c7b) 只作为备选，未纳入本轮四个修复。WSL 离线用例覆盖 Linux 压缩包、模拟 APT 成功、取消和版本不符，同名进程与身份变化、托盘状态、终端挂断信号，以及模拟 macOS 启动与替换失败回滚。真实 APT 和 macOS 图形会话待验。
 - **原现象**　Ubuntu 桌面端通过 [install-ui.sh](../../install-ui.sh) 升级至 `ui-v0.2.3-beta`，脚本在 APT 安装前按进程名停止客户端，成功后未重新打开，托盘和自动重连可能中断。
 - **验收建议**　只处理当前用户、当前会话和对应安装的实例，尽量延后退出，取消或失败时保留可用实例。升级成功后由普通用户恢复窗口或托盘状态，终端关闭后仍可运行且仅有一个实例。首次安装、原先未运行、无桌面 SSH、仅 WebUI 和卸载均不误启动。分别验证 Linux `.deb`、用户级压缩包与 macOS 应用包。
 

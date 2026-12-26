@@ -40,6 +40,7 @@
 - [开发路线图](upgrade/roadmap.md) · [实施状态](upgrade/status.md) · [待办池与发版前检查](upgrade/backlog.md)
 - [发布手册](operations/release.md) · [独立 WebUI 构建信息](operations/release.md#独立-webui-构建信息) · [内部版本记录](upgrade/internal-versions.md) · [历史查询基准](operations/history-read-benchmarks.md)
 - [开发分支异机构建与验收（CLI / SDK、GUI、WebUI）](operations/cli-dev-testing.md)
+- [桌面升级脚本的维护者验收记录（2026-12-27）](operations/2026-12-27-desktop-upgrade.md)
 - [弹窗、Docker 保活与 CLI 更新的维护者验收记录（2026-12-26）](operations/2026-12-26-maintainer-acceptance.md)
 - [v1.9 CLI 换机验收清单](operations/v1.9-cli-verification.md) · [v1.9.6 与 ui-v0.2.3-beta 联合验收](operations/v1.9-cli-verification.md#release-196)
 - Windows 实机报告 · [第一阶段 `9b655645`](operations/2026-12-17-windows-acceptance.md) · [第二阶段 `56ede555`](operations/2026-12-17-windows-phase2-acceptance.md) · [本机最终验收 `f00a82ff` 与 W06 方案](operations/2026-12-17-windows-final-acceptance.md)

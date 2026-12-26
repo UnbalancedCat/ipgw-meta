@@ -76,8 +76,10 @@ Edge 视口采用桌面 1328 × 728、托盘 332 × 360、手机 390 × 844，�
   # 安装桌面客户端（默认 gui；可传 --component web 或 all）
   curl -fsSL https://raw.githubusercontent.com/UnbalancedCat/ipgw-meta/main/install-ui.sh | bash
   ```
-  - Debian / Ubuntu 桌面环境（未显式传 `--bin-dir` 时）默认下载校验 `ipgw-gui-linux-amd64.deb` 并通过 `apt-get install` 安装至 `/usr/bin/ipgw-gui`，自动补齐 GTK4 / WebKitGTK 运行时依赖并写入 `/etc/apparmor.d/ipgw-gui`（适配 Ubuntu 24.04+ 默认 AppArmor 非特权 `userns` 限制），同时自动清理可能遮蔽应用菜单的旧用户级 `~/.local/share/applications/ipgw-meta.desktop` 与 `~/.local/bin/ipgw-gui` 残留；`--uninstall` 同步支持卸载 `ipgw-gui` `.deb` 包。
+  - Debian / Ubuntu 桌面环境（未显式传 `--bin-dir` 时）默认下载校验 `ipgw-gui-linux-amd64.deb` 并通过 `apt-get install` 安装至 `/usr/bin/ipgw-gui`，自动补齐 GTK4 / WebKitGTK 运行时依赖并写入 `/etc/apparmor.d/ipgw-gui`（适配 Ubuntu 24.04+ 默认 AppArmor 非特权 `userns` 限制），本分支的脚本只在旧用户级桌面项明确指向相应可执行文件且通过归属和迁移检查时才清理这两个文件；`--uninstall` 同步支持卸载 `ipgw-gui` `.deb` 包。
   - 非 Debian 发行版、显式传 `--bin-dir` 或安装历史不含 `.deb` 的旧版标签时回退为 `.tar.gz` 用户级安装。
+
+  - 本分支的 `install-ui.sh` 在成功升级后尝试恢复同一桌面会话的唯一目标实例。可用 `--no-launch` 保持原进程，或用 `--launch` 请求在原先未运行时启动。详见[安装与手动恢复](../operations/ui-install.md#linux-和-macos-脚本升级后恢复桌面客户端)。上面的 `main` 命令以线上脚本的 `--help` 为准。这些选项不适用于独立 WebUI、卸载或应用内更新。
 
 ### Linux 托盘快控
 
