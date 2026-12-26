@@ -17,6 +17,8 @@
 
 在 Debian / Ubuntu 上，桌面安装脚本优先用 APT 安装 `.deb` 到 `/usr/bin/ipgw-gui`，同时处理 GTK4 和 WebKitGTK 依赖。包内提供 Ubuntu 24.04+ 的 WebKitGTK 沙箱配置。显式指定 `--bin-dir` 或没有 APT 时使用压缩包。Linux arm64 可运行 WebUI，桌面包目前仅提供 x64。
 
+Ubuntu 24.04 及以上版本若提示 WebKitGTK 沙箱权限不足，请改用带 AppArmor 配置的 `.deb`，保留系统防护。Linux 用户目录含空格时，请把整个路径放进引号，例如 `--bin-dir "$HOME/My Apps/bin"`。安装目录含 `%` 或 `=` 时，菜单与自启动入口需要支持 `-C` 的 GNU `/usr/bin/env`。
+
 ## 使用安装脚本
 
 从同一发布页下载安装脚本并校验。以下示例适用于 `ui-v0.2.4-beta` 发布后，其他版本请替换标签。默认安装桌面 GUI。

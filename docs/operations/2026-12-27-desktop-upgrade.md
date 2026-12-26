@@ -42,3 +42,19 @@ bash scripts/test-ui-upgrade.sh
 ## 整合复核
 
 [#119](https://github.com/UnbalancedCat/ipgw-meta/pull/119) 已合入 `develop`，合并提交为 [`62e7e576`](https://github.com/UnbalancedCat/ipgw-meta/commit/62e7e576134312b78f9dbd7c73b9f996ce36f6a3)。[联合验收](v1.9-cli-verification.md#release-197)另列脚本与上一版公开归档的兼容结果。以上真实桌面矩阵继续按实际环境记录。
+
+## Linux 图形会话复验
+
+2026-12-27，在两台临时 amd64 虚拟机内隔离外网。使用 `ui-v0.2.3-beta` 公开包、[候选构建](https://github.com/UnbalancedCat/ipgw-meta/actions/runs/51988779784)（`ebc2a9bb`）和 `1dad7d11` 对应的安装脚本。安装器从本地夹具获取归档与校验和。只把候选 Debian 包的版本从 `0.0.0~dev` 调整为 `0.2.4~beta~local1`，核实可执行文件逐字节相同。
+
+- Ubuntu 24.04 首轮把两台虚拟显示器上的客户端各自注册成系统服务。APT 的 `needrestart` 重启了两个服务，安装器识别到身份变化，提示手动重启。这一轮不能用于证明会话隔离。
+- 第二轮从普通用户会话启动。模拟拒绝授权后，两个进程与安装版本均不变。实际 APT 升级后，X11 仅有一个新实例，主窗口可见。Wayland 的 PID 和正在运行的程序与旧版相同。Ubuntu 的 AppArmor 会拦截用户目录程序启动 WebKitGTK 沙箱，故本机使用带配置的系统包，未更改安全策略。
+- Debian 13 上两个会话运行同一个用户目录中的旧程序。从其他工作目录传入含空格的相对安装路径。升级后仅 Wayland 目标被替换，旧版本缺少状态提示，新进程使用 `--show`，保留工作目录及带空格的相对配置参数。X11 进程和映射的旧程序均未改变。
+
+### 应用菜单与自启动
+
+上一步还暴露了独立故障。带空格的目录使旧脚本生成的 `Exec` 无法由 GIO 载入。自启动文件遇引号、反斜杠或字段码也可能失效。修订后，安装脚本和桌面端按 [Desktop Entry 规范](https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html)处理命令参数与外层字符串。GIO 在展开字段码前查找程序，因此含百分号或等号的安装目录由 GNU `env -C` 接收。
+
+两组脚本回归分别通过 25 和 27 项。新增的菜单路径断言与 Linux 自启动测试在修订前均失败。修订后在 Debian 上比较两端产出的 14 组命令，逐项通过 GIO 启动计数程序，均命中对应文件且没有多余参数。另用候选客户端实测首次安装不自启、从带空格目录的菜单启动单一可见窗口、关闭窗口后重新安装恢复最小化状态。另两个桌面会话不变。
+
+上述结果不涵盖 macOS 原生图形会话、真实校园网保活或正式发行包。授权拒绝为夹具模拟。系统托盘图标和实际操作另行记录。

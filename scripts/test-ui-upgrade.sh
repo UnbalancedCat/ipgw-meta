@@ -311,6 +311,36 @@ sha256sum --check --quiet "$HOME/before"
 stop_old "$legacy"
 echo "ok   tar-replacement-failure"
 
+prepare tar-menu
+(
+    cd "$HOME"
+    run 0 --bin-dir './app folder/bin'
+)
+grep -Fxq "Exec=\"$HOME/app folder/bin/ipgw-gui\"" "$desktop"
+[[ -x "$HOME/app folder/bin/ipgw-gui" && ! -e $HOME/apt && ! -e $HOME/starts ]]
+echo "ok   tar-menu"
+
+prepare tar-menu-escaping
+special='gui "$x" `test` \path & (v1)'
+run 0 --bin-dir "$HOME/$special"
+expected='gui \\"\\$x\\" \\`test\\` \\\\path & (v1)'
+grep -Fxq "Exec=\"$HOME/$expected/ipgw-gui\"" "$desktop"
+[[ -x "$HOME/$special/ipgw-gui" && ! -e $HOME/starts ]]
+echo "ok   tar-menu-escaping"
+
+prepare tar-menu-fields
+run 0 --bin-dir "$HOME/GUI 100%u=v1"
+grep -Fxq "Exec=/usr/bin/env -C \"$HOME/GUI 100%%u=v1\" \"./ipgw-gui\"" "$desktop"
+[[ -x "$HOME/GUI 100%u=v1/ipgw-gui" && ! -e $HOME/starts ]]
+echo "ok   tar-menu-fields"
+
+prepare tar-menu-newline
+dest="$HOME/"$'new\nExec=other\n'
+run 0 --bin-dir "$dest"
+[[ -x "$dest/ipgw-gui" && ! -e $HOME/starts && $(grep -c '^Exec=' "$desktop") == 1 ]]
+grep -Fxq "Exec=/usr/bin/env -C \"$HOME/new\\nExec=other\\n\" \"./ipgw-gui\"" "$desktop"
+echo "ok   tar-menu-newline"
+
 prepare unrelated
 echo 'Exec=/other/ipgw-gui' >"$desktop"
 cp "$legacy" "$legacy.old"
