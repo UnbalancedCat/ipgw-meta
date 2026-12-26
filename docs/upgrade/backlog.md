@@ -12,6 +12,8 @@
 
 ## 待办总览
 
+本轮五项 Issue 的候选与补验状态见[联合验收](../operations/v1.9-cli-verification.md#release-197)。未验收的实机项目继续跟踪。
+
 | ID | 状态 | 适用版本线 | 优先级 | 标题 | 记录日期 |
 |---|---|---|---|---|---|
 | `BL-001` | `已处理` | `ui-v*`（GUI / WebUI / Docker） | 中 | 内置协议内核版本 `coreVersion` 硬编码导致版本显示错位，改为内核版本单一来源 | 2026-12-04 |
@@ -78,6 +80,14 @@
 | `BL-062` | `已处理` | 官网演示回归 | 中 | 重置演示后，终端在视口外时按 ↑ 的回显断言偶发超时 | 2026-12-21 |
 | `BL-063` | `已处理` | 官网触屏回归 | 中 | 重连规则面板快速滑动后轻触「取消」偶发未触发点击 | 2026-12-21 |
 | `BL-064` | `已处理` | 官网移动导航 | 中 | 页面还在加载时首次轻触菜单，页面就绪后仍未展开 | 2026-12-21 |
+| `BL-065` | `进行中` | UI（Linux 桌面端） | 高 | [#90](https://github.com/UnbalancedCat/ipgw-meta/issues/90) WebKitGTK 下账单与历史弹窗正文和按钮被裁切 | 2026-12-24 |
+| `BL-066` | `进行中` | CLI 更新 | 高 | [#91](https://github.com/UnbalancedCat/ipgw-meta/issues/91) 系统安装目录不可写时误报网络失败 | 2026-12-24 |
+| `BL-067` | `待处理` | UI（Debian / Ubuntu） | 中 | [#92](https://github.com/UnbalancedCat/ipgw-meta/issues/92) 支持在桌面端授权升级 `.deb` 并自动重启 | 2026-12-22 |
+| `BL-068` | `进行中` | UI 安装脚本 | 中 | [#93](https://github.com/UnbalancedCat/ipgw-meta/issues/93) 脚本升级成功后未恢复原先运行的桌面客户端 | 2026-12-27 |
+| `BL-069` | `进行中` | CLI 更新 | 中 | [#94](https://github.com/UnbalancedCat/ipgw-meta/issues/94) 80 列终端下载进度反复换行且速度单位被截断 | 2026-12-24 |
+| `BL-070` | `进行中` | WebUI / Docker | 高 | [#95](https://github.com/UnbalancedCat/ipgw-meta/issues/95) 非 root 进程无法取得保活锁 | 2026-12-24 |
+| `BL-071` | `已处理` | WebUI / CI | 中 | 取消同步时异步回滚与历史库分离竞争，偶发影响归档 | 2026-12-27 |
+| `BL-072` | `进行中` | 官网构建 | 中 | 更新 SVG 选择器依赖并复核默认分支上的告警 | 2026-12-27 |
 
 ---
 
@@ -751,3 +761,70 @@
 - **验收建议**　首页和文档页分别覆盖加载中点击一次、连续点击两次、完全加载后正常开关、Esc 关闭和跨断点切换。复核「更新日志」「常见问题」可独立访问。
 - **修复**　共用页头先用独立于延迟模块的临时监听切换菜单，正式监听接管时保留展开状态并注销临时监听。连续两次点击、Esc 及跨断点切换不会留下迟到的打开动作。
 - **验证**　[触屏回归](../../web/demo-e2e/early-menu.spec.mjs)延迟脚本加载，在首页、CLI 指南、FAQ 和日志页分别验证一次与两次轻触、就绪后开关、Esc、宽度切换及独立导航入口。Edge 触屏模拟通过，实体手机未复验。
+
+### `BL-065` Linux WebKitGTK 下账单与历史弹窗高度塌缩
+
+- **候选复验（2026-12-27）**　Ubuntu 24.04 原生 WebKitGTK 下检查正文、滚动和持久保存提交次数。[隔离桌面记录](../operations/v1.9-cli-verification.md#linux-原生桌面复验)保留了窗口尺寸与计数结果。
+
+- **状态**　`进行中`，见 [#90](https://github.com/UnbalancedCat/ipgw-meta/issues/90)。Ubuntu 24.04、GNOME / X11、WebKitGTK 6.0、`ui-v0.2.3-beta`。
+- **回归记录**　反馈者在 Ubuntu 原生桌面上[验证旧分支 `c1c68c6b` 的弹窗恢复正常](https://github.com/UnbalancedCat/ipgw-meta/issues/90#issuecomment-8036559547)。[候选 #115](https://github.com/UnbalancedCat/ipgw-meta/pull/115) 单列浏览器测试与实机范围。
+- **现象**　修改历史保存范围后点击「应用更改」，确认弹窗的正文被裁切，「取消」「确认」不可见。反馈者用发行包样式隔离复现，正文可见高度仅 40 px。
+- **排查与验收**　复核共用 [Sheet](../../web/src/components/Overlays.tsx) 的纵向布局。反馈者将正文从 `flex-1` 改为 `flex-auto` 后示例恢复正常，新候选仍需按对应提交核验。覆盖短文、长文滚动、宽版及窄屏，检查自动同步、流量对比、导入导出、清空确认、拉取历史和其他平台的按钮可达性。
+- [维护者候选的提交、验证结果和剩余检查](../operations/2026-12-26-maintainer-acceptance.md)
+
+### `BL-066` CLI 系统级更新将本地目录权限不足误报为网络失败
+
+- **状态**　`进行中`，见 [#91](https://github.com/UnbalancedCat/ipgw-meta/issues/91)。反馈来自 Linux 普通用户从 `v1.8.2` 更新至 `v1.9.6`。
+- **进展**　自有分支的 [旧实现](https://github.com/UnbalancedCat/ipgw-meta/commit/6060c4dac2530880e29235c5dd479e3e43d3b4d0) 已在 WSL 验证。本轮跟踪[候选 #117](https://github.com/UnbalancedCat/ipgw-meta/pull/117)，检查下载前拒写、下载期间失权、错误分类和回滚状态。补修已覆盖 Windows 可创建但无法删除文件的目录、PowerShell 路径引用和校验前的本地存储错误。待集成后复核。
+- **原现象**　下载完成后仅提示网络失败。反馈者独立运行权限预检发现安装根不可写。[错误映射](../../internal/cli/update.go)默认将未分类错误标为可重试的网络失败。
+- **验收建议**　下载大文件前分别检查安装根与命令入口目录，应用更新时再次检查。区分权限、网络、校验和本地安装错误，权限不足时给出保留原路径的指引并校正 JSON 分类及重试标志。覆盖用户级安装、仅检查和失败后三入口及活动版本不变。同步帮助与 FAQ，说明 `-y` 只跳过确认，不自动提权。
+- [维护者候选的提交、验证结果和剩余检查](../operations/2026-12-26-maintainer-acceptance.md)
+
+### `BL-067` Debian / Ubuntu 桌面端应用内授权升级与重启
+
+- **状态**　`待处理`，见 [#92](https://github.com/UnbalancedCat/ipgw-meta/issues/92)。功能需求，系统安装通道待验证。反馈环境的 PackageKit 已列出本地安装能力，尚未执行升级事务。
+- **现状**　`ui-v0.2.3-beta` 的[更新能力检测](../../internal/webui/selfupdate.go)对 dpkg 管理的安装禁用原地替换。用户需复制命令并手动重启。保留该保护，单独评估由系统包管理器完成升级的路径。
+- **验收建议**　仅本机桌面用户主动触发，核对发行来源、完整性、包名、架构和指定版本，由系统图形界面授权。展示进度并避免重复提交。确认安装成功且版本匹配后，以原用户身份显示新版主窗口，保留单实例、配置和历史。取消、校验失败或锁冲突时尽量保留原实例，无可用后端或授权代理时保留脚本和发行页入口。无头 WebUI 和远程请求不能触发系统安装。
+
+### `BL-068` 安装脚本升级后恢复当前桌面会话中原有的客户端
+
+- **候选复验（2026-12-27）**　Ubuntu APT 和 Debian 用户目录包已在隔离的 X11、Wayland 会话中复验。补修带空格路径的应用菜单和特殊字符的自启动入口。见[原生测试记录](../operations/2026-12-27-desktop-upgrade.md#linux-图形会话复验)。Apple Silicon 原生会话等继续跟踪。
+
+- **状态**　`进行中`，见 [#93](https://github.com/UnbalancedCat/ipgw-meta/issues/93)。与 BL-067 的应用内升级分开跟踪。
+- **维护者接手（2026-12-27）**　整合 [#100](https://github.com/UnbalancedCat/ipgw-meta/pull/100) 的离线客户端、启动选项与自有分支的安装保护。复测双会话、相对路径、窗口恢复、安装失败和竞争实例。参见[脚本升级验收记录](../operations/2026-12-27-desktop-upgrade.md)。真实 APT、X11、Wayland 和 macOS 原生会话仍待验收。
+- **此前独立验证**　[自有分支的实现](https://github.com/UnbalancedCat/ipgw-meta/commit/d3fecc4a34b87f3df7c880bca4798bb7837c0c7b) 只作为备选，未纳入本轮四个修复。WSL 离线用例覆盖 Linux 压缩包、模拟 APT 成功、取消和版本不符，同名进程与身份变化、托盘状态、终端挂断信号，以及模拟 macOS 启动与替换失败回滚。真实 APT 和 macOS 图形会话待验。
+- **原现象**　Ubuntu 桌面端通过 [install-ui.sh](../../install-ui.sh) 升级至 `ui-v0.2.3-beta`，脚本在 APT 安装前按进程名停止客户端，成功后未重新打开，托盘和自动重连可能中断。
+- **验收建议**　只处理当前用户、当前会话和对应安装的实例，尽量延后退出，取消或失败时保留可用实例。升级成功后由普通用户恢复窗口或托盘状态，终端关闭后仍可运行且仅有一个实例。首次安装、原先未运行、无桌面 SSH、仅 WebUI 和卸载均不误启动。分别验证 Linux `.deb`、用户级压缩包与 macOS 应用包。
+
+### `BL-069` CLI 下载进度适配窄终端与动态调整窗口
+
+- **状态**　`进行中`，见 [#94](https://github.com/UnbalancedCat/ipgw-meta/issues/94)。与 BL-066 的更新失败分开验证。
+- **进展**　[旧分支](https://github.com/UnbalancedCat/ipgw-meta/commit/6060c4dac2530880e29235c5dd479e3e43d3b4d0) 已验证 40、80、120 列、动态缩放和未知总大小。[候选 #116](https://github.com/UnbalancedCat/ipgw-meta/pull/116) 按可用列宽选择显示内容，另测速度文字缩短后是否留有旧字符。
+- **原现象**　[进度渲染](../../internal/updater/updater.go)使用完整文件名和固定 20 格进度条。反馈者离线回放时，80 列终端留下多行进度且速度单位换行，120 列正常。原始终端列数未知。
+- **验收建议**　按实际输出的 stderr 宽度缩减内容并清除上一帧残留。覆盖 40、80、120 列、极窄窗口、动态缩放、未知总大小和速度单位变化。完成时正确换行，取消和失败提示完整，非交互、重定向及 JSON 模式无动态进度干扰。
+- [维护者候选的提交、验证结果和剩余检查](../operations/2026-12-26-maintainer-acceptance.md)
+
+### `BL-070` Docker 默认用户配置目录不可写导致保活规则暂停
+
+- **状态**　`进行中`，见 [#95](https://github.com/UnbalancedCat/ipgw-meta/issues/95)。
+- **现象**　两条规则都无法取得保活锁。在 Compose 设置 `XDG_CONFIG_HOME=/data/.config` 并重建容器后恢复。[候选 #114](https://github.com/UnbalancedCat/ipgw-meta/pull/114) 将该值设为镜像默认值，并允许显式覆盖。
+- **验收**　原 WSL 非 root 测试已检查目录权限、双出口和互斥。镜像入口降权、锁目录归属、进程间互斥和重建恢复见候选分支的 `scripts/test-docker-keepalive.sh`，NAS 实际部署另验。
+- [维护者候选的提交、验证结果和剩余检查](../operations/2026-12-26-maintainer-acceptance.md)
+
+### `BL-071` Ubuntu 上删除最后一个配置后，历史归档断言偶发失败
+
+- **状态**　`已处理`。已复现取消时的存储异常并由 [#121](https://github.com/UnbalancedCat/ipgw-meta/pull/121) 修复。与 BL-036 的暂停和重试用例分开跟踪。
+- **首次失败**　2026-12-24，[#96](https://github.com/UnbalancedCat/ipgw-meta/pull/96)（`a747ecd`）的 [Ubuntu 作业](https://github.com/UnbalancedCat/ipgw-meta/actions/runs/51605270787/job/159514454487) 报 `TestHistorySyncAndTransfer` 失败。删除最后一个配置并调用 `reconcileHistory()` 后，另一实例读回的策略未满足 `Archived && !Auto`。[原断言](../../internal/webui/history_test.go#L204) 只输出 `archive`，无法区分哪个字段异常。
+- **复测**　同一提交仅[重跑 Ubuntu 作业](https://github.com/UnbalancedCat/ipgw-meta/actions/runs/51605270787/job/159541059691)通过。另在 WSL Linux 上用主线 `83f0020` 单独运行该用例，30 次均通过。尚无证据表明失败由 #96 引入。
+- **再次出现**　2026-12-26，[#112 的 Ubuntu 作业](https://github.com/UnbalancedCat/ipgw-meta/actions/runs/51877763170/job/160389695949) 在同一断言失败。[同一提交单独重跑](https://github.com/UnbalancedCat/ipgw-meta/actions/runs/51877763170/job/160390787626)通过。根因仍待查。
+- **复现与修复**　在 Linux 重复运行时，发现取消拉取后历史库已进入临时模式。进一步在写事务期间触发取消，捕获到 `DETACH DATABASE vault` 报锁定。原先 `database/sql` 可在后台回滚完成前将事务标为已结束，导致分离失败，后续归档未作用到持久库。现在由同一调用负责回滚和分离，在启动事务、调用回调及提交前检查取消。之前两次 CI 只有归档断言，无法据此给它们逐次定因。
+- **回归**　[取消写入](../../internal/webui/history_storage_test.go)检查回滚、原有持久记录和窗口私有数据。[同步与归档](../../internal/webui/history_test.go)检查归档前存储模式、归档错误、两实例读回、历史保留和调度停止。重新关联后仍需明确授权，见[恢复测试](../../internal/webui/history_recovery_test.go)。
+
+- **整合复核**　取消回归在旧代码上复现，新实现 Windows 和 Linux 各 100 次通过。Linux 改变取消时机的 12,000 次隔离写入未再触发临时模式。归档用例在普通磁盘和内存文件系统各 100 次通过，WebUI 整包连续三次及竞态检查通过。保留首次同步超时和临时模式失败记录。
+
+### `BL-072` 官网构建工具的传递依赖维护
+
+- **状态**　`进行中`。[官网独立修复 #120](https://github.com/UnbalancedCat/ipgw-meta/pull/120) 对应 [官网锁文件](../../site/package-lock.json) 的六条 Dependabot 告警（编号 24～29，2 高、4 中）。默认分支收到修复后再核实状态。
+- **告警范围**　CVE-2026-145158 和 CVE-2026-145164 至 CVE-2026-145168，六条记录的首个修复版本均为 `4.1.0`。此处由官网静态构建处理仓库内的 SVG。核对依赖树与页面输出时，保留原图和原始告警信息。
+- **处理范围**　Astro 7.5.2 使用的 SVGO 4.1.0 经 `css-select@6.0.0` 引入 `domutils@3.2.2`。在原有 SVGO 覆盖规则内将选择器限定为 7.0.0，保留 `css-what@8.1.0`。重新安装后 `npm --prefix site ls domutils` 仅解析到 4.1.2。
+- **验收**　检查 SVG 的属性匹配、相邻元素顺序和排除条件。官网契约、类型检查、生产构建以及 135 项 Chrome 演示测试通过。保留已有部署条件，按官网预览和正式分支分别核验。

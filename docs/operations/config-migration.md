@@ -6,9 +6,11 @@ revision: 2026-12-21
 # 配置迁移操作手册
 
 <a id="从旧版升级到-v195"></a>
-## 从旧版升级到 v1.9.6
+## 从旧版升级到 v1.9.7
 
-升级后先核对 `ipgw -V` 与 `ipgw-meta -V`。如果短命令仍指向旧程序，或安装器提示 `PATH shadowing`，请先[检查 PATH](offline-install.md#从-v01x-升级后仍显示旧版本)。版本一致后，用 `ipgw mode` 查看[启动模式和来源](../reference/cli.md#分发模式与帮助)，用 `ipgw help mode` 查看切换方法。切换模式不迁移账号，也不会修正搜索路径。
+从旧版升级时执行的是旧更新器。新版的[安装权限诊断和失败分类](../reference/json-cli.md#update-失败原因)从下一次运行新版更新器起生效。`-y` 只跳过确认。
+
+升级后先核对 `ipgw -V`、`ipgw-meta -V` 与 `ipgw-legacy -V`。如果短命令仍指向旧程序，或安装器提示 `PATH shadowing`，请先[检查 PATH](offline-install.md#从-v01x-升级后仍显示旧版本)。版本一致后，用 `ipgw mode` 查看[启动模式和来源](../reference/cli.md#分发模式与帮助)，用 `ipgw help mode` 查看切换方法。切换模式不迁移账号，也不会修正搜索路径。
 
 新安装默认进入 `meta` 模式，原有安装保留已选模式。同机升级可继续使用原配置。跨机迁移请先预览，再为每个新增账号指定目标机的凭据来源。前台保活仅支持环境变量和受限文件，退出时保留校园网连接。
 
