@@ -1,6 +1,7 @@
 ---
 title: 官网更新日志
-description: IPGW-Meta 官网、文档与在线体验的独立更新记录。
+searchTitle: 官网、使用指南与在线演示更新日志
+description: 按上线日期和周版本查看 IPGW-Meta 官网的变化，包括安装指南、技术手册、站内搜索与交互演示。
 ---
 
 这里记录官网文档、下载区和交互演示的变化。客户端版本请看[更新概览](/changelog/)。

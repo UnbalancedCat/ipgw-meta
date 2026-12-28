@@ -1,6 +1,7 @@
 ---
 title: 桌面端与 WebUI 更新日志
-description: 桌面客户端、独立 WebUI 与 Docker 的版本历史、升级说明和下载入口。
+searchTitle: 桌面客户端、独立 WebUI 与 Docker 更新日志
+description: 按版本查看桌面端和 WebUI 的新功能、问题修复与升级注意事项，找到对应的安装包和 Docker 镜像。
 ---
 
 桌面端、独立 WebUI 和 Docker 用户可在这里核对版本、下载地址和升级注意事项。

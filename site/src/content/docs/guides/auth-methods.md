@@ -1,6 +1,7 @@
 ---
 title: 认证方式
-description: 按上网、设备管理和自动重连的需要，选择 CAS 密码、扫码、短信验证码登录或 IPGW Key。
+searchTitle: 东北大学校园网登录方式怎么选？扫码、CAS 与 IPGW Key
+description: 临时上网、自动重连、终端保活或查账单分别用哪种认证方式？对照扫码、短信、CAS 密码和 IPGW Key 的适用范围与操作步骤。
 ---
 
 先按使用目的选择方式，再跳到下方步骤。IPGW Key 能登录网关，也能用于 CLI 前台保活；不能用于桌面端或 WebUI 的自动重连，也不能查账单。从其他设备打开 WebUI 时，请通过 [HTTPS](/getting-started/web-docker/#为跨设备访问配置-https) 访问。

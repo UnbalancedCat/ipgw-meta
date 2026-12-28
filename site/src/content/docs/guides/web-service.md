@@ -1,6 +1,7 @@
 ---
 title: WebUI 服务与数据
-description: 设置 WebUI 监听地址、管理令牌和 HTTPS 反向代理，保留容器中的配置与历史记录。
+searchTitle: 独立 WebUI 的 HTTPS 反向代理与数据管理
+description: 配置 ipgw-web 监听地址、管理令牌和反向代理，了解 Docker 数据目录、账号凭据和账单历史的保存方式。
 ---
 
 WebUI 管理的是运行 `ipgw-web` 那台机器的网络。只在本机使用时，保留默认监听地址即可。要从手机或另一台电脑访问，请先按 [NAS 与 Docker WebUI](/getting-started/web-docker/) 准备数据目录和管理令牌，再配置 HTTPS 入口。
