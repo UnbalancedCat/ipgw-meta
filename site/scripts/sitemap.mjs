@@ -29,7 +29,7 @@ function history() {
 let dates;
 export function sitemapEntry(item) {
   const path = new URL(item.url).pathname;
-  const slug = path === '/' ? 'index' : path.slice(1, -1);
+  const slug = path === '/' ? 'index' : path.slice(1).replace(/\/$/, '');
   dates ??= history();
   const sources = [docs + slug + '.md', docs + slug + '.mdx'];
   if (slug === 'index') sources.push(landing + 'Landing.astro', landing + 'installation.ts',

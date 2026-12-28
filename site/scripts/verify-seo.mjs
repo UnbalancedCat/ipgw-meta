@@ -7,6 +7,9 @@ const dist = new URL('../dist/', import.meta.url);
 const read = path => readFileSync(new URL(path, dist), 'utf8');
 const site = read('../../internal/webui/website.txt').trim();
 const cover = site + 'share.png';
+const production = process.env.GITHUB_REPOSITORY === 'UnbalancedCat/ipgw-meta' &&
+  process.env.GITHUB_REF === 'refs/heads/main' &&
+  process.env.PROJECT === 'ipgw-meta-production' && process.env.GITHUB_EVENT_NAME !== 'pull_request';
 const { width, height, format } = await sharp(readFileSync(new URL('share.png', dist))).metadata();
 assert.deepEqual([width, height, format], [1200, 630, 'png']);
 assert.equal(read('robots.txt').trim(), 'Sitemap: ' + site + 'sitemap-index.xml');
@@ -50,6 +53,8 @@ for (const url of pages) {
   };
   const meta = key => one(new RegExp('<meta (?:name|property)="' + key + '" content="([^"]*)"', 'g'));
   const title = one(/<title>(.*?)<\/title>/g);
+  if (production && url === site) assert.match(meta('google-site-verification'), /^[\w-]+$/);
+  else assert.doesNotMatch(head, /google-site-verification/);
   const description = meta('description');
   assert.ok(!titles.has(title) && !descriptions.has(description), url);
   titles.add(title);

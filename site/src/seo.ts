@@ -38,12 +38,22 @@ export const onRequest = defineRouteMiddleware(({ locals, site, url }) => {
 
   const graph: object[] = [];
   if (home) {
+    // Public ownership proof belongs on the production URL prefix only.
+    if (process.env.GITHUB_REPOSITORY === 'UnbalancedCat/ipgw-meta' &&
+        process.env.GITHUB_REF === 'refs/heads/main' &&
+        process.env.PROJECT === 'ipgw-meta-production' && process.env.GITHUB_EVENT_NAME !== 'pull_request') {
+      head.push({ tag: 'meta', attrs: {
+        name: 'google-site-verification',
+        content: 'JGkl7vn-V90DLnIC_AZ7frxILfm8Imt9oAtGdCPrEqA',
+      } });
+    }
     graph.push(
       { '@type': 'WebSite', name: brand, url: href, inLanguage: 'zh-CN' },
       {
         '@type': 'SoftwareApplication', name: brand, description, url: href, image,
         operatingSystem: ['Windows', 'macOS', 'Linux'], applicationCategory: 'UtilitiesApplication',
         downloadUrl: new URL('#install', site).href, isAccessibleForFree: true,
+        license: 'https://github.com/UnbalancedCat/ipgw-meta/blob/main/LICENSE',
         offers: { '@type': 'Offer', price: 0, priceCurrency: 'CNY' },
       },
     );
