@@ -1,6 +1,7 @@
 ---
 title: 换机与旧版迁移
-description: 用 CLI 跨机导入导出 IPGW-Meta 账号配置，或从 neucn/ipgw 迁移旧配置。
+searchTitle: 换机迁移账号配置与升级旧版 ipgw
+description: 用命令行导出和导入校园网账号配置，从 neucn/ipgw 迁移旧版设置，在新设备重新关联凭据并核对登录状态。
 ---
 
 已经在使用 IPGW-Meta，换电脑时可以用 CLI `v1.9.7` [导出和导入账号配置](#把账号配置转到另一台电脑)。如果原来用的是 `neucn/ipgw`，请在保留旧配置的电脑上[运行交互迁移](#运行交互迁移)。

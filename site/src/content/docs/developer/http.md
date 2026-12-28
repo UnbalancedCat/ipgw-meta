@@ -1,6 +1,7 @@
 ---
 title: WebUI HTTP API
-description: 按用途查找接口、请求和响应字段，区分公开入口、通用功能与客户端内部操作。
+searchTitle: WebUI HTTP API 接口与请求字段参考
+description: 按用途查找 WebUI 的 HTTP 操作、请求和响应字段，了解访问条件，区分公开入口与客户端内部操作。
 tableOfContents:
   maxHeadingLevel: 2
 ---

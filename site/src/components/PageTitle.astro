@@ -1,0 +1,5 @@
+---
+import PageTitle from '@astrojs/starlight/components/PageTitle.astro';
+---
+{/* The landing page supplies its own visible h1. Keep Starlight's skip-link target. */}
+{Astro.url.pathname === '/' ? <span id="_top" /> : <PageTitle />}

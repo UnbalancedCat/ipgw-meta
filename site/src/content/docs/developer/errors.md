@@ -1,6 +1,7 @@
 ---
 title: 错误码与退出码
-description: 对照 CLI 退出码、SDK 错误码和 HTTP 状态，决定何时重试、何时需要用户处理。
+searchTitle: CLI 退出码、SDK 错误码与 HTTP 状态对照
+description: 根据命令行退出码、Go SDK 错误码和 WebUI HTTP 状态判断失败原因，区分可重试错误与需要用户处理的情况。
 ---
 
 同样是请求失败，网络超时可以稍后再查，账号冲突则需要用户决定是否换号。先找出失败原因，再决定是否重试。

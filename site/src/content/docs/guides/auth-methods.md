@@ -1,22 +1,24 @@
 ---
 title: 认证方式
-description: 按上网、设备管理和自动重连的需要，选择 CAS 密码、扫码、短信验证码登录或 IPGW Key。
+searchTitle: 东北大学校园网登录方式怎么选？扫码、CAS 与 IPGW Key
+description: 临时上网、自动重连、终端保活或查账单分别用哪种认证方式？对照扫码、短信、CAS 密码和 IPGW Key 的适用范围与操作步骤。
 ---
 
-临时上网可以直接扫码。想在断网后自动重连，或定期同步账单，请先保存使用统一身份认证（CAS）密码的账号配置。从其他设备打开 WebUI 时，请通过 [HTTPS](/getting-started/web-docker/#为跨设备访问配置-https) 访问。
+先按使用目的选择方式，再跳到下方步骤。IPGW Key 能登录网关，也能用于 CLI 前台保活；不能用于桌面端或 WebUI 的自动重连，也不能查账单。从其他设备打开 WebUI 时，请通过 [HTTPS](/getting-started/web-docker/#为跨设备访问配置-https) 访问。
 
-| 方式 | 适合什么场景 | CLI 登录参数 |
-| --- | --- | --- |
-| CAS 密码 | 登录网关、自动重连、管理设备和查询账单 | `-m password`，默认方式 |
-| 智慧东大 App 或微信 / 企业微信扫码 | 手边有手机，希望免输密码 | `-m qr` |
-| 短信验证码登录 | 能收到学校的登录短信，并可亲自输入图形验证码 | `-m sms` |
-| IPGW Key | 登录网关、使用 CLI 前台保活 | `-m key` |
+| 我想做什么 | 该选什么 |
+| --- | --- |
+| 临时上网 | 手边有手机可[扫码](#智慧东大-app-或微信--企业微信扫码)或用[短信验证码](#短信验证码)；若已有 [IPGW Key](#官方-ipgw-key-免密登录)，也可用它登录网关。 |
+| 让桌面端或 NAS WebUI 断线后自动重连 | 配置客户端可读取的[统一身份认证（CAS）密码](#账号密码托管)，再单独授权[自动重连](/guides/network-and-reconnect/#按网卡和账号配置自动重连)规则。「每次输入」和 IPGW Key 都不适用。 |
+| 在终端前台保活 | CLI 支持 [CAS 密码](#账号密码托管)或 [IPGW Key](#官方-ipgw-key-免密登录)，凭据须来自环境变量或受限文件，详见[终端前台保活](/guides/network-and-reconnect/#在终端里保活)。 |
+| 查在线设备或账单 | 桌面端和 WebUI 可通过「[扫码查询](/guides/devices-and-billing/)」查看套餐总览和在线设备。下线设备或拉取历史账单需要 [CAS 密码](#账号密码托管)。 |
+| 自动同步账单 | 选择能读取 CAS 密码的配置，单独授权[自动同步](/guides/devices-and-billing/#保存和自动同步)。仅 Windows 桌面版可从系统凭据库读取密码进行同步。其他平台和独立 WebUI 可用环境变量或受限文件。 |
 
 ## 账号密码托管
 
 1. 打开「账号配置 → 新增配置」，填写配置名和学号或工号，凭据用途选「统一身份认证密码（CAS）」。
 2. 选择密码的保存方式。桌面端默认使用系统凭据库，例如 Windows 凭据管理器、macOS 钥匙串或 Linux Secret Service。独立 WebUI 和 Docker 默认「每次输入」，也可引用环境变量或受限文件。受限文件保存在运行服务的机器上，内容未加密。
-3. 在「首页」选中配置，点「托管登录」或「临时输入登录」。CLI 用户可先[建立配置](/getting-started/cli/#7-条常用命令)，再执行 `ipgw-meta login`。
+3. 在「首页」选中配置，点「托管登录」或「临时输入登录」。CLI 用户可先[建立配置](/getting-started/cli/#7-条常用命令)，再执行 `ipgw-meta login`（默认 `-m password`）。
 
 保存配置后，按需分别授权[自动重连](/guides/network-and-reconnect/)和[账单自动同步](/guides/devices-and-billing/#保存和自动同步)。修改凭据来源或用途后，请按提示重新授权。
 

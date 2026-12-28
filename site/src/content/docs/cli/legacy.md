@@ -1,6 +1,7 @@
 ---
 title: 入口与旧版兼容
-description: 查看 ipgw 当前使用的模式，在不影响旧脚本的情况下试用新命令。
+searchTitle: ipgw 旧版命令兼容与模式切换
+description: 查看 ipgw 使用的分发模式，在 meta 和 legacy 之间切换，对照旧命令迁移脚本并保留原有使用方式。
 ---
 
 如果升级后 `ipgw` 仍按旧命令运行，先查它当前的分发模式。`meta` 使用现代命令，`legacy` 兼容旧脚本。要让脚本固定使用某一种行为，可以直接调用 `ipgw-meta` 或 `ipgw-legacy`。

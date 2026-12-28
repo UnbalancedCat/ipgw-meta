@@ -1,6 +1,7 @@
 ---
 title: 常见问题
-description: 排查 Clash 或 Mihomo TUN 超时、宿舍路由器断网，以及离线安装、凭据存放和客户端更新问题。
+searchTitle: 东北大学校园网登录、断网与安装常见问题
+description: 排查 Clash 或 Mihomo 开启 TUN 后登录超时、宿舍路由器断网和 Docker 保活锁问题，了解离线安装、凭据保存与更新方法。
 ---
 
 ## 在线体验
