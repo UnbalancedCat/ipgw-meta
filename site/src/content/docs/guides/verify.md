@@ -1,6 +1,7 @@
 ---
 title: 安装包与校验
-description: 在联网设备选好安装包，转到目标设备核对 SHA-256，离线安装桌面端、独立 WebUI 或 CLI，并恢复旧版 Windows 入口。
+searchTitle: 离线安装与 SHA-256 校验指南
+description: 无法直接访问 GitHub 时，如何下载安装包、核对校验和，在目标设备离线安装桌面端、独立 WebUI 或 CLI，并恢复旧版 Windows 入口。
 ---
 
 目标设备无法访问 GitHub 时，可以先在另一台电脑下载文件。选包时看**目标设备**的系统和处理器架构。文件名中 `amd64` 对应 x64，`arm64` 对应 ARM64，`darwin` 表示 macOS。

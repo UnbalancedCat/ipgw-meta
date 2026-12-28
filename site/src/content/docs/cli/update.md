@@ -1,6 +1,7 @@
 ---
 title: 更新与卸载
-description: 检查 CLI 新版本，确认更新位置，了解卸载后保留的配置和凭据。
+searchTitle: 命令行客户端更新、安装路径与卸载
+description: 检查 ipgw-meta 新版本，确认正在运行的程序路径，排查更新权限问题，了解卸载后保留的账号配置和凭据。
 ---
 
 `ipgw-meta update` 一次更新 `ipgw`、`ipgw-meta` 和 `ipgw-legacy` 三个命令行入口。桌面端和 WebUI 需要[单独更新](/changelog/ui/)。

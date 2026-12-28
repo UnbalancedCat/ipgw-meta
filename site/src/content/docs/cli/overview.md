@@ -1,6 +1,7 @@
 ---
 title: 命令行概览
-description: 选择命令行入口、查看帮助和版本，了解终端与脚本的输出方式。
+searchTitle: 校园网命令行手册与入口选择
+description: 了解 ipgw、ipgw-meta 和 ipgw-legacy 的区别，查看命令帮助与版本，为交互终端和自动化脚本选择输出方式。
 ---
 
 第一次使用，建议从 `ipgw-meta` 开始。直接运行它只会查询状态或显示帮助。要沿用旧脚本，请先查看 [`ipgw` 的分发模式](/cli/legacy/)，因为 `ipgw-legacy` 不带参数就会尝试登录。

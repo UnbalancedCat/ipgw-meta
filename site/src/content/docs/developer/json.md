@@ -1,6 +1,7 @@
 ---
 title: CLI JSON
-description: 在脚本中解析 CLI 输出，核对在线状态，处理需要人工确认的错误。
+searchTitle: CLI JSON 输出格式与脚本错误处理
+description: 在脚本中解析 ipgw-meta 的 JSON 输出，判断校园网在线状态，区分业务错误、退出码和需要人工操作的情况。
 ---
 
 在脚本中运行 `status` 时，要分开判断命令是否执行成功、当前出口是否在线，以及在线账号是否符合预期。下面从一条只读查询开始。

@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import react from '@astrojs/react';
+import sitemap from '@astrojs/sitemap';
+import { sitemapEntry } from './scripts/sitemap.mjs';
 import starlight from '@astrojs/starlight';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'astro/config';
@@ -12,7 +14,9 @@ export default defineConfig({
   server: { allowedHosts },
   integrations: [
     react(),
+    sitemap({ serialize: sitemapEntry }),
     starlight({
+      routeMiddleware: './src/seo.ts',
       title: 'IPGW-Meta',
       description: '东北大学非官方、跨平台校园网客户端（桌面 GUI / NAS WebUI / CLI）与 Go SDK',
       defaultLocale: 'root',
@@ -24,6 +28,7 @@ export default defineConfig({
       customCss: ['./src/styles/custom.css'],
       components: {
         Header: './src/components/landing/Header.astro',
+        PageTitle: './src/components/PageTitle.astro',
         PageFrame: './src/components/Frame.astro',
         TwoColumnContent: './src/components/Content.astro',
       },

@@ -1,6 +1,7 @@
 ---
 title: 流量与账单
-description: 查询套餐余额和已用流量，按页核对上网记录、月账单和缴费记录。
+searchTitle: 命令行查询校园网余额、流量和历史账单
+description: 用 ipgw-meta account 查看套餐余额和流量，按页查询上网明细、结算账单与历史缴费记录。
 ---
 
 想知道还剩多少余额，用 `account summary` 查看套餐。想核对某笔扣费或充值，直接查[月账单或缴费记录](#分页查询)。下文的 `campus` 请换成自己的[账号配置名](/cli/profiles/)。

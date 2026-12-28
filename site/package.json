@@ -7,17 +7,18 @@
   },
   "scripts": {
     "dev": "astro dev",
-    "build:demo": "npm --prefix ../web run build:demo",
+    "build:demo": "npm --prefix ../web run build:demo && node scripts/demo-noindex.mjs",
     "typecheck": "astro sync && tsc --noEmit",
     "contracts:update": "node scripts/contracts.mjs --write",
     "contracts:verify": "node scripts/contracts.mjs --verify",
     "prebuild": "node scripts/contracts.mjs && node --test scripts/svg-compat.test.mjs scripts/website-week.test.mjs scripts/handbook.test.mjs",
     "build": "npm run build:demo && astro build",
-    "postbuild": "node scripts/reading-links.mjs",
+    "postbuild": "node scripts/reading-links.mjs && node scripts/verify-seo.mjs",
     "preview": "astro preview"
   },
   "dependencies": {
     "@astrojs/react": "7.1.10",
+    "@astrojs/sitemap": "3.7.8",
     "@astrojs/starlight": "0.43.3",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
