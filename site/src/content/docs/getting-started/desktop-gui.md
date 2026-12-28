@@ -1,6 +1,6 @@
 ---
 title: 桌面 GUI
-description: 在 Windows、Linux 或 macOS 安装 IPGW-Meta，完成首次登录，并设置托盘与开机自启。
+description: 在 Windows、macOS 或 Linux 上安装东北大学校园网桌面客户端，首次扫码登录，设置托盘、开机自启和断线自动重连。
 ---
 
 在电脑上使用校园网，安装桌面客户端 `ipgw-gui` 后就可以扫码登录。以后从系统托盘打开快控面板，就能查看连接状态或切换账号。

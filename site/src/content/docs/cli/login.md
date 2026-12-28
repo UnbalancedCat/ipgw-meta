@@ -1,6 +1,7 @@
 ---
 title: 登录与注销
-description: 选择网关登录方式，安全切换账号，注销本机的一个或多个网络出口。
+searchTitle: 命令行登录、切换账号与注销校园网
+description: 用 ipgw-meta login 选择密码、扫码、短信或 IPGW Key 登录，核对在线账号，按需注销本机的一个或多个网络出口。
 ---
 
 登录前先用 `ipgw-meta status --profile campus` 查看当前出口和在线账号。下文用 `campus` 代表[已保存的账号配置](/cli/profiles/)，请换成自己的配置名。

@@ -1,6 +1,7 @@
 ---
 title: CLI 与 Go SDK 更新日志
-description: 命令行工具与 Go SDK 的版本历史、升级说明和下载入口。
+searchTitle: 命令行客户端与 Go SDK 版本更新记录
+description: 按版本查看 ipgw-meta 命令、Go SDK 和安装脚本的变化，查找对应的发行说明、下载入口和升级提醒。
 ---
 
 按版本查看命令、安装方式和 Go SDK 的变化。升级桌面端或 WebUI 请看[界面更新日志](/changelog/ui/)。

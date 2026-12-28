@@ -1,6 +1,7 @@
 ---
 title: 代理与网关排障
-description: 排查 Clash 或 Mihomo 开启 TUN 后的连接异常，区分域名解析、网关、统一认证和自助服务故障。
+searchTitle: Clash 或 Mihomo 开启 TUN 后校园网登录超时怎么办？
+description: 排查东北大学校园网登录超时，逐项检查 TUN 路由、Fake-IP 和域名解析，区分网关、统一身份认证与自助服务异常。
 ---
 
 如果开着代理时校园网登录超时，先在运行 IPGW-Meta 的设备上检查。用 SSH 时查远端主机，用 WebUI 时查服务端，用 Docker 时查容器所在的网络。浏览器能访问公网，仍需单独核对[网关登录状态](/guides/security/#登录成功的判断)。

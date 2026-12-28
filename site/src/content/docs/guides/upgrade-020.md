@@ -1,6 +1,7 @@
 ---
 title: 升级至 UI 0.2.0
-description: 从 UI 0.1 系列升级时，核对流量单位、账单授权和自动重连脚本。
+searchTitle: 从 UI 0.1 升级至 0.2 的检查清单
+description: 桌面端或 WebUI 从 0.1 系列升级后，核对十进制流量显示、账单保存与同步授权，检查旧版重连脚本和保活任务。
 ---
 
 从 `ui-v0.1.x-beta` 系列升级到 [ui-v0.2.0-beta](/changelog/ui/#ui-v020-beta) 或更高版本时，请按本页检查。全新安装或已经使用 `ui-v0.2.x-beta` 的用户可以跳过。

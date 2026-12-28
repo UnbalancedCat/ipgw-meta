@@ -1,6 +1,7 @@
 ---
 title: 命令行客户端
-description: 安装命令行客户端，完成首次登录、网络诊断、前台保活和更新。
+searchTitle: 安装东北大学校园网命令行客户端并首次登录
+description: 在 Windows、macOS 或 Linux 安装 ipgw-meta，查看校园网状态、扫码登录、诊断网络，并在终端运行前台保活。
 ---
 
 在本机终端或 SSH 会话里，用 `ipgw-meta` 可以登录校园网、查询状态和管理在线设备。写脚本时可用 [JSON 输出](/developer/json/)读取结果。本页适用于 CLI `v1.x` 稳定版。

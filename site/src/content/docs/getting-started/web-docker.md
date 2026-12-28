@@ -1,6 +1,7 @@
 ---
 title: NAS 与 Docker WebUI
-description: 用 Docker Compose 在 NAS 或软路由部署 WebUI，或在本机直接运行 ipgw-web，并配置 HTTPS 访问。
+searchTitle: 用 Docker 在 NAS 上部署东北大学校园网 WebUI
+description: 用 Docker Compose 在 NAS 或软路由上部署 IPGW-Meta，或直接运行独立 WebUI。了解网络模式、数据存放和跨设备 HTTPS 访问。
 ---
 
 想用手机管理 NAS、软路由或服务器的校园网连接？在这台设备上运行 `ipgw-web`，再用电脑或手机浏览器打开 WebUI。登录校园网的是**运行服务的设备**，你可以远程设置[自动重连](/guides/network-and-reconnect/)和查看[账单历史](/guides/devices-and-billing/)。
